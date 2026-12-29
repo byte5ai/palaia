@@ -74,8 +74,8 @@ APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pi
 # Issue #744's `import_guide` (the migration guide an agent follows to get
 # there) is on READ_ACTIONS: it reads nothing from the vault, and its
 # dashboard route works for a connection that may not import.
-# Issue #782's import session (open, add batches, preview, apply — one
-# import) and job status: write scope, like the one-shot tools above.
+# Issue #782's import session (open, add batches, preview, apply or
+# cancel — one import) and job status: write scope, like the one-shot tools above.
 IMPORT_TOOL_ACTIONS: tuple[str, ...] = (
     "import_guide",
     "import_preview",
@@ -84,6 +84,7 @@ IMPORT_TOOL_ACTIONS: tuple[str, ...] = (
     "import_session_add",
     "import_session_preview",
     "import_session_apply",
+    "import_session_cancel",
     "import_status",
 )
 
@@ -717,6 +718,11 @@ class VaultService(Protocol):
     ) -> ImportSessionResult:
         """Start the session's import as a hub job; returns at once.
         ``consolidation`` as for :meth:`import_files`."""
+        ...
+
+    async def import_session_cancel(self, session: str) -> ImportSessionResult:
+        """Drop a session that is not to be imported, with its files. Raises
+        :class:`VaultServiceError` while its import runs."""
         ...
 
     async def import_status(self, job: str = "") -> ImportStatusResult:

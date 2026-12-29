@@ -17,6 +17,7 @@ from pathlib import Path
 
 from palaia_hub.vault.engine import VaultEngine
 
+from ..i18n import define_messages
 from .items import (
     BATCH_LIMITS,
     UNSAFE_PATH_REASON,
@@ -36,6 +37,34 @@ from .registry import (
 )
 from .runner import BATCH_SIZE, DiskGuard, ImportJournal, ImportRunner, ProgressHook
 
+_T = define_messages(
+    "importers.service",
+    {
+        "en": {
+            "read_only": "a newer palaia has written to the memory “{memory}”, so this one "
+            "can only read it. Fix: update palaia, or import into another memory.",
+        },
+        "de": {
+            "read_only": "Ein neueres palaia hat in das Gedächtnis „{memory}“ geschrieben, "
+            "deshalb kann dieses es nur lesen. Lösung: aktualisiere palaia oder importiere in "
+            "ein anderes Gedächtnis.",
+        },
+        "es": {
+            "read_only": "Un palaia más nuevo escribió en la memoria «{memory}», así que este "
+            "solo puede leerla. Solución: actualiza palaia o importa en otra memoria.",
+        },
+        "fr": {
+            "read_only": "Un palaia plus récent a écrit dans la mémoire « {memory} », celui-ci "
+            "ne peut donc que la lire. Solution : mets palaia à jour ou importe dans une autre "
+            "mémoire.",
+        },
+        "it": {
+            "read_only": "Un palaia più recente ha scritto nella memoria «{memory}», quindi "
+            "questo può solo leggerla. Soluzione: aggiorna palaia o importa in un'altra memoria.",
+        },
+    },
+)
+
 #: Opens the engine of a memory by name; raises :class:`UnknownVaultError`
 #: (or any ``LookupError``) for a name the hub does not serve.
 EngineFor = Callable[[str], Awaitable[VaultEngine]]
@@ -47,7 +76,15 @@ class UnknownVaultError(LookupError):
 
 class ReadOnlyVaultError(ValueError):
     """The target memory cannot be written: its folder declares a vault format
-    newer than this hub writes (format spec §1.1)."""
+    newer than this hub writes (format spec §1.1). ``text`` is what the
+    dashboard shows."""
+
+    def __init__(self, vault: str) -> None:
+        self.text = _T.later("read_only", memory=vault)
+        super().__init__(
+            f"memory {vault!r} is read-only: its folder declares a newer vault format "
+            f"than this hub writes. Fix: update palaia, or import into another memory."
+        )
 
 
 #: Every error :meth:`ImportService.run` raises for the caller's input (a cap,
@@ -149,10 +186,7 @@ class ImportService:
                 dropped.append(skip.source_path)
         engine = await self._engine_for(vault)
         if not engine.writable:
-            raise ReadOnlyVaultError(
-                f"memory {vault!r} is read-only: its folder declares a newer vault format "
-                f"than this hub writes. Fix: update palaia, or import into another memory."
-            )
+            raise ReadOnlyVaultError(vault)
         # A source may parse everything as soon as map() is called (Notion
         # does), so the call itself runs in the worker thread too (#777);
         # the runner consumes what it yields in a worker thread as well, one

@@ -214,6 +214,8 @@ export interface ImportJob {
   staged_files: number;
   done: number;
   total: number;
+  /** The note a direct import read last, while it reads. */
+  reading?: string;
   detected_source: string | null;
   preview_counts: ImportCounts | null;
   counts: ImportCounts | null;
@@ -259,7 +261,23 @@ export interface ImportReport {
   total: number;
   items: ImportReportItem[];
   skipped: { source_path: string; reason: string }[];
+  /** The kind of every reason above, to say it in the person's words. */
+  reason_kinds?: Record<string, ImportReasonKind>;
 }
+
+/** `palaia_hub.importers.reasons.ReasonKind`. */
+export type ImportReasonKind =
+  | "changed"
+  | "duplicate"
+  | "missing"
+  | "failed"
+  | "outdated"
+  | "locked"
+  | "empty"
+  | "not_a_note"
+  | "unreadable"
+  | "not_memory"
+  | "other";
 
 export interface NoteSummary {
   permalink: string;
@@ -1143,6 +1161,8 @@ export interface NotificationRecord {
   source: string;
   created_at: string;
   read: boolean;
+  /** The dashboard page it is about, if there is one. */
+  link?: string | null;
 }
 
 /** SPEC-303/304's marketplace — opt-in on the hub (present only when a
@@ -2695,10 +2715,11 @@ export const api = {
   /** Issue 921: the chunks of the upload the hub holds, each with its CRC-32. */
   importJobUpload: (jobId: string) =>
     getJson<ImportUpload>(`/api/import/jobs/${seg(jobId)}/upload`),
-  /** Issue 782: start the preview (it runs on the hub; poll the job). */
-  previewImportJob: (jobId: string, source?: string) =>
+  /** Issue 782: start the preview (it runs on the hub; poll the job).
+   * `memory` moves the import to another memory first. */
+  previewImportJob: (jobId: string, change: { source?: string; memory?: string } = {}) =>
     postJson<ImportJob>(
-      `/api/import/jobs/${seg(jobId)}/preview${queryString({ source: source ?? "" })}`,
+      `/api/import/jobs/${seg(jobId)}/preview${queryString(change)}`,
       {},
     ),
   /** Issue 782: start the import (it runs on the hub, also with the browser closed). */

@@ -376,6 +376,7 @@ class Mem0Source:
             body=body,
             options=options,
             destination="note",
+            sentence=True,  # a title made from the text
             tags=_tags(record),
             times=times,
             provenance=provenance,

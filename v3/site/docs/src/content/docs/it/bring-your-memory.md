@@ -89,10 +89,11 @@ La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
   tratta come un'unica importazione, così i link tra le note continuano a funzionare.
   L'importazione gira sul tuo hub, anche dopo la fine della chat.
 - **Collega palaia al vecchio strumento.** Per basic-memory non serve alcuna
-  esportazione: in **Memorie › Importa** scegli basic-memory, poi **Collega
-  direttamente**, e prendi un server che palaia conosce già oppure inserisci
-  l'indirizzo che usa la tua app di AI. Se chiede l'accesso, lo fai lì; il tuo hub conserva l'accesso cifrato finché non rimuovi il
-  collegamento in **Add-on**. palaia
+  esportazione: in **Memorie › Importa** scegli basic-memory, inserisci
+  l'indirizzo che usa la tua app di AI e seleziona **Collega e leggi**. Un server
+  che palaia conosce già è in cima a quella pagina, pronto da leggere. Se chiede
+  l'accesso, lo fai lì; il tuo hub conserva l'accesso cifrato finché non lo
+  scolleghi. Dopo l'importazione palaia chiede se mantenere il collegamento. palaia
   legge da sola tutte le note e lì non cambia nulla. I fatti di MemPalace entrano
   allo stesso modo. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory e Zep
   chiedono invece una chiave di accesso, che crei nello strumento e inserisci
@@ -126,7 +127,9 @@ dice da quale cartella parte il conteggio per ciascuno strumento.
 
 Le app di chat (claude.ai, ChatGPT, Gemini) non permettono di scaricare la loro
 memoria. La tua AI ti dà una breve richiesta da incollare in una nuova chat in
-quell'app; tu le riporti la risposta, che passa per la stessa anteprima.
+quell'app; tu le riporti la risposta, che passa per la stessa anteprima. Se non hai
+un'AI a portata di mano, scegli l'app in **Memorie › Importa**: lì puoi copiare
+la richiesta e incollare la risposta.
 
 ## Tutte le fonti {#every-source}
 

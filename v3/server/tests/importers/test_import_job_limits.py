@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 from peak_probe import measure_peak
 
+from palaia_hub.i18n import Text
 from palaia_hub.importers import ImportOptions, items_from_batch, items_from_directory, sources
 from palaia_hub.importers import jobs as jobs_module
 from palaia_hub.importers.items import CLI_LIMITS
@@ -95,7 +96,7 @@ def _manager(
     free_bytes: Callable[[Path], int],
     *,
     batch_size: int = 3,
-    notify: Callable[[str, str], object] | None = None,
+    notify: Callable[[Text, Text, str], object] | None = None,
 ) -> ImportJobManager:
     return ImportJobManager(
         tmp_path / "jobs",
@@ -271,7 +272,10 @@ async def test_an_apply_stops_between_batches_when_the_disk_fills_and_continues_
     free = [1 << 40]
     told: list[str] = []
     jobs = _manager(
-        tmp_path, engine, lambda _path: free[0], notify=lambda title, _body: told.append(title)
+        tmp_path,
+        engine,
+        lambda _path: free[0],
+        notify=lambda title, _body, _link: told.append(str(title)),
     )
     job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
     await jobs.add_files(job.id, items_from_batch(_session_notes(10)))

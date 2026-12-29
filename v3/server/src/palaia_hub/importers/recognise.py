@@ -35,7 +35,7 @@ class Recognisable(Protocol):
     @property
     def recognised_by(self) -> tuple[Recognition, ...]: ...
     @property
-    def address_key(self) -> str | None: ...
+    def address_keys(self) -> tuple[str, ...]: ...
     @property
     def link_names(self) -> tuple[str, ...]: ...
     @property
@@ -144,16 +144,16 @@ def recognise(items: Sequence[Recognisable], earlier: Sequence[EarlierNote]) -> 
 
     # A note whose provenance was edited away still has its address.
     bare = [hit for hit in sorted(free) if "source" not in earlier[hit].provenance]
-    lengths = {len(key) for index in waiting if (key := items[index].address_key)}
+    lengths = {len(key) for index in waiting for key in items[index].address_keys}
     ends: dict[str, list[int]] = {}
     for hit in bare:
         for end in _ends(earlier[hit].addresses, lengths):
             ends.setdefault(end, []).append(hit)
     for index in waiting:
-        key = items[index].address_key
-        if index in known or key is None:
+        if index in known:
             continue
-        if hits := [hit for hit in ends.get(key, []) if hit in free]:
+        found = {hit for key in items[index].address_keys for hit in ends.get(key, [])}
+        if hits := sorted(found & free):
             take(index, hits, every=True)
 
     for index, first in copies.items():
@@ -168,16 +168,16 @@ def filed_since(
     """The items that were captures in ``inbox/`` once and are in the vault no
     more: filed or removed since. One git call, however many items."""
     wanted = {
-        index: item.address_key
+        index: item.address_keys
         for index, item in enumerate(items)
-        if item.address_key and index not in known
+        if item.address_keys and index not in known
     }
     if not wanted:
         return frozenset()
-    lengths = {len(key) for key in wanted.values()}
+    lengths = {len(key) for keys in wanted.values() for key in keys}
     stems = (path.removesuffix(".md") for path in engine.git.paths_in_history(f"{INBOX_ROOT}/"))
     ends = set(_ends(stems, lengths))
-    return frozenset(index for index, key in wanted.items() if key in ends)
+    return frozenset(index for index, keys in wanted.items() if not ends.isdisjoint(keys))
 
 
 def renamed_links(

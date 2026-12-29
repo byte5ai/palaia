@@ -68,6 +68,7 @@ def test_both_import_tools_need_the_write_scope() -> None:
         "import_session_add",
         "import_session_preview",
         "import_session_apply",
+        "import_session_cancel",
         "import_status",
     ):
         assert action in IMPORT_TOOL_ACTIONS

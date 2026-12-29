@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import UTC, date, datetime
+from typing import Any
 
 import pytest
 
@@ -15,6 +17,7 @@ from palaia_hub.importers.compose import (
     import_permalink,
     safe_title,
 )
+from palaia_hub.importers.models import MappedNote
 from palaia_hub.importers.timestamps import normalize_time, source_times
 from palaia_hub.vault import permalink as pl
 
@@ -53,7 +56,7 @@ def test_dated_files_differ_by_their_identity_digest() -> None:
     one = import_permalink("openclaw", "memory/2026-12-08.md")
     two = import_permalink("openclaw", "memory/2026-12-09.md")
     assert one != two
-    assert one.startswith("imported/openclaw/memory/entry-")
+    assert one.startswith("imported/openclaw/memory/8-december-2026-")
 
 
 def test_key_sets_identity_and_path_only_the_readable_part() -> None:
@@ -74,8 +77,85 @@ def test_capture_permalink_lives_in_the_inbox() -> None:
 def test_safe_title_cuts_volatile_tokens_or_falls_back() -> None:
     assert safe_title("API Gateway", fallback="x") == ("API Gateway", None)
     assert safe_title("Standup 2026-12-08", fallback="x") == ("Standup", "Standup 2026-12-08")
-    assert safe_title("2026-12-08", fallback="Daily note") == ("Daily note", "2026-12-08")
+    assert safe_title("1.5", fallback="Imported entry") == ("Imported entry", "1.5")
     assert safe_title("", fallback="Untitled") == ("Untitled", None)
+
+
+@pytest.mark.parametrize(
+    ("title", "spelled"),
+    [
+        ("2026-03-05", "5 March 2026"),
+        ("2026.03.05", "5 March 2026"),
+        ("05.03.2026", "5 March 2026"),
+        ("2026-11", "November 2026"),
+        ("2026-13-40", "x"),  # no such day
+    ],
+)
+def test_a_title_that_is_only_a_date_is_spelled_out(title: str, spelled: str) -> None:
+    assert safe_title(title, fallback="x") == (spelled, title)
+    assert pl.volatility_violations(spelled) == []
+
+
+def test_a_token_that_a_full_stop_hides_is_cut_too() -> None:
+    title = "Moved from Postgres 14.2 to 16.1."
+    assert safe_title(title, fallback="x")[0] == "Moved from Postgres to"
+    assert safe_title(title, fallback="x", sentence=True)[0] == "Moved from Postgres … to …"
+
+
+def test_a_title_in_another_script_survives_the_cut() -> None:
+    assert safe_title("Встреча 2026-11-20", fallback="x")[0] == "Встреча"
+
+
+@pytest.mark.parametrize(
+    ("fact", "shown"),
+    [
+        ("Rent rose from 3.5% to 4.5% in Berlin", "Rent rose from … to … in Berlin"),
+        ("192.168.0.1 is the router", "… is the router"),
+        ("Pays $19.99 since 2026-03-05T10:30:00Z", "Pays … since …"),
+        ("Away 2026-03-05 - 2026-03-09 in Rome", "Away … in Rome"),
+        ("Runs 3.0.0-rc5 on 1.5GB", "Runs … on …"),
+        ("1.5 - 2.5", "Imported X entry"),
+    ],
+)
+def test_a_capture_marks_what_was_cut_from_a_fact(fact: str, shown: str) -> None:
+    capture = _titled(fact, destination="capture")
+    assert capture.title.startswith(shown)
+    assert pl.volatility_violations(capture.title) == []
+    assert pl.volatility_violations(capture.permalink) == []
+    assert f"- [imported-title] {fact}" in capture.body
+
+
+def test_a_namespace_level_that_was_only_a_token_leaves_no_slash() -> None:
+    assert safe_title("Proj/v1.2", fallback="x")[0] == "Proj"
+    assert safe_title("Proj/v1.2/Plan", fallback="x")[0] == "Proj/Plan"
+
+
+@pytest.mark.parametrize(
+    ("folder", "segments"),
+    [
+        ("2026", "2026"),
+        ("2026-11", "2026/11"),
+        ("2026-11-20", "2026/11/20"),
+        ("20.11.2026", "2026/11/20"),
+        ("v1.2", "version-1-2"),
+        ("Sprint 2026-11", "sprint-2026-november"),
+        ("Sprint 2026-11-20", "sprint-2026-november-20"),
+        ("Season 2019-20", "season-2019-to-20"),
+        (unicodedata.normalize("NFD", "Größe"), "groesse"),
+    ],
+)
+def test_a_folder_keeps_the_date_or_version_that_tells_it_apart(folder: str, segments: str) -> None:
+    permalink = import_permalink("obsidian", f"{folder}/Plan.md")
+    assert permalink.rsplit("/", 1)[0] == f"imported/obsidian/{segments}"
+    assert pl.volatility_violations(permalink) == []
+    assert pl.is_canonical(permalink)
+
+
+def test_folders_whose_names_do_not_fit_a_slug_stay_apart() -> None:
+    long = "a very long folder name that goes on and on until the slug has to be cut "
+    names = ["日本語", "Привет", f"{long}one", f"{long}two"]
+    folders = {import_permalink("obsidian", f"{name}/Plan.md").split("/")[2] for name in names}
+    assert len(folders) == len(names)
 
 
 # ------------------------------------------------------------- timestamps
@@ -235,6 +315,24 @@ def test_build_item_capture_has_the_inbox_shape() -> None:
     assert "- [raw] User prefers short answers.\n  Second line kept.\n" in capture.body
     assert "- [source] ChatGPT import, memories.txt" in capture.body
     assert capture.frontmatter["import"]["source_key"] == "memories.txt#line-4"
+
+
+def _titled(title: str, **more: Any) -> MappedNote:
+    return build_item(
+        "x", label="X", path="a.md", title=title, body="", options=ImportOptions(), **more
+    )
+
+
+def test_a_note_whose_title_had_to_change_keeps_the_original_as_an_alias() -> None:
+    changed = _titled("Release v2.1", frontmatter={"aliases": ["The release"]})
+    assert changed.title == "Release"
+    assert changed.frontmatter["aliases"] == ["The release", "Release v2.1"]
+    assert "- [imported-title] Release v2.1\n" in changed.body
+
+    listed = _titled("Release v2.1", frontmatter={"aliases": ["release V2.1"]})
+    assert listed.frontmatter["aliases"] == ["release V2.1"]
+    assert "aliases" not in _titled("Release").frontmatter
+    assert "aliases" not in _titled("Release v2.1", destination="capture").frontmatter
 
 
 def test_build_item_refuses_engine_owned_keys() -> None:

@@ -4,9 +4,9 @@
   "vault": "golden",
   "detected": false,
   "dry_run": false,
-  "created": 3,
+  "created": 4,
   "already_imported": 0,
-  "unmappable": 3,
+  "unmappable": 2,
   "total": 6,
   "items": [
     {
@@ -15,6 +15,14 @@
       "destination": "note",
       "outcome": "created",
       "detail": "Markdown folder note -> imported/markdown/standup-kjmgliiomf",
+      "commit": true
+    },
+    {
+      "source_path": "broken.md",
+      "permalink": "imported/markdown/broken-ifhfakjcmd",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Markdown folder note -> imported/markdown/broken-ifhfakjcmd",
       "commit": true
     },
     {
@@ -35,10 +43,6 @@
     }
   ],
   "skipped": [
-    {
-      "source_path": "broken.md",
-      "reason": "frontmatter fence present but unparseable (broken YAML, nesting deeper than 64 levels, or a block over 256 KB); fix the source YAML and re-run"
-    },
     {
       "source_path": "empty.md",
       "reason": "empty file; nothing to import"

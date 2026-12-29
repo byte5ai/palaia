@@ -52,6 +52,9 @@ LIVE_MESSAGES = define_messages(
             "no_projects": "There are no projects in {name}.",
             "bm_none_returned": "{name} listed notes but returned none of them. Check that your "
             "access allows reading, then check again.",
+            "bm_note_failed": "{name} answered with an error when palaia read its note {path}: "
+            "{reason}. Nothing was imported. Check again later, or import a .zip of"
+            " the folder of basic-memory instead.",
             "bm_unreadable": "palaia could not read {what} completely from {name}, so it imported "
             "nothing rather than a part. This version of basic-memory may answer differently "
             "than palaia expects: import a .zip of its folder instead.",
@@ -147,6 +150,9 @@ LIVE_MESSAGES = define_messages(
             "no_projects": "In {name} gibt es keine Projekte.",
             "bm_none_returned": "{name} hat Notizen aufgelistet, aber keine davon herausgegeben. "
             "Prüf, ob dein Zugang das Lesen erlaubt, und versuch es noch einmal.",
+            "bm_note_failed": "{name} hat mit einem Fehler geantwortet, als palaia die Notiz "
+            "{path} lesen wollte: {reason}. Es wurde nichts importiert. Versuch es später noch "
+            "einmal oder importiere stattdessen den Ordner von basic-memory als .zip-Datei.",
             "bm_unreadable": "palaia konnte {what} von {name} nicht vollständig lesen und hat "
             "lieber nichts importiert als nur einen Teil. Vielleicht antwortet diese Version von "
             "basic-memory anders, als palaia es erwartet: Importiere stattdessen den Ordner von "
@@ -248,6 +254,9 @@ LIVE_MESSAGES = define_messages(
             "no_projects": "No hay proyectos en {name}.",
             "bm_none_returned": "{name} mostró una lista de notas, pero no entregó ninguna. "
             "Comprueba que tu acceso permita leer e inténtalo de nuevo.",
+            "bm_note_failed": "{name} respondió con un error cuando palaia leyó la nota {path}: "
+            "{reason}. No se importó nada. Vuelve a comprobarlo más tarde o importa"
+            " un .zip de la carpeta de basic-memory.",
             "bm_unreadable": "palaia no pudo leer por completo {what} de {name}, así que ha "
             "preferido no importar nada antes que solo una parte. Puede que esta versión de "
             "basic-memory responda de otra forma de la que palaia espera: importa en su lugar un "
@@ -341,6 +350,9 @@ LIVE_MESSAGES = define_messages(
             "no_projects": "Il n'y a pas de projets dans {name}.",
             "bm_none_returned": "{name} a listé des notes mais n'en a donné aucune. Vérifie que "
             "ton accès permet la lecture, puis réessaie.",
+            "bm_note_failed": "{name} a répondu par une erreur quand palaia a lu la note {path} : "
+            "{reason}. Rien n'a été importé. Vérifie à nouveau plus tard ou "
+            "importe un .zip du dossier de basic-memory.",
             "bm_unreadable": "palaia n'a pas pu lire entièrement {what} de {name} et a préféré ne "
             "rien importer plutôt qu'une partie. Cette version de basic-memory répond peut-être "
             "autrement que palaia ne l'attend : importe plutôt un .zip de son dossier.",
@@ -436,6 +448,9 @@ LIVE_MESSAGES = define_messages(
             "no_projects": "Non ci sono progetti in {name}.",
             "bm_none_returned": "{name} ha elencato delle note ma non ne ha restituita nessuna. "
             "Controlla che il tuo accesso permetta la lettura e riprova.",
+            "bm_note_failed": "{name} ha risposto con un errore quando palaia ha letto la nota "
+            "{path}: {reason}. Non è stato importato nulla. Controlla di nuovo più "
+            "tardi oppure importa uno .zip della cartella di basic-memory.",
             "bm_unreadable": "palaia non è riuscito a leggere per intero {what} di {name}, quindi "
             "ha preferito non importare nulla piuttosto che solo una parte. Forse questa versione "
             "di basic-memory risponde in modo diverso da come palaia si aspetta: importa invece "

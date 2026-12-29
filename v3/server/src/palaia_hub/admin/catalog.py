@@ -20,6 +20,8 @@ import asyncio
 import base64
 import binascii
 import dataclasses
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, get_args
@@ -76,6 +78,7 @@ from ..hooks.routes import CreateHookRequest
 from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
 from ..import_api import ImportJobIn
 from ..importers.jobs import MAX_CHUNK_BYTES
+from ..importers.registry import NoSourceDetectedError, source_names
 from ..market.api import SOURCES as MARKET_SOURCES
 from ..market.install import InstallRequest, SettingsRequest
 from ..market.models import ManualEntryCreate
@@ -158,7 +161,8 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ),
     ("DELETE", "/api/import/jobs/{job_id}"): (
         "Cancels an import job the dashboard prepared but did not start; "
-        "palaia_memory_import starts its job in the same call, so it leaves none to cancel."
+        "palaia_memory_import starts the job its own preview prepared, and one the user "
+        "does not confirm is cleaned up after 14 days."
     ),
     ("POST", "/api/auth/owner"): (
         "Creates the owner account during first-run setup and signs that browser in; "
@@ -835,6 +839,49 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             )
         return job_id
 
+    #: The job each preview prepared, by what it was asked for: the confirmed
+    #: call starts that one instead of uploading the zip again.
+    prepared: dict[str, str] = {}
+
+    def request_key(arguments: dict[str, Any]) -> str:
+        asked = {
+            name: arguments.get(name)
+            for name in ("vault_key", "exported_at", "destination", "filename")
+        }
+        digest = hashlib.sha256(json.dumps(asked, sort_keys=True).encode())
+        digest.update(str(arguments["zip_base64"]).encode())
+        return digest.hexdigest()
+
+    async def prepared_job(context: CallContext, arguments: dict[str, Any]) -> str:
+        """The job a preview of the same zip made, else a new one."""
+        job_id = prepared.get(request_key(arguments))
+        if job_id is not None:
+            job = await context.maybe(
+                IMPORT_JOB.method, IMPORT_JOB.path, path_params={"job_id": job_id}
+            )
+            if isinstance(job, dict) and job["vault"] == arguments["vault_key"]:
+                if job["state"] == "previewing":
+                    job = await settled(context, job_id)
+                if job["state"] == "previewing":
+                    raise AdminToolError(
+                        "palaia is still checking this zip. Call the tool again in a minute."
+                    )
+                if job["state"] in ("open", "failed"):
+                    return job_id
+        return await uploaded_job(context, arguments)
+
+    def import_error(job: Mapping[str, Any]) -> str:
+        """Why the job stopped, with the names ``source`` takes when that is
+        what is missing."""
+        text = str(job.get("error") or "the import stopped")
+        if job.get("candidates"):
+            names = [str(candidate["name"]) for candidate in job["candidates"]]
+        elif text == NoSourceDetectedError.text.render("en"):
+            names = source_names()
+        else:
+            return text
+        return f"{text} Pass it as source, one of: {', '.join(names)}."
+
     async def settled(context: CallContext, job_id: str) -> dict[str, Any]:
         """The job once its preview or import rests, or as it stands after
         :data:`IMPORT_WAIT_SECONDS`."""
@@ -851,31 +898,35 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             await asyncio.sleep(0.25)
 
     async def import_apply(context: CallContext, arguments: dict[str, Any]) -> Any:
-        job_id = await uploaded_job(context, arguments)
+        job_id = await prepared_job(context, arguments)
         answer = arguments.get("consolidation")
         await context.route(
             IMPORT_START.method,
             IMPORT_START.path,
             path_params={"job_id": job_id},
-            query={"consolidation": answer} if answer else None,
+            query={"source": arguments.get("source") or "", "consolidation": answer or ""},
             json_body={},
         )
         job = await settled(context, job_id)
         if job["state"] == "failed":
-            raise AdminToolError(str(job.get("error") or "the import stopped"))
+            # Kept: the same call again continues where it stopped.
+            raise AdminToolError(import_error(job))
+        prepared.pop(request_key(arguments), None)
         return job
 
     async def import_preview(context: CallContext, arguments: dict[str, Any]) -> str:
-        job_id = await uploaded_job(context, arguments)
+        job_id = await prepared_job(context, arguments)
+        prepared[request_key(arguments)] = job_id
         await context.route(
             IMPORT_PREVIEW.method,
             IMPORT_PREVIEW.path,
             path_params={"job_id": job_id},
+            query={"source": arguments.get("source") or ""},
             json_body={},
         )
         job = await settled(context, job_id)
         if job.get("error"):
-            raise AdminToolError(str(job["error"]))
+            raise AdminToolError(import_error(job))
         text = (
             f"import into memory {_quoted(arguments['vault_key'])} what this zip holds. "
             f"The dry run found: {job.get('preview_counts')}"

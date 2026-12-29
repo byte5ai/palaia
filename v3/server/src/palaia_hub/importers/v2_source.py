@@ -49,7 +49,7 @@ from typing import Any
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
-from .compose import content_digest
+from .compose import clean_slug, content_digest, safe_title
 from .items import SourceItem
 from .models import ImportOptions, MappedNote, SkippedItem
 
@@ -161,10 +161,14 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
 
     raw_title = entry.frontmatter.get("title")
     source_title = str(raw_title) if raw_title else _first_line_title(entry.body)
-    safe_title, sanitize_note = _sanitize_title(source_title, fallback=source_id)
+    title, original_title = safe_title(
+        source_title,
+        fallback=f"Imported v2 entry {_address_key(source_id)}",
+        sentence=not raw_title or v2_type == "task",
+    )
 
-    hash8 = pl.slugify(source_id)[:12] or source_id[:12]
-    slug = pl.slugify(safe_title) or "entry"
+    address = _address_key(source_id)
+    slug = clean_slug(title) or "entry"
 
     tier_seed = TIER_DECAY_SEED.get(entry.tier, 0.5)
     raw_scope = entry.frontmatter.get("scope")
@@ -187,13 +191,13 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     )
 
     body = entry.body.rstrip("\n") + "\n"
-    if sanitize_note:
+    if original_title is not None:
         body += f"\n- [imported-title] {source_title}\n"
     if v2_type_raw and str(v2_type_raw) not in _TYPE_MAP and str(v2_type_raw) != "task":
         body += f"\n- [import-note] unrecognized v2 type {v2_type_raw!r}, imported as note\n"
 
     if v2_type == "task":
-        permalink = f"inbox/{slug}-{hash8}"
+        permalink = f"inbox/{slug}-{address}"
         frontmatter: dict[str, Any] = {
             "type": "capture",
             "tags": ["inbox", *_string_list(entry.frontmatter.get("tags"))],
@@ -204,16 +208,16 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
             "Imported v2 task"
             + (f" (status: {task_status})" if task_status else "")
             + ".\n\n"
-            + f"- [entity] {safe_title}\n"
+            + f"- [entity] {title}\n"
             + "- [why] Imported from palaia v2 as a task; a curator should file "
             "this properly or discard it.\n" + f"- [raw] {entry.body.strip()}\n"
         )
-        if sanitize_note:
+        if original_title is not None:
             body += f"- [imported-title] {source_title}\n"
     else:
         v3_type = _TYPE_MAP.get(v2_type, "note")
         folder = _TYPE_FOLDER[v3_type]
-        permalink = f"{IMPORT_FOLDER}/{folder}/{slug}-{hash8}"
+        permalink = f"{IMPORT_FOLDER}/{folder}/{slug}-{address}"
         frontmatter = {"type": v3_type, "import": import_meta}
         if v3_scope:
             frontmatter["scope"] = v3_scope
@@ -225,13 +229,13 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     return MappedNote(
         source_path=entry.source_path,
         permalink=permalink,
-        title=safe_title,
+        title=title,
         body=body,
         frontmatter=frontmatter,
         describe=describe,
         destination="capture" if v2_type == "task" else "note",
         recognised_by=((("source", PROVENANCE), ("source_id", source_id)),),
-        address_key=hash8 if _is_uuid(source_id) else None,
+        address_keys=(address, _id_part(source_id)) if _is_uuid(source_id) else (),
         link_names=(source_title,),
     )
 
@@ -253,19 +257,19 @@ def _first_line_title(body: str) -> str:
     return "Imported v2 entry"
 
 
-def _sanitize_title(title: str, *, fallback: str) -> tuple[str, bool]:
-    """Return a volatility-free title (format spec §4.1), plus whether it changed.
+def _id_part(source_id: str) -> str:
+    """The part of the id at the end of the address up to 3.1.0-rc4."""
+    return pl.slugify(source_id)[:12] or source_id[:12]
 
-    The writer rejects titles carrying version/date-shaped tokens (§4.1);
-    v2 titles are often auto-extracted from free-text content and routinely
-    contain exactly that. Rather than treat every such title as unmappable,
-    fall back to a stable generic title and preserve the original as an
-    ``- [imported-title]`` observation line in the body (volatility rules
-    apply to titles/permalinks/link targets only, never to body content).
-    """
-    if not pl.volatility_violations(title):
-        return title, False
-    return f"Imported v2 entry {fallback[:8]}", True
+
+#: Digits as letters no hex digit uses: next to a title, or by themselves,
+#: the digits of an id could read as a date, which the writer refuses (§4.1).
+_ID_LETTERS = str.maketrans("0123456789", "ghijklmnop")
+
+
+def _address_key(source_id: str) -> str:
+    """The part of the id at the end of the address, in letters only."""
+    return _id_part(source_id).translate(_ID_LETTERS)
 
 
 def _string_list(value: Any) -> list[str]:

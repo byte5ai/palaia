@@ -64,6 +64,10 @@ class JoplinSource(MarkdownSource):
         return not in_hidden_folder(path) and path.rsplit("/", 1)[-1] != FOLDER_ICON
 
     def detect(self, items: Sequence[SourceItem]) -> int:
+        if any(".obsidian" in item.parts[:-1] for item in items):
+            # An Obsidian vault that took over Joplin's notes: the vault's own
+            # marker counts, not what is left of Joplin in a note.
+            return 0
         for item in items:
             if not is_markdown(item.path):
                 continue
@@ -84,7 +88,7 @@ class JoplinSource(MarkdownSource):
             if not is_markdown(item.path) or RESOURCES in item.parts[:-1]:
                 yield SkippedItem(item.path, NOT_A_NOTE_REASON)
                 continue
-            yield markdown_doc(item)
+            yield markdown_doc(item, keep_unreadable=True)
 
 
 SOURCE = JoplinSource()

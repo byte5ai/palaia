@@ -593,6 +593,29 @@
       "type": "object"
     }
   },
+  "import_session_cancel": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nCancel an import session the user does not want to import after all: its files are removed from the palaia server. Not for an import that is already running, and never to undo a finished one. Notes in the memory are not touched. A session nobody touches for 14 days is cancelled by itself.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "description": "The import session's id, as import_session_open returned it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    }
+  },
   "import_session_open": {
     "annotations": {
       "destructiveHint": false,
@@ -658,7 +681,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nPreview an import session as a whole: how many notes and inbox captures it would create, how many were imported before, and every file it cannot take, with the reason. Writes nothing. A large session may still be previewing when this returns; then call work_memory_import_status until it is open again and preview once more for the report. Show the user the preview and apply only with their go.",
+    "description": "A palaia memory vault.\n\nPreview an import session as a whole: how many notes and inbox captures it would create, how many were imported before, and every file it cannot take, with the reason. Writes nothing. A large session may still be previewing when this returns; then call it again for the report (work_memory_import_status shows how far it is). Show the user the preview and apply only with their go.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

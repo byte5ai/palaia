@@ -66,6 +66,7 @@ from .gateway.vault_protocol import (
 )
 from .gateway.wiring import EngineVaultService
 from .i18n import define_messages
+from .importers.jobs import ImportJobError
 from .index import IndexStatus, VaultIndex, embed_progress
 from .memory_services import MemoryServices
 from .state import Transaction
@@ -943,7 +944,9 @@ def build_dashboard_router(
         Only an ephemeral vault can be closed — a long-lived vault is never
         taken off a running hub. The vault's tools leave every profile, the
         curator stops curating it, its watcher and index are released, and
-        its directory moves to the hub's archive. Nothing is deleted.
+        its directory moves to the hub's archive. Nothing of it is deleted;
+        what waits to be imported into it is dropped. Refused while an import
+        writes into it.
         """
         engine = await _get_engine(registry, vault_key)
         if body.confirm != vault_key:
@@ -956,6 +959,16 @@ def build_dashboard_router(
                 status_code=409,
                 detail=_T("not_ephemeral", vault_key=vault_key),
             )
+        if memories.import_jobs is None:
+            return await _close(vault_key)
+        try:
+            async with memories.import_jobs.closing(vault_key):
+                return await _close(vault_key)
+        except ImportJobError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    async def _close(vault_key: str) -> CloseVaultOut:
+        """Release and archive an ephemeral vault :func:`close_vault` checked."""
         mount = (
             next((v for v in dynamic_gateway.config.vaults if v.key == vault_key), None)
             if dynamic_gateway is not None

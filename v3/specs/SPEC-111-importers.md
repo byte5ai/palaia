@@ -300,10 +300,12 @@ of service yields each item under the path the export would have. Rules:
   - The import session: `import_session_open` (`source`, `exported_at`,
     `destination`, `options`; answers the job), `import_session_add`
     (`session`, `files`, one `BATCH_LIMITS` batch staged into the job),
-    `import_session_preview` (`session`; waits up to 50 s for the report,
+    `import_session_preview` (`session`; waits up to 50 s for the report; called
+    again, it answers with that report while nothing changed,
     which lists every item not created and every skipped file, at most 200
-    lines each), `import_session_apply` (`session`; starts the job) and
-    `import_status` (`job`, or every job of the memory). All batches of a
+    lines each), `import_session_apply` (`session`; starts the job),
+    `import_session_cancel` (`session`; drops one not imported, with its
+    files) and `import_status` (`job`, or every job of the memory). All batches of a
     session are ONE import, so what a source reads across files (links,
     Notion databases and row pages, Logseq's config, Letta's indexes)
     resolves as in one CLI run.

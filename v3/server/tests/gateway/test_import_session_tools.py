@@ -19,6 +19,7 @@ from fastmcp import Client, FastMCP
 from palaia_hub.gateway.config import VaultMountConfig
 from palaia_hub.gateway.memory_tools import build_vault_server
 from palaia_hub.gateway.wiring import EngineVaultService
+from palaia_hub.importers import items_from_batch
 from palaia_hub.importers.jobs import ImportJobManager
 from palaia_hub.vault import VaultEngine
 
@@ -59,7 +60,7 @@ def _manager(tmp_path: Path, engine: VaultEngine, notes: list[tuple[str, str]]) 
     return ImportJobManager(
         tmp_path / "jobs",
         engine_for,
-        notify=lambda title, body: notes.append((title, body)),
+        notify=lambda title, body, _link: notes.append((str(title), str(body))),
         free_bytes=lambda _path: 1 << 40,
     )
 
@@ -160,3 +161,61 @@ async def test_without_a_job_manager_the_session_points_to_the_one_call_tools(
     async with Client(_server(engine, None)) as client:
         error, text, _ = await _call(client, "import_session_open", {"source": "auto"})
     assert error and "import_preview and import_apply" in text
+
+
+async def test_a_repeated_preview_answers_with_the_finished_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = await _engine(tmp_path / "vault")
+    jobs = _manager(tmp_path, engine, [])
+    service = EngineVaultService(engine, import_jobs=jobs)
+    begun = 0
+    preview = jobs.preview
+
+    async def counting(job_id: str) -> Any:
+        nonlocal begun
+        begun += 1
+        return await preview(job_id)
+
+    monkeypatch.setattr(jobs, "preview", counting)
+    try:
+        job = await jobs.create(vault="work", source="markdown", transport="session", origin="x")
+        await jobs.add_files(job.id, items_from_batch([("a.md", b"# A\n\nText.\n", None)]))
+        # As a preview longer than the call waits for it.
+        first = await service.import_session_preview(job.id, wait_seconds=0)
+        assert first.report is None
+        await jobs.wait(job.id, 60)
+        # Something else changed the memory meanwhile: the report is still the answer.
+        await engine.write_note("other.md", body="x")
+        for _ in range(2):
+            again = await service.import_session_preview(job.id, wait_seconds=50)
+            assert again.report is not None and again.job.state == "open"
+        # Asked once more after the change: previewed again, exactly once.
+        assert begun == 2
+        await jobs.add_files(job.id, items_from_batch([("b.md", b"# B\n\nText.\n", None)]))
+        more = await service.import_session_preview(job.id, wait_seconds=50)
+        assert begun == 3 and more.report is not None
+    finally:
+        await jobs.aclose()
+
+
+async def test_a_session_is_cancelled_with_its_files(tmp_path: Path) -> None:
+    engine = await _engine(tmp_path / "vault")
+    jobs = _manager(tmp_path, engine, [])
+    try:
+        job = await jobs.create(vault="work", source="markdown", transport="session", origin="x")
+        await jobs.add_files(job.id, items_from_batch([("a.md", b"# A\n\nText.\n", None)]))
+        mine = await jobs.create(
+            vault="work", source="auto", transport="upload", origin="a.zip", upload_size=3
+        )
+        async with Client(_server(engine, jobs)) as client:
+            error, text, result = await _call(client, "import_session_cancel", {"session": job.id})
+            assert not error, text
+            assert result["job"]["state"] == "cancelled"
+            assert not (jobs.root / job.id / "files").exists()
+            # What the user prepared in the dashboard is theirs to cancel.
+            error, text, _ = await _call(client, "import_session_cancel", {"session": mine.id})
+            assert error and "dashboard" in text
+            assert jobs.get(mine.id).state == "open"
+    finally:
+        await jobs.aclose()

@@ -16,7 +16,7 @@ Format rules, from MemPalace/mempalace (f7f2854), mempalace/exporter.py:
 
 Mapping: one item per drawer. Drawers are verbatim conversation and file
 chunks, not curated notes, so they land in the inbox as captures (format
-spec §7) — ``[entity]`` the wing and room, ``[raw]`` the drawer text,
+spec §7) — ``[entity]`` the drawer's first line, ``[raw]`` its text,
 ``[source]`` the source file and filing time — for the curator to distil;
 ``--as note`` files them as notes under ``imported/mempalace-export/<wing>/<room>``
 instead. ``filed_at`` is the created time.
@@ -105,7 +105,6 @@ class MemPalaceSource(MarkdownSource):
     def collect(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[Doc | SkippedItem]:
-        destination = options.destination or self.default_destination
         for item in items:
             if item.name == INDEX:
                 yield SkippedItem(item.path, INDEX_REASON)
@@ -130,7 +129,7 @@ class MemPalaceSource(MarkdownSource):
                 origin = ", ".join(
                     part
                     for part in (
-                        f"MemPalace drawer {drawer['id']}",
+                        f"MemPalace {wing} / {room_name}, drawer {drawer['id']}",
                         f"from {source_file}" if source_file else "",
                         f"filed {filed}" if filed else "",
                     )
@@ -144,11 +143,7 @@ class MemPalaceSource(MarkdownSource):
                 yield Doc(
                     item=item,
                     key=f"{item.path}#{drawer['id']}",
-                    title=(
-                        f"{wing} / {room_name}"
-                        if destination == "capture"
-                        else first_line(drawer["text"], limit=70) or f"{room_name} drawer"
-                    ),
+                    title=first_line(drawer["text"], limit=70) or f"{room_name} drawer",
                     body=drawer["text"] + "\n",
                     times=source_times(item, tool_created=("filed_at", filed), use_filename=False),
                     provenance=provenance,

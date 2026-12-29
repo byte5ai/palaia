@@ -11,26 +11,26 @@
   "items": [
     {
       "source_path": "notes/api-gateway.md",
-      "permalink": "imported/basic-memory/api-gateway-592bf3bb26",
+      "permalink": "imported/basic-memory/notes/api-gateway-kpcfkfgdbk",
       "destination": "note",
       "outcome": "created",
-      "detail": "basic-memory note -> imported/basic-memory/api-gateway-592bf3bb26",
+      "detail": "basic-memory note -> imported/basic-memory/notes/api-gateway-kpcfkfgdbk",
       "commit": true
     },
     {
       "source_path": "notes/onboarding-checklist.md",
-      "permalink": "imported/basic-memory/onboarding-checklist-9a797f5185",
+      "permalink": "imported/basic-memory/notes/onboarding-checklist-ccnkpggkbm",
       "destination": "note",
       "outcome": "created",
-      "detail": "basic-memory note -> imported/basic-memory/onboarding-checklist-9a797f5185",
+      "detail": "basic-memory note -> imported/basic-memory/notes/onboarding-checklist-ccnkpggkbm",
       "commit": true
     },
     {
       "source_path": "notes/release-2026-5-7.md",
-      "permalink": "imported/basic-memory/imported-basic-memory-note-ca6b6426-ca6b6426b9",
+      "permalink": "imported/basic-memory/notes/openclaw-release-notes-pcjcannjel",
       "destination": "note",
       "outcome": "created",
-      "detail": "basic-memory note -> imported/basic-memory/imported-basic-memory-note-ca6b6426-ca6b6426b9",
+      "detail": "basic-memory note -> imported/basic-memory/notes/openclaw-release-notes-pcjcannjel",
       "commit": true
     }
   ],

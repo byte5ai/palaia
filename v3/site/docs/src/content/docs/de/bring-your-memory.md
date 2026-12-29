@@ -98,11 +98,11 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   vorbei ist.
 - **palaia direkt mit dem alten Tool verbinden.** Bei basic-memory brauchst
   du gar keinen Export: Wähl unter **Gedächtnisse › Importieren**
-  basic-memory, dann **Direkt verbinden**, und nimm einen Server, den palaia
-  schon kennt, oder gib die Adresse ein, die deine KI-App dafür nutzt. Wenn
-  es eine Anmeldung verlangt, meldest du dich dort an; dein Hub bewahrt
-  die Anmeldung verschlüsselt auf, bis du die Verbindung unter **Add-ons**
-  entfernst. palaia liest alle
+  basic-memory, gib die Adresse ein, die deine KI-App dafür nutzt, und
+  wähl **Verbinden und lesen**. Ein Server, den palaia schon kennt, steht
+  oben auf der Seite bereit. Wenn es eine Anmeldung verlangt, meldest du dich
+  dort an; dein Hub bewahrt die Anmeldung verschlüsselt auf, bis du die
+  Verbindung trennst. Nach dem Import fragt palaia, ob sie bleiben soll. palaia liest alle
   Notizen selbst und ändert dort nichts. Die Fakten von MemPalace kommen
   genauso herein. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory und
   Zep brauchen statt einer Anmeldung einen Zugangsschlüssel, den du im Tool
@@ -140,7 +140,9 @@ sagt, ab welchem Ordner jedes Tool zählt.
 Chat-Apps (claude.ai, ChatGPT, Gemini) bieten keinen Download für ihr
 Gedächtnis. Deine KI gibt dir eine kurze Bitte, die du in einen neuen Chat
 in dieser App einfügst; die Antwort gibst du zurück, und sie geht durch
-dieselbe Vorschau.
+dieselbe Vorschau. Hast du gerade keine KI zur Hand, wähl die App unter
+**Gedächtnisse › Importieren**: Dort kannst du die Bitte kopieren und die
+Antwort einfügen.
 
 ## Alle Quellen {#every-source}
 

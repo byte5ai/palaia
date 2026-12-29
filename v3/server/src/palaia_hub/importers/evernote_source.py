@@ -58,7 +58,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import IO, Any
 
-from .compose import build_item, import_permalink
+from .compose import build_item, import_permalink, nfc
 from .enml import Hooks, enml_to_markdown
 from .items import SourceItem
 from .models import ImportOptions, MappedNote, SkippedItem
@@ -484,11 +484,10 @@ def _plan(item: SourceItem, notes: Sequence[_Header]) -> list[_Planned]:
 
 def _unique_titles(planned: Sequence[_Planned]) -> dict[str, str]:
     """Title (case-folded) -> permalink for titles only one note carries."""
-    counts = Counter((plan.note.title or "Untitled").casefold() for plan in planned)
+    names = [nfc(plan.note.title or "Untitled").casefold() for plan in planned]
+    counts = Counter(names)
     return {
-        (plan.note.title or "Untitled").casefold(): plan.permalink
-        for plan in planned
-        if counts[(plan.note.title or "Untitled").casefold()] == 1
+        name: plan.permalink for name, plan in zip(names, planned, strict=True) if counts[name] == 1
     }
 
 
@@ -516,7 +515,7 @@ def _map_note(
         return f"(attachment not imported: {attrs.get('type', 'unknown type')}, not in the export)"
 
     def note_link(text: str, href: str) -> str | None:
-        target = titles.get(" ".join(text.split()).casefold())
+        target = titles.get(nfc(" ".join(text.split())).casefold())
         if target is None or not text.strip() or "]" in text:
             return None
         return f"[[{target}|{' '.join(text.split())}]]"

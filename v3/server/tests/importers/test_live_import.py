@@ -29,7 +29,12 @@ from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from palaia_hub.config import load_config
 from palaia_hub.importers import live as live_module
-from palaia_hub.importers.basic_memory_live import NOT_MARKDOWN_REASON, NOT_RETURNED_REASON
+from palaia_hub.importers.basic_memory_live import (
+    FAILED_REASON,
+    MAX_FAILED_IN_A_ROW,
+    NOT_MARKDOWN_REASON,
+    NOT_RETURNED_REASON,
+)
 from palaia_hub.importers.connect import upstream_connector
 from palaia_hub.importers.jobs import ImportJob, ImportJobError, ImportJobManager
 from palaia_hub.importers.live import LiveServer, ToolAnswerError, plain_result
@@ -395,6 +400,139 @@ async def test_a_short_failure_is_tried_again_and_a_lasting_one_can_be_resumed(
     assert (job.error, len(_staged(jobs, job))) == (None, 2)
 
 
+@pytest.mark.parametrize("said", ["Rate limit exceeded", "Session not found", "token expired"])
+async def test_an_error_answer_is_tried_again_and_never_passes_for_a_missing_note(
+    tmp_path: Path, engine: VaultEngine, said: str
+) -> None:
+    service = FakeBasicMemory("current")
+    reads, failing = 0, range(30, 32)
+
+    def fail(_path: str) -> None:
+        nonlocal reads
+        reads += 1
+        if reads in failing:
+            raise ToolAnswerError(said)
+
+    service.on_read = fail
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert (job.error, _staged(jobs, job)) == (None, NOTES)
+
+    reads, failing = 0, range(30, 1000)
+    job = await _preview(jobs)
+    assert (job.state, job.staged) == ("open", False)
+    assert job.error is not None and said in job.error and "Nothing was imported" in job.error
+
+
+async def test_a_note_that_always_fails_is_listed_and_the_others_are_read(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    service = FakeBasicMemory("current")
+    bad = "many/n050.md"
+
+    def fail(path: str) -> None:
+        if path == bad:
+            raise ToolAnswerError("Internal error: locked")
+
+    service.on_read = fail
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert job.error is None
+    assert _staged(jobs, job) == {path: text for path, text in NOTES.items() if path != bad}
+    report = jobs.report(job.id, "preview")
+    assert report is not None
+    [entry] = report["skipped"]
+    assert entry["source_path"] == bad
+    assert entry["reason"].startswith(FAILED_REASON) and "Internal error" in entry["reason"]
+
+
+async def test_a_note_that_recovers_by_the_end_is_read(tmp_path: Path, engine: VaultEngine) -> None:
+    """As many as are read at once may fail together: a short outage."""
+    service = FakeBasicMemory("current")
+    bad = {f"many/n{i:03}.md" for i in range(50, 50 + MAX_FAILED_IN_A_ROW - 1)}
+    read: set[str] = set()
+
+    def fail(path: str) -> None:
+        read.add(path)
+        if path in bad and len(read) < len(NOTES):
+            raise ToolAnswerError("Internal error")
+
+    service.on_read = fail
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert (job.error, _staged(jobs, job)) == (None, NOTES)
+    report = jobs.report(job.id, "preview")
+    assert report is not None and report["skipped"] == []
+
+
+@pytest.mark.parametrize("left", [100, 2])
+@pytest.mark.parametrize("error", [ToolAnswerError("token expired"), OSError("connection lost")])
+async def test_a_service_that_goes_down_while_reading_imports_nothing(
+    tmp_path: Path, engine: VaultEngine, left: int, error: Exception
+) -> None:
+    """Also when so few notes are left that they could pass for bad ones."""
+    service = FakeBasicMemory("current")
+    read: set[str] = set()
+
+    def fail(path: str) -> None:
+        if len(read) >= len(NOTES) - left:
+            raise error
+        read.add(path)
+
+    service.on_read = fail
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert (job.state, job.staged) == ("open", False)
+    assert job.error is not None and "Nothing was imported" in job.error
+
+
+async def test_a_note_the_service_says_is_not_there_is_reported(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    service = FakeBasicMemory("current", {"a.md": _note("A"), "b.md": _note("B")})
+
+    def gone(path: str) -> None:
+        if path == "b.md":
+            raise ToolAnswerError("Error calling tool 'bm_read': Entity not found: b.md")
+
+    service.on_read = gone
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert set(_staged(jobs, job)) == {"a.md"}
+    report = jobs.report(job.id, "preview")
+    assert report is not None
+    assert [entry["reason"] for entry in report["skipped"]] == [NOT_RETURNED_REASON]
+    assert service.calls.count("bm_read") == 2
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda text: {"content": [{"type": "text", "text": text}], "isError": False},
+        lambda text: {"data": json.loads(text), "status": "ok"},
+        lambda text: {"result": {"content": [{"type": "text", "text": text}]}},
+    ],
+)
+def test_other_wrappings_of_an_answer_are_taken_off(wrap: Callable[[str], Any]) -> None:
+    answer = {"file_path": "a.md", "content": "text"}
+    assert plain_result(wrap(json.dumps(answer)), "") == answer
+    assert plain_result(None, json.dumps(wrap(json.dumps(answer)))) == answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"content": [{"type": "text", "text": "[]"}], "isError": True},
+        {"data": [], "status": "error"},
+        {"data": [], "total": 5},
+        {"content": "a note's text"},
+        {"content": [{"type": "image", "data": "x"}]},
+    ],
+)
+def test_an_error_or_a_plain_answer_is_no_wrapping(answer: dict[str, Any]) -> None:
+    assert plain_result(answer, "") == answer
+
+
 async def test_a_reading_that_is_cancelled_stops_and_leaves_nothing(
     tmp_path: Path, engine: VaultEngine
 ) -> None:
@@ -528,7 +666,7 @@ def http_service() -> Iterator[str]:
         identifier: str, project: str, include_frontmatter: bool, output_format: str
     ) -> str:
         if identifier.endswith("b.md"):
-            raise ToolAnswerError("damaged file")
+            raise ToolAnswerError("Entity not found: folder/b.md")
         return json.dumps(
             await fake.call("bm_read", {"identifier": identifier, "project": project})
         )
@@ -584,7 +722,7 @@ async def test_over_http_with_an_access_key_that_stays_in_the_secret_store(
     report = jobs.report(job.id, "preview")
     assert report is not None
     (skipped,) = report["skipped"]
-    assert skipped["source_path"] == "folder/b.md" and "damaged file" in skipped["reason"]
+    assert (skipped["source_path"], skipped["reason"]) == ("folder/b.md", NOT_RETURNED_REASON)
     for path in (p for p in jobs.root.rglob("*") if p.is_file()):
         assert ACCESS_KEY.encode() not in path.read_bytes()
     assert ACCESS_KEY not in caplog.text
@@ -664,3 +802,77 @@ async def test_the_dashboard_connects_reads_and_imports(tmp_path: Path, http_ser
             production.stash_store.close()
         for index in production.indexes.values():
             await index.close()
+
+
+async def test_notes_named_after_a_version_or_a_date_keep_their_name_and_folder(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    files = {
+        "releases/nexgen.md": "---\ntitle: NexGenVideo 1.4.0 Release\n---\n\nShipped.\n",
+        "people/roster.md": "---\ntitle: Team roster (December 2026)\n---\n\nFive people.\n",
+        **{
+            f"many/issue-{n}.md": f"---\ntitle: Fix issue {n}\n---\n\nBody {n}.\n"
+            for n in range(1290, 1330)
+        },
+    }
+    jobs = _jobs(tmp_path, engine, FakeBasicMemory("current", files))
+    job = await _preview(jobs)
+    counts = await _apply(jobs, job)
+    # An address palaia makes itself is never one palaia refuses.
+    assert (counts["created"], counts["not_written"]) == (len(files), 0)
+    report = jobs.report(job.id, "apply")
+    assert report is not None
+    by_path = {item["source_path"]: item["permalink"] for item in report["items"]}
+    assert by_path["releases/nexgen.md"].startswith("imported/basic-memory/releases/nexgenvideo-")
+    assert by_path["people/roster.md"].startswith("imported/basic-memory/people/team-roster")
+    note = await engine.read_note(by_path["releases/nexgen.md"])
+    assert note.title == "NexGenVideo Release"
+    assert "NexGenVideo 1.4.0 Release" in note.frontmatter["aliases"]
+
+
+async def test_an_open_import_moves_to_another_memory(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = VaultEngine(tmp_path / "other", "private")
+    await other.open(purpose="the other memory")
+    service = FakeBasicMemory("current", {"a.md": _note("Alpha")})
+    jobs = _jobs(tmp_path, engine, service)
+    engines = {"work": engine, "private": other}
+
+    async def engine_for(name: str) -> VaultEngine:
+        return engines[name]
+
+    monkeypatch.setattr(jobs, "_engine_for", engine_for)
+    job = await _preview(jobs)
+    reads = len(service.calls)
+    with pytest.raises(KeyError):
+        await jobs.preview(job.id, vault="nowhere")
+    await jobs.preview(job.id, vault="private")
+    job = await jobs.wait(job.id, 60)
+    assert (job.state, job.vault) == ("open", "private")
+    assert len(service.calls) == reads  # not read a second time
+    created = await _apply(jobs, job)
+    assert created["created"] == 1
+    assert [n for n in (tmp_path / "other").rglob("alpha*.md")]
+    assert not [n for n in (tmp_path / "vault").rglob("alpha*.md")]
+
+
+async def test_says_what_is_read_and_tells_when_it_is_ready(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = FakeBasicMemory("current", {f"n{i:02}.md": _note(f"Note {i}") for i in range(40)})
+    jobs = _jobs(tmp_path, engine, service)
+    told: list[str] = []
+    monkeypatch.setattr(jobs, "_notify", lambda title, _body, _link: told.append(str(title)))
+    job = await jobs.create(
+        vault="work", source="basic-memory", transport="live", origin="My notes", server="bm"
+    )
+    seen: list[str] = []
+    service.on_read = lambda _path: seen.append(jobs.get(job.id).reading)
+    await jobs.preview(job.id)
+    job = await jobs.wait(job.id, 60)
+    assert seen[-1] in {f"n{i:02}" for i in range(40)}
+    assert (job.reading, told) == ("", ["Import ready to check"])
+    await jobs.preview(job.id)
+    await jobs.wait(job.id, 60)
+    assert told == ["Import ready to check"]  # a second look reads nothing

@@ -1,6 +1,6 @@
 ---
-title: Imported v2 entry d4444444
-permalink: imported/v2/notes/imported-v2-entry-d4444444-d4444444-444
+title: Release notes
+permalink: imported/v2/notes/release-notes-dkkkkkkk-kkk
 type: note
 created: '2026-12-08T00:00:00Z'
 modified: '2026-12-08T00:00:00Z'

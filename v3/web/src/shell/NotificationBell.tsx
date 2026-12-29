@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 
 import { Button } from "../components/Button";
 import { InlineEmpty } from "../components/EmptyState";
@@ -25,6 +26,7 @@ const PANEL_WIDTH = 360;
 export function NotificationBell() {
   const t = useMessages(shellMessages);
   const locale = useLocale();
+  const navigate = useNavigate();
   const [available, setAvailable] = useState(true);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
@@ -105,6 +107,14 @@ export function NotificationBell() {
     refreshUnreadCount();
   }
 
+  /** An entry about a page leads there; every one counts as read then. */
+  function openEntry(entry: NotificationRecord) {
+    void markRead(entry.id);
+    if (!entry.link) return;
+    setOpen(false);
+    navigate(entry.link);
+  }
+
   async function markAllRead() {
     setActionError(null);
     try {
@@ -171,8 +181,8 @@ export function NotificationBell() {
                       key={entry.id}
                       type="button"
                       className="listrow"
-                      onClick={() => markRead(entry.id)}
-                      title={entry.read ? undefined : t.markAsRead}
+                      onClick={() => openEntry(entry)}
+                      title={entry.read || entry.link ? undefined : t.markAsRead}
                     >
                       {entry.read ? null : <span className="dot dot--info" aria-label={t.unread} />}
                       <span className="listrow__main">

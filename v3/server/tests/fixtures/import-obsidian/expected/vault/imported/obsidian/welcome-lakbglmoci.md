@@ -16,6 +16,6 @@ This vault tracks [[imported/obsidian/projects/orion-gplcifgpac|Orion]] and the 
 ![[diagram.png|200]]
 
 > [!info] Tip
-> Daily notes live in [[imported/obsidian/daily/entry-eoenoamfng|2026-11-21]].
+> Daily notes live in [[imported/obsidian/daily/21-november-2026-eoenoamfng|2026-11-21]].
 
 %%private reminder%%

@@ -87,7 +87,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
-from .i18n import LocaleMiddleware
+from .i18n import LocaleMiddleware, Text
 from .import_api import build_import_router
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -786,9 +786,9 @@ def create_app(
     if import_jobs is None and vault_registry is not None:
         import_registry = vault_registry
 
-        def _import_notify(title: str, body: str) -> None:
+        def _import_notify(title: Text, body: Text, link: str) -> None:
             if notification_store is not None:
-                notification_store.create(title=title, body=body, source="import")
+                notification_store.create(title=title, body=body, source="import", link=link)
 
         import_jobs = ImportJobManager(
             hub_home / IMPORT_JOBS_RELATIVE_PATH,

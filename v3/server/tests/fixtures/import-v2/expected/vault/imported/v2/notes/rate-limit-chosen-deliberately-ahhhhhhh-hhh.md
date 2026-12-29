@@ -1,6 +1,6 @@
 ---
 title: Rate limit chosen deliberately
-permalink: imported/v2/notes/rate-limit-chosen-deliberately-a1111111-111
+permalink: imported/v2/notes/rate-limit-chosen-deliberately-ahhhhhhh-hhh
 type: note
 tags: [infra, gateway]
 created: '2026-12-08T00:00:00Z'

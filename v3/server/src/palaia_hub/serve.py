@@ -341,8 +341,8 @@ async def build_production_app(
     import_jobs = ImportJobManager(
         (home or palaia_home()) / IMPORT_JOBS_RELATIVE_PATH,
         registry.get,
-        notify=lambda title, body: notification_store.create(
-            title=title, body=body, source="import"
+        notify=lambda title, body, link: notification_store.create(
+            title=title, body=body, source="import", link=link
         ),
     )
     indexes: dict[str, VaultIndex] = {}

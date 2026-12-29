@@ -54,9 +54,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from palaia_hub.vault import frontmatter as fm
-from palaia_hub.vault import permalink as pl
 
-from .compose import content_digest
+from .compose import content_digest, identity_digest, import_permalink, safe_title
 from .items import SourceItem, path_sort_key
 from .markdown import MALFORMED_REASON
 from .models import ImportOptions, MappedNote, Recognition, SkippedItem
@@ -157,13 +156,18 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
     stable_key = old_permalink or entry.source_path
     if shared:
         stable_key = f"{stable_key}\n{entry.source_path}"
-    hash8 = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:10]
+    digest = identity_digest(PROVENANCE, stable_key)
 
     raw_title = entry.frontmatter.get("title")
     source_title = str(raw_title) if raw_title else _stem(entry.source_path)
-    safe_title, sanitize_note = _sanitize_title(source_title, fallback=hash8)
-    slug = pl.slugify(safe_title) or "entry"
-    permalink = f"{IMPORT_FOLDER}/{slug}-{hash8}"
+    title, original_title = safe_title(
+        source_title, fallback=f"Imported basic-memory note {digest}"
+    )
+    # The note's own folder, and its title rather than its file name.
+    folder, slash, _ = entry.source_path.rpartition("/")
+    permalink = import_permalink(
+        PROVENANCE, f"{folder}{slash}{title.replace('/', ' ')}.md", key=stable_key
+    )
 
     frontmatter: dict[str, Any] = {}
     for key in _PASSTHROUGH_KEYS:
@@ -174,6 +178,9 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
     aliases: list[str] = []
     if old_permalink and old_permalink != permalink:
         aliases.append(old_permalink)
+    if original_title is not None:
+        # The name its links, and people, know it by (format spec §4.2).
+        aliases.append(original_title)
     if aliases:
         frontmatter["aliases"] = aliases
 
@@ -184,7 +191,7 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
         if key in entry.frontmatter:
             import_meta[f"source_{key}"] = entry.frontmatter[key]
     import_meta["source_title"] = source_title
-    import_meta["content_digest"] = digest = content_digest(entry.body)
+    import_meta["content_digest"] = said = content_digest(entry.body)
     frontmatter["import"] = import_meta
 
     for key, value in entry.frontmatter.items():
@@ -193,14 +200,14 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
         frontmatter.setdefault(key, value)
 
     body = _rewrite_bare_observations(entry.body)
-    if sanitize_note:
+    if original_title is not None:
         body = body.rstrip("\n") + f"\n\n- [imported-title] {source_title}\n"
 
     describe = f"basic-memory note -> {permalink}"
     return MappedNote(
         source_path=entry.source_path,
         permalink=permalink,
-        title=safe_title,
+        title=title,
         body=body,
         frontmatter=frontmatter,
         describe=describe,
@@ -208,10 +215,10 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
             path=entry.source_path,
             permalink=old_permalink,
             title=source_title,
-            digest=digest if entry.body.strip() else None,
+            digest=said if entry.body.strip() else None,
             shared=shared,
         ),
-        address_key=hash8,
+        address_keys=(digest, _former_address_key(stable_key)),
         link_names=(source_title, old_permalink) if old_permalink else (source_title,),
     )
 
@@ -258,11 +265,10 @@ def _stem(relative: str) -> str:
     return name[: -len(".md")] if name.endswith(".md") else name
 
 
-def _sanitize_title(title: str, *, fallback: str) -> tuple[str, bool]:
-    """Same volatility fallback as the v2 importer (format spec §4.1)."""
-    if not pl.volatility_violations(title):
-        return title, False
-    return f"Imported basic-memory note {fallback[:8]}", True
+def _former_address_key(stable_key: str) -> str:
+    """The end of the address up to 3.1.0-rc4: in digits as well, which next
+    to a title could read as a date, so the writer refused the note."""
+    return hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:10]
 
 
 def _rewrite_bare_observations(body: str) -> str:

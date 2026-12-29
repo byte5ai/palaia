@@ -136,7 +136,9 @@ class HindsightReader(_Bearer):
             ]
             if not all(ids):
                 raise service.unexpected()
-            return Page(ids, total_of(answer.get("total")), last=not ids)
+            total = total_of(answer.get("total"))
+            # Before 1.0 Hindsight gave every bank at once, without a total.
+            return Page(ids, total, last=not ids or total is None)
 
         folders: set[str] = set()
         done = 0

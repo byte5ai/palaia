@@ -143,14 +143,15 @@ import zipfile
 import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
 from ..i18n import Text, define_messages, text_from_json, use_locale
 from ..startup import report_problem
 from ..state import StateDamaged, StateError, read_bytes, write_file
 from ..state import fs as state_fs
+from ..vault import VaultEngine, VaultNotFoundError
 from .api_live import address_problem, open_service
 from .items import (
     JOB_LIMITS,
@@ -230,13 +231,46 @@ _T = define_messages(
             "by itself when it is done, and what it wrote can be deleted afterwards.",
             "source_locked_unpacked": "the upload is unpacked already, so its source cannot "
             "change. Fix: start a new import with the source chosen.",
+            "memory_locked_written": "this import has written notes into its memory already. "
+            "Fix: finish it, then start a new import into the other memory.",
             "source_locked_written": "this import has written notes into the memory already, "
             "so its source cannot change. Fix: start it again with its source to finish it, "
             "then open a new import for the other source.",
             "no_files_yet": "this import session has no files yet. Fix: send the export's "
             "files first.",
-            "not_open": "import job {job_id} is {state}; it can be previewed or started only "
-            "while it is open.",
+            "already_running": "this import is already running. palaia tells you when it is done.",
+            "being_checked": "this import is still being checked. Fix: wait until that is done, "
+            "then import.",
+            "already_done": "this import is already finished. Fix: start a new import to bring "
+            "in more.",
+            "was_cancelled": "this import was cancelled. Fix: start a new import.",
+            "memory_gone": "the memory “{memory}” this import belongs to no longer exists. Fix: "
+            "start a new import into another memory.",
+            "memory_importing": "an import into the memory “{memory}” is still running, so it "
+            "cannot be closed now. Fix: wait until the import is done, then close it.",
+            "memory_checking": "palaia is still checking an import into the memory “{memory}”, "
+            "so it cannot be closed now. Fix: try again in a moment.",
+            "memory_closing": "the memory “{memory}” is being closed. Fix: import into another "
+            "memory.",
+            "stalled": "palaia stopped {count} times in a row at the same point of this import "
+            "(for example because the server ran out of memory), so it did not start the "
+            "import again by itself.",
+            "not_taken_up": "palaia could not take this import up again when it started: "
+            "{reason}. Fix: start it again; it continues where it stopped.",
+            "session_name": "an import from a connected AI app",
+            "told_ready": "Import ready to check",
+            "told_ready_body": "palaia has read {name}. Nothing is imported yet: look at it and "
+            "decide.",
+            "told_done": "Import finished",
+            "told_done_body": "{name} into the memory “{memory}”: {created} new, {known} already "
+            "there.",
+            "told_done_left_body": "{name} into the memory “{memory}”: {created} new, {known} "
+            "already there, {left} not imported. The import page says why.",
+            "told_stopped": "Import stopped",
+            "told_stopped_body": "The import of {name} into the memory “{memory}” stopped: "
+            "{reason} What was imported stays.",
+            "told_stopped_plain_body": "The import of {name} into the memory “{memory}” stopped. "
+            "What was imported stays. The import page says why.",
             "disk_short": "there is not enough free disk space on the palaia server for this "
             "import: it needs about {needed}, {free} are free{held}. Fix: free disk space on "
             "the server (or give it a larger disk), then try again.",
@@ -296,14 +330,52 @@ _T = define_messages(
             "source_locked_unpacked": "Der Upload ist schon entpackt, deshalb lässt sich seine "
             "Quelle nicht mehr ändern. Lösung: starte einen neuen Import mit der gewählten "
             "Quelle.",
+            "memory_locked_written": "Dieser Import hat schon Notizen in sein Gedächtnis "
+            "geschrieben. Lösung: bring ihn zu Ende und starte dann einen neuen für das "
+            "andere Gedächtnis.",
             "source_locked_written": "Dieser Import hat schon Notizen ins Gedächtnis "
             "geschrieben, deshalb lässt sich seine Quelle nicht mehr ändern. Lösung: starte "
             "ihn mit seiner Quelle erneut, um ihn zu beenden, und öffne dann einen neuen "
             "Import für die andere Quelle.",
             "no_files_yet": "Diese Import-Sitzung hat noch keine Dateien. Lösung: sende "
             "zuerst die Dateien des Exports.",
-            "not_open": "Der Import-Auftrag {job_id} ist {state}; eine Vorschau oder ein Start "
-            "ist nur möglich, solange er offen ist.",
+            "already_running": "Dieser Import läuft schon. palaia sagt dir Bescheid, wenn er "
+            "fertig ist.",
+            "being_checked": "Dieser Import wird noch geprüft. Lösung: warte, bis das fertig "
+            "ist, und importiere dann.",
+            "already_done": "Dieser Import ist schon fertig. Lösung: starte einen neuen Import, "
+            "um mehr zu holen.",
+            "was_cancelled": "Dieser Import wurde abgebrochen. Lösung: starte einen neuen Import.",
+            "memory_gone": "Das Gedächtnis „{memory}“, zu dem dieser Import gehört, gibt es "
+            "nicht mehr. Lösung: starte einen neuen Import in ein anderes Gedächtnis.",
+            "memory_importing": "In das Gedächtnis „{memory}“ läuft noch ein Import, deshalb "
+            "lässt es sich jetzt nicht schließen. Lösung: warte, bis der Import fertig ist, "
+            "und schließ es dann.",
+            "memory_checking": "palaia prüft noch einen Import in das Gedächtnis „{memory}“, "
+            "deshalb lässt es sich jetzt nicht schließen. Lösung: versuch es gleich noch "
+            "einmal.",
+            "memory_closing": "Das Gedächtnis „{memory}“ wird gerade geschlossen. Lösung: "
+            "importiere in ein anderes Gedächtnis.",
+            "stalled": "palaia ist {count}-mal hintereinander an derselben Stelle dieses Imports "
+            "stehen geblieben (zum Beispiel, weil dem Server der Arbeitsspeicher ausging) und "
+            "hat ihn deshalb nicht von selbst neu gestartet.",
+            "not_taken_up": "palaia konnte diesen Import beim Start nicht wieder aufnehmen: "
+            "{reason}. Lösung: starte ihn noch einmal; er macht dort weiter, wo er aufgehört "
+            "hat.",
+            "session_name": "ein Import aus einer verbundenen KI-App",
+            "told_ready": "Import bereit zum Prüfen",
+            "told_ready_body": "palaia hat {name} gelesen. Importiert ist noch nichts: Sieh es "
+            "dir an und entscheide.",
+            "told_done": "Import fertig",
+            "told_done_body": "{name} in das Gedächtnis „{memory}“: {created} neu, {known} schon "
+            "vorhanden.",
+            "told_done_left_body": "{name} in das Gedächtnis „{memory}“: {created} neu, {known} "
+            "schon vorhanden, {left} nicht importiert. Die Importseite zeigt, warum.",
+            "told_stopped": "Import stehen geblieben",
+            "told_stopped_body": "Der Import von {name} in das Gedächtnis „{memory}“ ist stehen "
+            "geblieben: {reason} Was schon importiert ist, bleibt.",
+            "told_stopped_plain_body": "Der Import von {name} in das Gedächtnis „{memory}“ ist "
+            "stehen geblieben. Was schon importiert ist, bleibt. Die Importseite zeigt, warum.",
             "disk_short": "Auf dem palaia-Server ist nicht genug Speicherplatz für diesen "
             "Import frei: Er braucht etwa {needed}, frei sind {free}{held}. Lösung: gib "
             "Speicherplatz auf dem Server frei (oder gib ihm eine größere Platte) und versuch "
@@ -365,13 +437,49 @@ _T = define_messages(
             "detiene sola al terminar, y lo que escribió se puede borrar después.",
             "source_locked_unpacked": "La subida ya está descomprimida, así que su origen no "
             "puede cambiar. Solución: inicia una nueva importación con el origen elegido.",
+            "memory_locked_written": "Esta importación ya escribió notas en su memoria. "
+            "Solución: termínala y luego inicia otra para la otra memoria.",
             "source_locked_written": "Esta importación ya escribió notas en la memoria, así "
             "que su origen no puede cambiar. Solución: inícialo de nuevo con su origen para "
             "terminarlo y luego abre una nueva importación para el otro origen.",
             "no_files_yet": "Esta sesión de importación aún no tiene archivos. Solución: envía "
             "primero los archivos de la exportación.",
-            "not_open": "La tarea de importación {job_id} está {state}; solo se puede "
-            "previsualizar o iniciar mientras está abierta.",
+            "already_running": "Esta importación ya está en marcha. palaia te avisa cuando "
+            "termine.",
+            "being_checked": "Esta importación todavía se está comprobando. Solución: espera a "
+            "que termine y luego importa.",
+            "already_done": "Esta importación ya ha terminado. Solución: inicia una nueva "
+            "importación para traer más.",
+            "was_cancelled": "Esta importación se canceló. Solución: inicia una nueva importación.",
+            "memory_gone": "La memoria «{memory}» de esta importación ya no existe. Solución: "
+            "inicia una nueva importación en otra memoria.",
+            "memory_importing": "Todavía hay una importación en marcha en la memoria «{memory}», "
+            "así que ahora no se puede cerrar. Solución: espera a que termine y luego ciérrala.",
+            "memory_checking": "palaia todavía está comprobando una importación en la memoria "
+            "«{memory}», así que ahora no se puede cerrar. Solución: inténtalo de nuevo en un "
+            "momento.",
+            "memory_closing": "La memoria «{memory}» se está cerrando. Solución: importa en otra "
+            "memoria.",
+            "stalled": "palaia se detuvo {count} veces seguidas en el mismo punto de esta "
+            "importación (por ejemplo, porque el servidor se quedó sin memoria), así que no la "
+            "reinició por su cuenta.",
+            "not_taken_up": "palaia no pudo retomar esta importación al arrancar: {reason}. "
+            "Solución: iníciala de nuevo; continúa donde se quedó.",
+            "session_name": "una importación desde una app de IA conectada",
+            "told_ready": "Importación lista para revisar",
+            "told_ready_body": "palaia ha leído {name}. Todavía no se ha importado nada: échale "
+            "un vistazo y decide.",
+            "told_done": "Importación terminada",
+            "told_done_body": "{name} en la memoria «{memory}»: nuevas: {created}, ya presentes: "
+            "{known}.",
+            "told_done_left_body": "{name} en la memoria «{memory}»: nuevas: {created}, ya "
+            "presentes: {known}, no importadas: {left}. La página de importación explica por "
+            "qué.",
+            "told_stopped": "Importación detenida",
+            "told_stopped_body": "La importación de {name} en la memoria «{memory}» se detuvo: "
+            "{reason} Lo ya importado se conserva.",
+            "told_stopped_plain_body": "La importación de {name} en la memoria «{memory}» se "
+            "detuvo. Lo ya importado se conserva. La página de importación explica por qué.",
             "disk_short": "No hay suficiente espacio libre en disco en el servidor de palaia "
             "para esta importación: necesita unos {needed}, hay {free} libres{held}. "
             "Solución: libera espacio en el servidor (o dale un disco más grande) y vuelve a "
@@ -434,13 +542,48 @@ _T = define_messages(
             "source_locked_unpacked": "Le téléversement est déjà décompressé, sa source ne "
             "peut donc plus changer. Solution : démarre un nouvel import avec la source "
             "choisie.",
+            "memory_locked_written": "Cet import a déjà écrit des notes dans sa mémoire. "
+            "Solution : termine-le, puis lances-en un autre pour l'autre mémoire.",
             "source_locked_written": "Cet import a déjà écrit des notes dans la mémoire, sa "
             "source ne peut donc plus changer. Solution : relance-le avec sa source pour le "
             "terminer, puis ouvre un nouvel import pour l'autre source.",
             "no_files_yet": "Cette session d'import n'a pas encore de fichiers. Solution : "
             "envoie d'abord les fichiers de l'export.",
-            "not_open": "La tâche d'import {job_id} est {state} ; elle ne peut être "
-            "prévisualisée ou démarrée que tant qu'elle est ouverte.",
+            "already_running": "Cet import est déjà en cours. palaia te prévient quand il est "
+            "terminé.",
+            "being_checked": "Cet import est encore en cours de vérification. Solution : attends "
+            "qu'elle soit terminée, puis importe.",
+            "already_done": "Cet import est déjà terminé. Solution : lance un nouvel import pour "
+            "en ajouter.",
+            "was_cancelled": "Cet import a été annulé. Solution : lance un nouvel import.",
+            "memory_gone": "La mémoire « {memory} » de cet import n'existe plus. Solution : "
+            "lance un nouvel import dans une autre mémoire.",
+            "memory_importing": "Un import est encore en cours dans la mémoire « {memory} », "
+            "elle ne peut donc pas être fermée maintenant. Solution : attends la fin de "
+            "l'import, puis ferme-la.",
+            "memory_checking": "palaia vérifie encore un import dans la mémoire « {memory} », "
+            "elle ne peut donc pas être fermée maintenant. Solution : réessaie dans un instant.",
+            "memory_closing": "La mémoire « {memory} » est en cours de fermeture. Solution : "
+            "importe dans une autre mémoire.",
+            "stalled": "palaia s'est arrêté {count} fois de suite au même endroit de cet import "
+            "(par exemple parce que le serveur manquait de mémoire vive) et ne l'a donc pas "
+            "relancé de lui-même.",
+            "not_taken_up": "palaia n'a pas pu reprendre cet import à son démarrage : {reason}. "
+            "Solution : relance-le ; il reprend là où il s'est arrêté.",
+            "session_name": "un import depuis une app d'IA connectée",
+            "told_ready": "Import prêt à vérifier",
+            "told_ready_body": "palaia a lu {name}. Rien n'est encore importé : regarde et décide.",
+            "told_done": "Import terminé",
+            "told_done_body": "{name} dans la mémoire « {memory} » : nouveaux : {created}, déjà "
+            "présents : {known}.",
+            "told_done_left_body": "{name} dans la mémoire « {memory} » : nouveaux : {created}, "
+            "déjà présents : {known}, non importés : {left}. La page d'import explique "
+            "pourquoi.",
+            "told_stopped": "Import arrêté",
+            "told_stopped_body": "L'import de {name} dans la mémoire « {memory} » s'est arrêté : "
+            "{reason} Ce qui est déjà importé reste.",
+            "told_stopped_plain_body": "L'import de {name} dans la mémoire « {memory} » s'est "
+            "arrêté. Ce qui est déjà importé reste. La page d'import explique pourquoi.",
             "disk_short": "Il n'y a pas assez d'espace disque libre sur le serveur palaia pour "
             "cet import : il lui faut environ {needed}, {free} sont libres{held}. Solution : "
             "libère de l'espace sur le serveur (ou donne-lui un disque plus grand), puis "
@@ -505,13 +648,49 @@ _T = define_messages(
             "source_locked_unpacked": "Il caricamento è già decompresso, quindi la sua origine "
             "non può più cambiare. Soluzione: avvia una nuova importazione con l'origine "
             "scelta.",
+            "memory_locked_written": "Questa importazione ha già scritto note nella sua "
+            "memoria. Soluzione: completala, poi avviane un'altra per l'altra memoria.",
             "source_locked_written": "Questa importazione ha già scritto note nella memoria, "
             "quindi la sua origine non può più cambiare. Soluzione: riavviala con la sua "
             "origine per completarla, poi apri una nuova importazione per l'altra origine.",
             "no_files_yet": "Questa sessione di importazione non ha ancora file. Soluzione: "
             "invia prima i file dell'esportazione.",
-            "not_open": "Il processo di importazione {job_id} è {state}; si può vedere in "
-            "anteprima o avviare solo finché è aperto.",
+            "already_running": "Questa importazione è già in corso. palaia ti avvisa quando è "
+            "finita.",
+            "being_checked": "Questa importazione è ancora in fase di controllo. Soluzione: "
+            "aspetta che finisca, poi importa.",
+            "already_done": "Questa importazione è già finita. Soluzione: avvia una nuova "
+            "importazione per portare altro.",
+            "was_cancelled": "Questa importazione è stata annullata. Soluzione: avvia una nuova "
+            "importazione.",
+            "memory_gone": "La memoria «{memory}» di questa importazione non esiste più. "
+            "Soluzione: avvia una nuova importazione in un'altra memoria.",
+            "memory_importing": "C'è ancora un'importazione in corso nella memoria «{memory}», "
+            "quindi ora non si può chiudere. Soluzione: aspetta che finisca, poi chiudila.",
+            "memory_checking": "palaia sta ancora controllando un'importazione nella memoria "
+            "«{memory}», quindi ora non si può chiudere. Soluzione: riprova tra un momento.",
+            "memory_closing": "La memoria «{memory}» è in fase di chiusura. Soluzione: importa "
+            "in un'altra memoria.",
+            "stalled": "palaia si è fermato {count} volte di fila nello stesso punto di questa "
+            "importazione (per esempio perché il server ha esaurito la memoria RAM), quindi "
+            "non l'ha riavviata da solo.",
+            "not_taken_up": "palaia non è riuscito a riprendere questa importazione all'avvio: "
+            "{reason}. Soluzione: avviala di nuovo; continua da dove si è fermata.",
+            "session_name": "un'importazione da un'app di AI collegata",
+            "told_ready": "Importazione pronta da controllare",
+            "told_ready_body": "palaia ha letto {name}. Non è ancora stato importato nulla: dai "
+            "un'occhiata e decidi.",
+            "told_done": "Importazione finita",
+            "told_done_body": "{name} nella memoria «{memory}»: nuove: {created}, già presenti: "
+            "{known}.",
+            "told_done_left_body": "{name} nella memoria «{memory}»: nuove: {created}, già "
+            "presenti: {known}, non importate: {left}. La pagina di importazione spiega perché.",
+            "told_stopped": "Importazione interrotta",
+            "told_stopped_body": "L'importazione di {name} nella memoria «{memory}» si è "
+            "interrotta: {reason} Ciò che è già importato resta.",
+            "told_stopped_plain_body": "L'importazione di {name} nella memoria «{memory}» si è "
+            "interrotta. Ciò che è già importato resta. La pagina di importazione spiega "
+            "perché.",
             "disk_short": "Non c'è abbastanza spazio libero sul server palaia per questa "
             "importazione: servono circa {needed}, ne sono liberi {free}{held}. Soluzione: "
             "libera spazio sul server (o dagli un disco più grande) e riprova.",
@@ -536,6 +715,14 @@ FINAL_STATES: frozenset[str] = frozenset({"done", "cancelled"})
 
 #: The jobs' folder under the hub's home (its data volume).
 IMPORT_JOBS_RELATIVE_PATH = "import-jobs"
+
+#: The dashboard page a notification about an import opens.
+IMPORT_PAGE = "/memories/import"
+
+#: An import nobody touched for this long is cancelled, its files removed.
+ABANDONED_AFTER = timedelta(days=14)
+#: How long closing a memory waits for a preview that cannot be stopped.
+CLOSE_WAIT_SECONDS = 20.0
 
 #: Disk space kept free beyond what an import needs.
 DISK_MARGIN_BYTES = 256 * 1024 * 1024
@@ -585,8 +772,9 @@ class InsufficientDiskError(ImportJobError):
     """The data volume has too little free space for the import."""
 
 
-#: Reports the end of a job to the user: ``(title, body)``.
-Notify = Callable[[str, str], object]
+#: Reports the end of a job to the user: ``(title, body, link)``, said in the
+#: language of whoever reads it, and the dashboard page that shows the job.
+Notify = Callable[[Text, Text, str], object]
 
 
 async def _to_end[T](work: Awaitable[T]) -> T:
@@ -623,6 +811,9 @@ class ImportJob:
     #: (issue #782 item 5, SPEC-702): ``off``, ``suggest`` or ``auto``;
     #: ``None`` leaves it to the memory's own setting.
     consolidation: str | None = None
+    #: Which memory ``vault`` names (:meth:`~palaia_hub.vault.VaultEngine.identity`):
+    #: one created later under the same name is another. Empty: not known.
+    memory_id: str = ""
     created_at: str = ""
     updated_at: str = ""
     #: A live import (issue #1301): the key of the outside server it reads,
@@ -660,10 +851,15 @@ class ImportJob:
     #: Progress of the running preview or apply: items decided / total.
     done: int = 0
     total: int = 0
+    #: The note a live import read last, while it reads.
+    reading: str = ""
     #: The source that was used (``source`` may be ``auto``).
     detected_source: str | None = None
     #: Counts of the last preview and of the apply.
     preview_counts: dict[str, int] | None = None
+    #: The memory's last commit when the last finished preview began: while
+    #: it still is, that preview says what an apply would do.
+    preview_head: str | None = None
     counts: dict[str, int] | None = None
     #: Why it stopped, in English (logs, agents, notifications). Set with
     #: :meth:`fail`.
@@ -696,6 +892,10 @@ class ImportJob:
         text = text_from_json(self.error_text)
         return str(text) if text is not None else self.error
 
+    def name_shown(self) -> str | Text:
+        """What the job reads, for a sentence about it."""
+        return _T.later("session_name") if self.transport == "session" else self.origin
+
     def to_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
 
@@ -707,6 +907,14 @@ class ImportJob:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _touched(job: ImportJob) -> datetime:
+    """When ``job`` last changed; now when it does not say."""
+    try:
+        return datetime.fromisoformat(job.updated_at or job.created_at).astimezone(UTC)
+    except ValueError:
+        return datetime.now(UTC)
 
 
 def _counts(report: ImportReport) -> dict[str, int]:
@@ -865,8 +1073,8 @@ class ImportJobManager:
 
     ``engine_for`` opens a memory by name (an unknown one raises a
     ``LookupError``); ``notify`` reports a job's end to the user (the
-    dashboard's notification center). One apply runs at a time; previews
-    run next to it (they write nothing).
+    dashboard's notification center), with the page that shows the job. One
+    apply runs at a time; previews run next to it (they write nothing).
     """
 
     def __init__(
@@ -910,6 +1118,8 @@ class ImportJobManager:
         #: threads, hence the lock.
         self._claims: dict[str, tuple[int, float | None]] = {}
         self._claims_lock = threading.Lock()
+        #: Memories being closed: no import into them starts.
+        self._closing: set[str] = set()
 
     # ------------------------------------------------------------ lifecycle
 
@@ -931,12 +1141,10 @@ class ImportJobManager:
                 if job.state in ("previewing", "queued", "running") and job.id not in self._tasks:
                     # No worker runs for it: at rest, for the user to start again.
                     job.state = "open" if job.state == "previewing" else "failed"
-                    job.fail(
-                        f"palaia could not take this import up again when it started: "
-                        f"{exc}. Fix: start it again in Memories › Import; it continues "
-                        f"where it stopped."
-                    )
+                    text = _T.later("not_taken_up", reason=exc)
+                    job.fail(text.render("en"), text)
                     self._rest(job)
+        await self.clean_up()
 
     async def _take_up(self, job: ImportJob) -> None:
         """What the hub's start does for ``job`` (see :meth:`start`)."""
@@ -959,6 +1167,7 @@ class ImportJobManager:
             if job.state == "running" and self._stalled(job):
                 return
             job.state = "queued"
+            job.done = job.total = 0
             # Not stored (a full disk): the job still resumes, and its
             # worker ends it as failed if the disk is still full.
             self._rest(job)
@@ -983,18 +1192,11 @@ class ImportJobManager:
             job.stalled_restarts + 1,
         )
         job.state = "failed"
-        job.fail(
-            f"palaia stopped {job.stalled_restarts + 1} times in a row at the same point of "
-            f"this import (for example because the server ran out of memory), so it did not "
-            f"start the import again by itself."
-        )
+        text = _T.later("stalled", count=job.stalled_restarts + 1)
+        job.fail(text.render("en"), text)
         job.finished_at = _now()
         self._rest(job)
-        self._tell(
-            "Import stopped",
-            f"The import of {job.origin} into the memory {job.vault!r} stopped: {job.error} "
-            f"Start it again in Memories › Import: it continues where it stopped.",
-        )
+        self._tell_stopped(job)
         return True
 
     async def aclose(self) -> None:
@@ -1103,7 +1305,9 @@ class ImportJobManager:
         """A new open job; for an upload, after checking its size against
         the caps and the free disk space."""
         self._load()
-        await self._engine_for(vault)  # an unknown memory fails here
+        engine = await self._engine_for(vault)  # an unknown memory fails here
+        memory_id = await engine.identity() or ""
+        self._require_not_closing(vault)
         if source != AUTO:
             get_source(source)  # an unknown source fails here
         if transport == "live":
@@ -1133,6 +1337,7 @@ class ImportJobManager:
             destination=destination,
             options=dict(options or {}),
             consolidation=consolidation,
+            memory_id=memory_id,
             created_at=_now(),
             upload_name=upload_name,
             upload_size=upload_size,
@@ -1437,6 +1642,9 @@ class ImportJobManager:
 
         async with self._reading(job, progress) as items:
             async for live in items:
+                name = PurePosixPath(live.path)
+                if name.suffix == ".md":  # other files are the service's records, by number
+                    job.reading = name.stem
                 if live.content is None:
                     skipped.append(SkippedItem(live.path, live.reason))
                     continue
@@ -1474,6 +1682,7 @@ class ImportJobManager:
         await _to_end(asyncio.to_thread(record))
         job.staged, job.staged_files, job.staged_bytes = True, len(sizes), total
         job.done = job.total = 0
+        job.reading = ""
         if job.source in api_readers() and job.exported_at is None:
             # What had expired by then is told by the day it was read.
             job.exported_at = _now()[:10]
@@ -1482,21 +1691,34 @@ class ImportJobManager:
 
     # ---------------------------------------------------------- run control
 
-    async def preview(self, job_id: str, *, source: str | None = None) -> ImportJob:
+    async def preview(
+        self, job_id: str, *, source: str | None = None, vault: str | None = None
+    ) -> ImportJob:
         """Start a dry run of the whole staged set (in the background);
-        ``source`` replaces the job's source first."""
-        return await _to_end(self._locked(job_id, self._preview, source))
+        ``source`` and ``vault`` replace the job's source and memory first."""
+        return await _to_end(self._locked(job_id, self._preview, source, vault))
 
-    async def _preview(self, job_id: str, source: str | None) -> ImportJob:
+    async def _preview(self, job_id: str, source: str | None, vault: str | None) -> ImportJob:
         job = self.get(job_id)
         self._require_open(job)
+        memory_id = job.memory_id
+        if vault is not None and vault != job.vault:
+            engine = await self._engine_for(vault)  # an unknown memory fails here
+            memory_id = await engine.identity() or ""
+            if self._has_written(job):
+                raise ImportJobError(_T("memory_locked_written"))
+        self._require_not_closing(vault or job.vault)
         with self._published_on_failure(job):
             self._set_source(job, source)
+            if vault is not None and vault != job.vault:
+                job.vault, job.memory_id = vault, memory_id
+                job.preview_counts = None
             self._require_files(job)
             job.state = "previewing"
             job.fail(None)
             job.candidates = None
             job.done = job.total = 0
+            job.reading = ""
             self._save(job)
         self._spawn(job, dry_run=True)
         return job
@@ -1519,6 +1741,7 @@ class ImportJobManager:
             self._require_fetched(job)
             if job.transport == "upload":
                 await asyncio.to_thread(self._stage_upload, job)
+            self._require_not_closing(job.vault)
             need = self._run_need(job, dry_run=False)
             self._check_disk(need, job)
             # Taken over only now: a start refused on the way (a full disk)
@@ -1527,6 +1750,7 @@ class ImportJobManager:
             if consolidation is not None:
                 job.consolidation = consolidation
             job.state = "queued"
+            job.done = job.total = 0
             job.fail(None)
             self._save(job)
         self._claim(job.id, need)
@@ -1561,6 +1785,108 @@ class ImportJobManager:
         self._claim(job.id, 0)
         await self._drop_leftovers(job)
         return job
+
+    # ------------------------------------------------------ closing, cleaning up
+
+    @contextlib.asynccontextmanager
+    async def closing(self, vault: str) -> AsyncIterator[None]:
+        """Around closing the memory ``vault``: its imports go with it.
+
+        Refused (:class:`ImportJobError`) while an import writes into it. No
+        import into it starts meanwhile; once it is closed, its jobs and
+        their files are removed, and when closing it fails they stay."""
+        self._load()
+        self._require_not_closing(vault)
+        self._closing.add(vault)
+        try:
+            if any(job.state in ("queued", "running") for job in self.list(vault)):
+                raise ImportJobError(_T("memory_importing", memory=vault))
+            for job in self.list(vault):
+                await self._locked(job.id, self._still, vault)
+            yield
+            for job in self.list(vault):
+                await _to_end(self._locked(job.id, self._remove))
+        finally:
+            self._closing.discard(vault)
+
+    async def _still(self, job_id: str, vault: str) -> None:
+        """Have no worker run for a job of a memory about to close."""
+        job = self.get(job_id)
+        if job.state == "previewing" and job.transport == "live" and not job.staged:
+            await self._stop_reading(job)
+        elif job.state == "previewing":
+            await self.wait(job_id, CLOSE_WAIT_SECONDS)
+        if job.state == "previewing":
+            raise ImportJobError(_T("memory_checking", memory=vault))
+        if job.state in ("queued", "running"):
+            raise ImportJobError(_T("memory_importing", memory=vault))
+
+    async def _remove(self, job_id: str) -> None:
+        """Forget a job that is at rest, with everything it kept."""
+        job = self.get(job_id)
+        self._forget_key(job)
+        self._claim(job_id, 0)
+        self._jobs.pop(job_id, None)
+        self._published.pop(job_id, None)
+        try:
+            await asyncio.to_thread(state_fs.remove_tree, self._folder(job))
+        except OSError:
+            # Its memory is gone: :meth:`clean_up` removes it once it is
+            # loaded again and another memory has the name.
+            logger.exception("could not remove the folder of import job %s", job_id)
+
+    async def clean_up(self) -> None:
+        """Remove what is left of old imports: jobs of an earlier memory of
+        the same name, and jobs nobody touched for :data:`ABANDONED_AFTER`
+        (cancelled, their files dropped). Called at the hub's start and by
+        the consolidation schedule's tick."""
+        self._load()
+        before = datetime.now(UTC) - ABANDONED_AFTER
+        for job in list(self._jobs.values()):
+            if job.state in ("previewing", "queued", "running") or job.vault in self._closing:
+                continue
+            try:
+                if await self._of_earlier_memory(job):
+                    await _to_end(self._locked(job.id, self._remove))
+                elif job.state in OPEN_STATES and _touched(job) < before:
+                    logger.info("import job %s was left untouched; cancelling it", job.id)
+                    await self.cancel(job.id)
+            except Exception:  # noqa: BLE001 - one job never stops the others
+                logger.exception("could not clean up import job %s", job.id)
+
+    async def _of_earlier_memory(self, job: ImportJob) -> bool:
+        """Whether the memory of the job's name is another one by now. One
+        that is not there may only be unavailable: its jobs stay."""
+        if not job.memory_id:
+            return False
+        try:
+            engine = await self._engine_for(job.vault)
+        except (LookupError, VaultNotFoundError):
+            return False
+        return (await engine.identity() or "") != job.memory_id
+
+    async def _memory_of(self, job: ImportJob) -> VaultEngine:
+        """The memory the job was made for, or :class:`ImportJobError`."""
+        try:
+            engine = await self._engine_for(job.vault)
+        except (LookupError, VaultNotFoundError) as exc:
+            raise ImportJobError(_T.later("memory_gone", memory=job.vault)) from exc
+        if job.memory_id and (await engine.identity() or "") != job.memory_id:
+            raise ImportJobError(_T.later("memory_gone", memory=job.vault))
+        return engine
+
+    def _require_not_closing(self, vault: str) -> None:
+        if vault in self._closing:
+            raise ImportJobError(_T("memory_closing", memory=vault))
+
+    async def preview_is_current(self, job_id: str) -> bool:
+        """Whether the job's last preview still says what an apply would do:
+        it finished, and neither the files nor the memory changed since."""
+        job = self.get(job_id)
+        if job.state != "open" or job.error or job.preview_counts is None or not job.preview_head:
+            return False
+        engine = await self._memory_of(job)
+        return await asyncio.to_thread(engine.git.head) == job.preview_head
 
     async def _stop_reading(self, job: ImportJob) -> None:
         """Stop the preview of a live import that still reads its service:
@@ -1623,7 +1949,15 @@ class ImportJobManager:
 
     def _require_open(self, job: ImportJob) -> None:
         if job.state not in OPEN_STATES:
-            raise ImportJobError(_T("not_open", job_id=job.id, state=job.state))
+            raise ImportJobError(
+                _T(
+                    {
+                        "previewing": "being_checked",
+                        "done": "already_done",
+                        "cancelled": "was_cancelled",
+                    }.get(job.state, "already_running")
+                )
+            )
 
     def _spawn(self, job: ImportJob, *, dry_run: bool) -> None:
         task = asyncio.create_task(self._run(job, dry_run=dry_run))
@@ -1644,11 +1978,13 @@ class ImportJobManager:
     async def _run_once(self, job: ImportJob, *, dry_run: bool) -> None:
         folder = self._folder(job)
         try:
+            engine = await self._memory_of(job)
             if job.transport == "upload":
                 # To its end even when the run is cancelled (the hub
                 # stopping): the staging thread goes on regardless, and the
                 # run's state is stored only once it ended.
                 await _to_end(asyncio.to_thread(self._stage_upload, job))
+            fetched = job.transport == "live" and not job.staged
             await self._fetch(job)
             # Checked again when the run really starts: an apply may have
             # waited for another one, a resumed one was checked by nobody.
@@ -1678,6 +2014,7 @@ class ImportJobManager:
                 left = max(job.staged_bytes * SPILL_SPACE_FACTOR - spilled, 0)
                 self._check_disk(min(DISK_CHECK_BYTES, left), job)
 
+            head = await asyncio.to_thread(engine.git.head) if dry_run else None
             work = folder / _WORK
             work.mkdir(exist_ok=True)
             report = await ImportService(self._engine_for, limits=self.limits).run(
@@ -1701,9 +2038,17 @@ class ImportJobManager:
             if dry_run:
                 await asyncio.to_thread(_write_json, folder / _PREVIEW, report.to_json())
                 job.preview_counts = _counts(report)
+                job.preview_head = head
                 job.done = job.total
                 job.state = "open"
                 self._rest(job)
+                if fetched:
+                    # Reading a service takes minutes: nobody has to wait there.
+                    self._tell(
+                        job,
+                        _T.later("told_ready"),
+                        _T.later("told_ready_body", name=job.name_shown()),
+                    )
                 return
             # The report, then "done", then the staged files go: a failed
             # write before "done" is stored leaves a failed job, and starting
@@ -1726,7 +2071,8 @@ class ImportJobManager:
             self._rest(job)
             raise
         except Exception as exc:  # noqa: BLE001 - every failure ends up in the job
-            reason = exc.args[0] if exc.args else None
+            # Its words for the dashboard, where ``str()`` is for AI apps.
+            reason = getattr(exc, "text", None) or (exc.args[0] if exc.args else None)
             with use_locale("en"):
                 # The task runs in the language of the request that started it.
                 logger.exception("import job %s into %r failed", job.id, job.vault)
@@ -1746,12 +2092,7 @@ class ImportJobManager:
             # not, the stored state resumes the import at the next start).
             self._rest(job)
             if not dry_run:
-                self._tell(
-                    "Import stopped",
-                    f"The import of {job.origin} into the memory {job.vault!r} stopped: "
-                    f"{job.error} Start it again in Memories › Import: it continues where it "
-                    f"stopped.",
-                )
+                self._tell_stopped(job)
             return
         finally:
             self._claim(job.id, 0)
@@ -1760,12 +2101,18 @@ class ImportJobManager:
         await self._drop_leftovers(job)
         counts = job.counts
         assert counts is not None
+        left = counts["unmappable"] + counts["not_written"]
         self._tell(
-            "Import finished",
-            f"{job.origin} into the memory {job.vault!r}: {counts['created']} new, "
-            f"{counts['already_imported']} already there, "
-            f"{counts['unmappable'] + counts['not_written']} not imported (the report in "
-            f"Memories › Import says why).",
+            job,
+            _T.later("told_done"),
+            _T.later(
+                "told_done_left_body" if left else "told_done_body",
+                name=job.name_shown(),
+                memory=job.vault,
+                created=counts["created"],
+                known=counts["already_imported"],
+                **({"left": left} if left else {}),
+            ),
         )
 
     def _load_staged(self, job: ImportJob, folder: Path) -> LoadResult:
@@ -1909,11 +2256,23 @@ class ImportJobManager:
         except OSError:
             logger.exception("could not remove the staged files of import job %s", job.id)
 
-    def _tell(self, title: str, body: str) -> None:
+    def _tell_stopped(self, job: ImportJob) -> None:
+        """Say that ``job`` stopped, with the reason when it can be said in
+        the reader's language."""
+        reason = text_from_json(job.error_text)
+        about: dict[str, object] = {"name": job.name_shown(), "memory": job.vault}
+        body = (
+            _T.later("told_stopped_plain_body", **about)
+            if reason is None
+            else _T.later("told_stopped_body", reason=reason, **about)
+        )
+        self._tell(job, _T.later("told_stopped"), body)
+
+    def _tell(self, job: ImportJob, title: Text, body: Text) -> None:
         if self._notify is None:
             return
         try:
-            self._notify(title, body)
+            self._notify(title, body, f"{IMPORT_PAGE}?job={job.id}")
         except Exception:  # noqa: BLE001 - a notification never fails a job
             logger.exception("could not record the import notification")
 
@@ -2090,7 +2449,9 @@ __all__ = [
     "APPLY_SPACE_FACTOR",
     "DISK_MARGIN_BYTES",
     "FINAL_STATES",
+    "ABANDONED_AFTER",
     "IMPORT_JOBS_RELATIVE_PATH",
+    "IMPORT_PAGE",
     "MAX_CHUNK_BYTES",
     "MAX_STALLED_RESTARTS",
     "OPEN_STATES",

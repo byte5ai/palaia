@@ -569,3 +569,40 @@ async def test_add_on_tool_results_leave_out_the_route_the_add_on_wrote(
         assert "Browser" in str(result.content)
         assert injected not in str(result.content)
         assert injected not in str(result.structured_content)
+
+
+async def test_a_confirmed_import_starts_the_job_its_preview_made(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    spec = toolkit.specs["palaia_memory_import"]
+    arguments = {"vault_key": "work", "zip_base64": _zip(), "consolidation": "off"}
+    for confirm in ({}, {}, {CONFIRM_ARG: True}):
+        result = await toolkit.run_tool(spec, {**arguments, **confirm})
+        assert not getattr(result, "is_error", False), result.content
+    jobs = await toolkit.invoker.call(
+        "GET", "/api/vaults/{vault_key}/import/jobs", path_params={"vault_key": "work"}
+    )
+    assert [job["state"] for job in jobs.body] == ["done"]
+
+
+async def test_an_unrecognised_zip_names_the_sources_and_keeps_its_job(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    spec = toolkit.specs["palaia_memory_import"]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("data.json", '{"a": 1}')
+    arguments = {"vault_key": "work", "zip_base64": base64.b64encode(buffer.getvalue()).decode()}
+    refused = await toolkit.run_tool(spec, arguments)
+    assert "obsidian" in str(refused.content)
+    await toolkit.run_tool(spec, {**arguments, "source": "markdown"})
+    jobs = await toolkit.invoker.call(
+        "GET", "/api/vaults/{vault_key}/import/jobs", path_params={"vault_key": "work"}
+    )
+    assert len(jobs.body) == 1

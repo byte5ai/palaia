@@ -288,8 +288,8 @@ def import_session_text(action: str, result: ImportSessionResult, tools: _Sessio
                 lines.append(f"The preview failed: {job.error}")
             else:
                 lines.append(
-                    f"The preview is still running; call {tools.status} with job {job.id!r} "
-                    f"until the session is open again, then {tools.preview} once more."
+                    f"The preview is still running; call {tools.preview} again for its "
+                    f"report ({tools.status} with job {job.id!r} shows how far it is)."
                 )
         else:
             lines.append(import_report_text(result.report, apply_tool=tools.apply))
@@ -299,6 +299,8 @@ def import_session_text(action: str, result: ImportSessionResult, tools: _Sessio
                 f"Created items are counted, not listed. To import, call {tools.apply} with "
                 f"session {job.id!r} once the user agrees."
             )
+    elif action == "import_session_cancel":
+        lines.append("Its files are removed from the palaia server; the memory is unchanged.")
     elif action == "import_session_apply":
         lines.append(
             f"The palaia server imports it now, also if this chat ends; {tools.status} with "
@@ -1338,8 +1340,8 @@ def build_vault_server(
             "Preview an import session as a whole: how many notes and inbox "
             "captures it would create, how many were imported before, and every "
             "file it cannot take, with the reason. Writes nothing. A large session "
-            f"may still be previewing when this returns; then call {import_status_tool} "
-            "until it is open again and preview once more for the report. Show "
+            "may still be previewing when this returns; then call it again for the "
+            f"report ({import_status_tool} shows how far it is). Show "
             "the user the preview and apply only with their go."
         ),
         annotations=ToolAnnotations(
@@ -1375,6 +1377,24 @@ def build_vault_server(
         return await _session(
             "import_session_apply",
             lambda: service.import_session_apply(session, consolidation=consolidation),
+        )
+
+    @server.tool(
+        name="import_session_cancel",
+        description=desc(
+            "Cancel an import session the user does not want to import after all: "
+            "its files are removed from the palaia server. Not for an import that is "
+            "already running, and never to undo a finished one. Notes in the memory "
+            "are not touched. A session nobody touches for 14 days is cancelled "
+            "by itself."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_session_cancel(session: ImportSessionParam) -> ToolResult:
+        return await _session(
+            "import_session_cancel", lambda: service.import_session_cancel(session)
         )
 
     @server.tool(
@@ -1606,6 +1626,7 @@ _RESULT_MODELS: dict[str, type[Any]] = {
     "import_session_add": ImportSessionResult,
     "import_session_preview": ImportSessionResult,
     "import_session_apply": ImportSessionResult,
+    "import_session_cancel": ImportSessionResult,
     "import_status": ImportStatusResult,
     "consolidate_run": ConsolidateRunResult,
 }

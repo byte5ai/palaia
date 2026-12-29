@@ -43,8 +43,9 @@ bevor irgendwas passiert, was der User vielleicht nicht möchte."
    answer.
 3. **Asked at every migration/import, before the import writes anything.**
    - Dashboard import: the preview shows the question with the memory's
-     current setting preselected; *Import* stays disabled until it is
-     answered. The answer covers this import ("after this import: no /
+     current setting preselected; while the memory is still `unset`,
+     `suggest` is (`off` without an AI model), with the note that the answer
+     becomes the memory's setting. The answer covers this import ("after this import: no /
      suggest only / tidy up automatically") and, when the memory is still
      `unset`, its standing setting.
    - MCP: `<memory>_memory_import_preview` returns the question and its

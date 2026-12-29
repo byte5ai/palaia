@@ -10,4 +10,4 @@ import: {source: foam, source_path: readme.md, created_from: mtime, updated_from
 
 # Welcome to the shop notes
 
-Start with [[imported/foam/getting-started-djdeihkhfp|getting-started]] and the [[imported/foam/journal/entry-jccfdkkbmb|journal/2026-11-20]] entry.
+Start with [[imported/foam/getting-started-djdeihkhfp|getting-started]] and the [[imported/foam/journal/20-november-2026-jccfdkkbmb|journal/2026-11-20]] entry.

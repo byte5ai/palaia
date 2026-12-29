@@ -97,11 +97,12 @@ Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
   continuent de fonctionner. L'import tourne sur ton hub, même une fois le
   chat terminé.
 - **Connecte palaia à l'ancien outil.** Pour basic-memory, aucun export
-  n'est nécessaire : sous **Mémoires › Importer**, choisis basic-memory, puis
-  **Se connecter directement**, et prends un serveur que palaia connaît déjà
-  ou saisis l'adresse que ton app d'IA utilise. S'il demande une connexion,
-  tu te connectes là-bas ; ton hub garde cet accès chiffré jusqu'à ce que tu
-  retires la connexion sous **Add-ons**. palaia lit lui-même toutes les
+  n'est nécessaire : sous **Mémoires › Importer**, choisis basic-memory,
+  saisis l'adresse que ton app d'IA utilise et sélectionne **Connecter et
+  lire**. Un serveur que palaia connaît déjà se trouve en haut de cette page,
+  prêt à être lu. S'il demande une connexion, tu te connectes là-bas ; ton hub
+  garde cet accès chiffré jusqu'à ce que tu le déconnectes. Après l'import,
+  palaia demande s'il faut garder la connexion. palaia lit lui-même toutes les
   notes et n'y change rien. Les faits de MemPalace arrivent de la même façon.
   Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory et Zep demandent à la
   place une clé d'accès, que tu crées dans l'outil et saisis à côté de son
@@ -138,7 +139,8 @@ indique à partir de quel dossier chaque outil compte.
 Les apps de chat (claude.ai, ChatGPT, Gemini) ne proposent aucun
 téléchargement de leur mémoire. Ton IA te donne une courte demande à
 coller dans un nouveau chat de cette app ; tu lui rapportes la réponse, et
-elle passe par le même aperçu.
+elle passe par le même aperçu. Sans IA sous la main, choisis l'app sous
+**Mémoires › Importer** : tu peux y copier la demande et coller la réponse.
 
 ## Toutes les sources {#every-source}
 

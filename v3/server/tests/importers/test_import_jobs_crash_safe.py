@@ -37,9 +37,16 @@ def _manager(root: Path) -> ImportJobManager:
         # Adding files never writes into the memory; only its name is checked.
         if name != "work":
             raise LookupError(name)
-        return object()
+        return _Memory()
 
     return ImportJobManager(root / "jobs", engine_for, free_bytes=lambda _path: 1 << 40)
+
+
+class _Memory:
+    """All adding files asks of a memory: which one it is."""
+
+    async def identity(self) -> str:
+        return "first-commit"
 
 
 def _first(root: Path) -> str:

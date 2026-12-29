@@ -202,6 +202,14 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
           primary: true,
           run: go("/memories/review"),
         });
+        places.push({
+          id: "go:/memories/import",
+          group: "goTo",
+          label: t.importMemory,
+          icon: VaultsIcon,
+          keywords: t.kwImport,
+          run: go("/memories/import"),
+        });
       }
       if (item.path === "/apps") {
         places.push({

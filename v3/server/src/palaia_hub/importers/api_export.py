@@ -308,6 +308,7 @@ def _map_record(
         body=body,
         options=options,
         destination="note",
+        sentence=True,  # a title made from the text
         note_type=record.note_type,
         tags=record.tags,
         times=times,

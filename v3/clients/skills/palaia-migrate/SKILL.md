@@ -27,7 +27,7 @@ one of the sources below.
   files that hold one (`.env`, `auth.json`, `settings.json`, credentials).
   A source that needs a key is exported on the user's own computer, so only
   the exported files reach palaia, or the user enters the key themselves in
-  the palaia dashboard (step 2, **Connect directly**).
+  the palaia dashboard (step 2, **Memories › Import**).
 - An import only adds. Notes land under `imported/<source>/` in the chosen
   memory; what a chat app or a memory database claimed about the user lands
   in `inbox/` as entries for review, which palaia files or drops later.
@@ -56,10 +56,10 @@ fits:
   Code, Codex, Gemini CLI, a desktop app with file access): read what the
   table names and send it (step 3). Ask before reading outside the project.
 - **palaia can read the source itself**, when the palaia server can reach
-  it: the user opens the palaia dashboard, **Memories › Import**, chooses the
-  source and **Connect directly**. basic-memory and MemPalace (its facts), as
-  a server the user's AI app may already use: they pick or enter its address
-  and sign in there. Hindsight, Honcho, Mem0 (hosted), OpenViking, Roam,
+  it: the user opens the palaia dashboard, **Memories › Import**, and chooses the
+  tool. basic-memory and MemPalace (its facts), as a server the user's AI
+  app may already use: they enter its address (a connected one is listed
+  first) and sign in there. Hindsight, Honcho, Mem0 (hosted), OpenViking, Roam,
   Supermemory and Zep: they enter an access key, which palaia removes after
   reading. palaia reads everything without an export and shows the same
   preview. Prefer this to copying notes through the chat.
@@ -126,7 +126,8 @@ because your connection may not write, take the dashboard route.
    entries for review would be created, how many were imported before,
    every file or line that cannot be imported with its reason, and two or
    three example titles. If it is still previewing when the call returns,
-   `import_status` says when it is done; then preview again.
+   call it again for the report. If the user decides against the import,
+   call `import_session_cancel`: it removes the files from the palaia server.
 2. Ask the preview's tidy-up question: should palaia tidy the memory up
    after the import (merge duplicates, file the imported notes where they
    belong, mark outdated ones as superseded)? `off` leaves them as they
