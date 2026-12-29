@@ -32,6 +32,7 @@ from palaia_hub.upstream.oauth import (
     FLOW_TTL_SECONDS,
     LOOPBACK_REDIRECT_URI,
     PUBLIC_RETURN_PATH,
+    UNUSED_CLIENT_SECONDS,
     Confirmed,
     SignInChangedError,
     SignInNeededError,
@@ -418,6 +419,16 @@ async def test_the_dashboards_address_goes_before_the_public_one(
     assert (over_http.return_via, over_http.redirect_uri) == ("public", PUBLIC + PUBLIC_RETURN_PATH)
 
 
+async def test_a_service_that_registers_nothing_right_now_does_not_mean_pasting(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    fixture.loopback_only = True
+    fixture.refuses_with = 503
+    with pytest.raises(OAuthError):
+        await _public(secret_store, clock).start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert len(fixture.registrations) == 1
+
+
 @pytest.mark.parametrize("status", [400, 401, 500])
 async def test_a_server_that_refuses_https_addresses_gets_the_pasted_one(
     secret_store: SecretStore, fixture: OAuthFixture, clock: Clock, status: int
@@ -473,12 +484,15 @@ async def test_an_unfinished_new_sign_in_leaves_the_current_one_renewable(
     started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     assert started.return_via == "public"
     assert len(fixture.registrations) == 2
-    clock.offset = 7200
-    assert await oauth.access_token(KEY) in fixture.access
-    # Starting again uses the client the unfinished one registered.
+    # Starting again uses the client the unfinished one registered, but not
+    # for ever: the service may have dropped it.
     await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     assert len(fixture.registrations) == 2
-
+    clock.offset = UNUSED_CLIENT_SECONDS
+    await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert len(fixture.registrations) == 3
+    clock.offset = 7200
+    assert await oauth.access_token(KEY) in fixture.access
     # Once finished, renewals use the new client.
     again = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     oauth.hold_answer(list(query_of(await fixture.browser(again.authorization_url)).items()))

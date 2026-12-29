@@ -224,8 +224,9 @@ export function SignInDialog({
   loaded?: UpstreamSignInOptions | null;
   /** AI apps get this server's tools; false for one only an import reads. */
   shared?: boolean;
-  /** Go straight to the service's page: the click that opened this dialog
-   * already asked for the sign-in. */
+  /** Go straight to the service's page where nothing has to be entered: the
+   * click that opened this dialog already asked for the sign-in. Needs
+   * `loaded`. */
   autoStart?: boolean;
   /** The tab that click opened, for the service's page. */
   tab?: ServiceTab | null;
@@ -379,15 +380,19 @@ export function SignInDialog({
     }
   }
 
+  // Only with a client palaia registers itself: one the owner registered may
+  // hold a mistake, which is corrected in the form.
+  const [auto] = useState(autoStart && loaded?.registration === "dynamic");
   // Once, also when React runs the effect twice.
-  const autoStarted = useRef(false);
+  const settled = useRef(false);
   useEffect(() => {
-    if (!autoStart || autoStarted.current || !options) return;
-    autoStarted.current = true;
-    if (options.registration === "needs-client") {
+    if (settled.current) return;
+    settled.current = true;
+    if (auto) void Promise.resolve().then(() => start());
+    else {
       tab.current?.close();
       tab.current = null;
-    } else void Promise.resolve().then(() => start());
+    }
   });
 
   function close() {
@@ -427,7 +432,7 @@ export function SignInDialog({
   const stepUp = target.signIn?.step_up_scopes ?? [];
 
   // On the way to the service's page: nothing to choose, nothing to click.
-  const starting = autoStart && !started && !error && !needsClient;
+  const starting = auto && !started && !error;
 
   let footer = (
     <>

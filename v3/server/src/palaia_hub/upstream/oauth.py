@@ -142,6 +142,8 @@ LOOPBACK_REDIRECT_URI = f"http://{LOOPBACK_HOST}:{LOOPBACK_PORT}{LOOPBACK_PATH}"
 
 #: How long a started sign-in waits for its answer.
 FLOW_TTL_SECONDS = 600.0
+#: How long a client registered for a sign-in nobody finished is used again.
+UNUSED_CLIENT_SECONDS = 6 * FLOW_TTL_SECONDS
 #: The most sign-ins pending at once on one hub (one per server is kept).
 MAX_PENDING_FLOWS = 32
 #: An access token this close to its expiry is refreshed before it is used.
@@ -647,8 +649,9 @@ class UpstreamOAuth:
         self._refused: dict[str, tuple[float, str | Text]] = {}
         #: Clients registered for a sign-in that is not complete, by server,
         #: issuer and return address: a start after it uses them again
-        #: instead of registering one more.
-        self._unused_clients: dict[tuple[str, str, str], ClientRegistration] = {}
+        #: instead of registering one more. Each with when it was made: the
+        #: service may drop a client nobody uses.
+        self._unused_clients: dict[tuple[str, str, str], tuple[ClientRegistration, float]] = {}
         self._step_up: dict[str, tuple[str, ...]] = {}
         self._reasons: dict[str, str | Text] = {}
         #: Per server, which sign-in is current. A new sign-in, a sign-out,
@@ -1010,7 +1013,8 @@ class UpstreamOAuth:
         in_use = current is not None and current.issuer == discovery.server.issuer
         if in_use and registration != known:
             unused = (key, discovery.server.issuer, registration.redirect_uri)
-            self._unused_clients[unused] = registration
+            if self._unused_clients.get(unused, (None, 0.0))[0] != registration:
+                self._unused_clients[unused] = (registration, self._clock())
         self._save_registration(
             key,
             discovery.server.issuer,
@@ -1076,8 +1080,8 @@ class UpstreamOAuth:
             if known is not None and known.redirect_uri == back.uri:
                 return known, back.via
             unused = self._unused_clients.get((key, server.issuer, back.uri))
-            if unused is not None:
-                return unused, back.via
+            if unused is not None and unused[1] + UNUSED_CLIENT_SECONDS > self._clock():
+                return unused[0], back.via
             host = urlsplit(back.uri).hostname
             try:
                 registration = await register_client(
@@ -1127,9 +1131,12 @@ class UpstreamOAuth:
         params: dict[str, str] = {}
         for name, value in pairs:
             if name in params:
-                raise AuthorizationResponseError(
-                    _T("twice_again" if claimed else "twice", name=name)
+                refusal = AuthorizationResponseError(
+                    _T.later("twice_again" if claimed else "twice", name=name)
                 )
+                for flow in claimed:
+                    self._note_refusal(flow, refusal)
+                raise refusal
             params[name] = value
         if not states or not states[0]:
             raise UnknownSignInError(_T("no_state"))
@@ -1211,14 +1218,20 @@ class UpstreamOAuth:
         self._finishing[flow.key] += 1
         try:
             key = await self._exchange(flow, params)
-        except OAuthError as exc:
-            if flow.epoch == self._flow_epochs.get(flow.key, 0):
-                self._refused[flow.key] = (flow.expires_at, exc.message)
+        except (OAuthError, SecretStoreError) as exc:
+            self._note_refusal(flow, exc)
             raise
         finally:
             self._finishing[flow.key] -= 1
         self._completed[key] = max(flow.expires_at, self._completed.get(key, 0.0))
         return key
+
+    def _note_refusal(self, flow: _PendingFlow, exc: OAuthError | SecretStoreError) -> None:
+        """Keep why ``flow`` failed for the dashboard waiting for it, and do
+        not use its client again: it may be the reason."""
+        self._unused_clients.pop((flow.key, flow.server.issuer, flow.redirect_uri), None)
+        if flow.epoch == self._flow_epochs.get(flow.key, 0):
+            self._refused[flow.key] = (flow.expires_at, exc.message)
 
     async def _exchange(self, flow: _PendingFlow, params: Mapping[str, str]) -> str:
         code = check_authorization_response(
