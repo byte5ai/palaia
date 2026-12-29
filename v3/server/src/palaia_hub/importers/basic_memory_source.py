@@ -55,7 +55,13 @@ from typing import Any
 
 from palaia_hub.vault import frontmatter as fm
 
-from .compose import content_digest, identity_digest, import_permalink, safe_title
+from .compose import (
+    address_title,
+    content_digest,
+    identity_digest,
+    import_permalink,
+    source_title,
+)
 from .items import SourceItem, path_sort_key
 from .markdown import MALFORMED_REASON
 from .models import ImportOptions, MappedNote, Recognition, SkippedItem
@@ -159,14 +165,14 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
     digest = identity_digest(PROVENANCE, stable_key)
 
     raw_title = entry.frontmatter.get("title")
-    source_title = str(raw_title) if raw_title else _stem(entry.source_path)
-    title, original_title = safe_title(
-        source_title, fallback=f"Imported basic-memory note {digest}"
-    )
+    fallback = f"Imported basic-memory note {digest}"
+    named_there = str(raw_title) if raw_title else _stem(entry.source_path)
+    title = source_title(named_there, fallback=fallback)
+    named = address_title(title, fallback=fallback)
     # The note's own folder, and its title rather than its file name.
     folder, slash, _ = entry.source_path.rpartition("/")
     permalink = import_permalink(
-        PROVENANCE, f"{folder}{slash}{title.replace('/', ' ')}.md", key=stable_key
+        PROVENANCE, f"{folder}{slash}{named.replace('/', ' ')}.md", key=stable_key
     )
 
     frontmatter: dict[str, Any] = {}
@@ -175,14 +181,8 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
             frontmatter[key] = entry.frontmatter[key]
     frontmatter.setdefault("type", "note")
 
-    aliases: list[str] = []
     if old_permalink and old_permalink != permalink:
-        aliases.append(old_permalink)
-    if original_title is not None:
-        # The name its links, and people, know it by (format spec §4.2).
-        aliases.append(original_title)
-    if aliases:
-        frontmatter["aliases"] = aliases
+        frontmatter["aliases"] = [old_permalink]
 
     import_meta: dict[str, Any] = {"source": PROVENANCE, "source_path": entry.source_path}
     if old_permalink:
@@ -190,7 +190,7 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
     for key in ("created", "modified"):
         if key in entry.frontmatter:
             import_meta[f"source_{key}"] = entry.frontmatter[key]
-    import_meta["source_title"] = source_title
+    import_meta["source_title"] = named_there
     import_meta["content_digest"] = said = content_digest(entry.body)
     frontmatter["import"] = import_meta
 
@@ -200,8 +200,6 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
         frontmatter.setdefault(key, value)
 
     body = _rewrite_bare_observations(entry.body)
-    if original_title is not None:
-        body = body.rstrip("\n") + f"\n\n- [imported-title] {source_title}\n"
 
     describe = f"basic-memory note -> {permalink}"
     return MappedNote(
@@ -214,12 +212,12 @@ def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | 
         recognised_by=_recognised_by(
             path=entry.source_path,
             permalink=old_permalink,
-            title=source_title,
+            title=named_there,
             digest=said if entry.body.strip() else None,
             shared=shared,
         ),
         address_keys=(digest, _former_address_key(stable_key)),
-        link_names=(source_title, old_permalink) if old_permalink else (source_title,),
+        link_names=(named_there, old_permalink) if old_permalink else (named_there,),
     )
 
 

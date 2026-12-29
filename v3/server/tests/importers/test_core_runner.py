@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -328,12 +329,37 @@ async def test_items_outside_their_folder_break_the_contract(tmp_path: Path) -> 
         await ImportRunner(engine).run("fake", "x", [stray], dry_run=True)
 
 
-async def test_volatile_title_is_reported_in_dry_run_like_apply(tmp_path: Path) -> None:
+@pytest.mark.parametrize("destination", ["note", "capture"])
+async def test_a_title_arrives_as_it_is_and_stays_so(tmp_path: Path, destination: Any) -> None:
+    engine = await _engine(tmp_path)
+    title = "Shifted one minor after 1.2.1; the 1.2 delta is 1.3 (2026-12-08)"
+    note = build_item(
+        "fake",
+        label="Fake",
+        path="a.md",
+        title=title,
+        body="a",
+        options=ImportOptions(),
+        destination=destination,
+    )
+    report = await ImportRunner(engine).run("fake", "x", [note], dry_run=False)
+    assert report.items[0].outcome == "created", report.items[0].detail
+
+    written = await engine.read_note(note.permalink)
+    assert written.title == title
+    assert engine.resolve(title).path == written.path
+    # Editing it later is not refused for its title, and nothing calls it a flaw.
+    await engine.edit_note(note.permalink, body="b", expected_checksum=written.checksum)
+    assert (await engine.read_note(note.permalink)).title == title
+    assert "volatile-name" not in {finding.code for finding in await engine.verify()}
+
+
+async def test_a_volatile_address_is_reported_in_dry_run_like_apply(tmp_path: Path) -> None:
     engine = await _engine(tmp_path)
     note = build_item(
         "fake", label="Fake", path="a.md", title="A", body="a", options=ImportOptions()
     )
-    volatile = MappedNote(**{**_fields(note), "title": "Release 2026-12-08"})
+    volatile = MappedNote(**{**_fields(note), "permalink": "imported/fake/release-2026-12-08"})
     for dry_run in (True, False):
         report = await ImportRunner(engine).run("fake", "x", [volatile], dry_run=dry_run)
         assert report.items[0].outcome == "skipped"

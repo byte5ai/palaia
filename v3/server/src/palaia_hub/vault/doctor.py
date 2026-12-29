@@ -273,7 +273,8 @@ class VaultDoctor:
                 )
             for kind, value in (("title", entry.title), ("permalink", entry.permalink)):
                 violations = pl.volatility_violations(value)
-                if violations:
+                # An imported note keeps the title it has in its source.
+                if violations and not (kind == "title" and entry.imported):
                     findings.append(
                         Finding(
                             code="volatile-name",

@@ -99,8 +99,8 @@ async def test_apply_creates_notes_with_expected_shape(
     _assert_no_parse_warnings(inbox_note)
 
     volatile_note = await _find_note(engine, "imported/v2/notes/release-notes")
-    assert volatile_note.title == "Release notes"
-    assert "[imported-title] Release v2026.5.7 notes" in volatile_note.body
+    assert volatile_note.title == "Release v2026.5.7 notes"
+    assert "imported-title" not in volatile_note.body
     _assert_no_parse_warnings(volatile_note)
 
 

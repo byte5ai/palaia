@@ -89,9 +89,8 @@ async def test_apply_maps_observations_relations_and_permalinks(
     _assert_no_parse_warnings(gateway)
 
     release = await _find_note(engine, "imported/basic-memory/notes/openclaw-release-notes")
-    assert release.title == "OpenClaw release notes"
-    assert "OpenClaw 2026.5.7 release notes" in release.frontmatter["aliases"]
-    assert "[imported-title] OpenClaw 2026.5.7 release notes" in release.body
+    assert release.title == "OpenClaw 2026.5.7 release notes"
+    assert "imported-title" not in release.body
     assert release.frontmatter.get("schema") == "release-notes"
     _assert_no_parse_warnings(release)
 

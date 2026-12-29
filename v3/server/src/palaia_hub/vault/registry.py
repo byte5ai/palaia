@@ -41,7 +41,7 @@ from .engine import VaultEngine
 from .errors import _T, VaultConfigError, VaultNotFoundError
 from .events import EventBus
 from .gitlayer import DEFAULT_POLICY, GitPolicy
-from .models import ENGINE_DIR, Attribution, VaultInfo
+from .models import ENGINE_DIR, MANIFEST_PATH, Attribution, VaultInfo
 
 logger = logging.getLogger("palaia_hub.vault.registry")
 
@@ -474,6 +474,33 @@ class VaultRegistry:
         logger.info("archived vault %s: %s -> %s", name, source, target)
         return target
 
+    async def reset(self, name: str) -> None:
+        """Empty a vault for good and start it anew under the same name.
+
+        Every file in its folder goes: notes, git history, and the engine
+        storage with the search index and its vectors. Name, folder and
+        manifest (purpose, lifecycle) stay, over a new git history. The
+        caller has released index, watcher and mounts, and opens the vault
+        again with :meth:`get`.
+
+        The notes go first and the history is swapped in one rename, so a
+        stop in between leaves a vault that opens, with what was not deleted
+        yet; a second call finishes it.
+        """
+        record = self._records.get(name)
+        if record is None:
+            raise VaultNotFoundError(_T("unknown_vault", name=name))
+        engine = self._engines.pop(name, None)
+        if engine is not None:
+            await engine.close()
+        root = record.path.expanduser()
+        await asyncio.to_thread(_empty_vault, root)
+        fresh = VaultEngine(root / _FRESH_DIR, name, policy=self.policy)
+        await fresh.open(create=True)
+        await fresh.close()
+        await asyncio.to_thread(_take_fresh, root)
+        logger.info("emptied vault %s at %s", name, root)
+
     async def info(self) -> list[VaultInfo]:
         """Return the manifest-backed info of every registered vault."""
         out: list[VaultInfo] = []
@@ -487,6 +514,53 @@ class VaultRegistry:
         for engine in list(self._engines.values()):
             await engine.close()
         self._engines.clear()
+
+
+#: Where :meth:`VaultRegistry.reset` prepares the new git history.
+_FRESH_DIR = f"{ENGINE_DIR}/fresh"
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _empty_vault(root: Path) -> None:
+    """Delete everything but the git history and the manifest, and lay the
+    manifest ready for the new history."""
+    manifest = root / MANIFEST_PATH
+    for entry in list(root.iterdir()):
+        if entry.name == ".git":
+            continue
+        if entry == manifest.parent:
+            for inner in list(entry.iterdir()):
+                if inner != manifest:
+                    _remove(inner)
+            continue
+        _remove(entry)
+    fresh = root / _FRESH_DIR
+    (fresh / MANIFEST_PATH).parent.mkdir(parents=True)
+    if manifest.is_file():
+        shutil.copyfile(manifest, fresh / MANIFEST_PATH)
+
+
+def _take_fresh(root: Path) -> None:
+    """Put the new history, and what it holds, in place of the old one."""
+    fresh, old = root / _FRESH_DIR, root / ENGINE_DIR / "old-git"
+    for entry in list(fresh.iterdir()):
+        if entry.name in (".git", ENGINE_DIR, "meta"):
+            continue
+        entry.rename(root / entry.name)
+    (root / "meta").mkdir(exist_ok=True)
+    os.replace(fresh / MANIFEST_PATH, root / MANIFEST_PATH)
+    if (root / ".git").exists():
+        (root / ".git").rename(old)
+    (fresh / ".git").rename(root / ".git")
+    for leftover in (old, fresh):
+        if leftover.exists():
+            shutil.rmtree(leftover)
 
 
 def _move_or_copy_tree(source: Path, target: Path) -> bool:

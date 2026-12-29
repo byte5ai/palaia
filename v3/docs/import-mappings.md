@@ -84,18 +84,12 @@ All importers:
   unknown key, format spec §2: preserved verbatim, searchable metadata) —
   never overloading the format spec's own `origin` schema, which has a
   fixed key set;
-- give a title the writer rejects (format spec §4.1) one it accepts: a
-  title that is only a date is spelled out (`2026-03-05` and `05.03.2026`
-  become `5 March 2026`, `2026-11` becomes `November 2026`), and so is a date
-  next to other words (`Standup 2026-12-08` → `Standup 8 December 2026`); a
-  version next to other words is cut (`Release 3.1.0 notes` → `Release notes`);
-  when nothing is left, the title is `Imported <source> entry <hash>`. The
-  original stays in the note's `aliases`, so a link or a search by it still
-  finds the note, and in an `- [imported-title] <text>` observation line —
-  volatility rules bind titles/permalinks/link targets, never body content,
-  so nothing is lost. A capture is often a whole sentence, so an `…` marks
-  each cut there (`Rent rose from … to … in Berlin`) and it keeps the
-  original in that line only;
+- keep the title the source has, character for character, with its dates and
+  versions: the rule against them (format spec §4.1) binds names given in
+  palaia, not the titles of imported notes. Only an item without a title gets
+  one, `Imported <source> entry <hash>`. The *address* holds neither: there a
+  date is spelled out (`Standup 2026-12-08` → `standup-8-december-2026`) and a
+  version cut (`Release 3.1.0 notes` → `release-notes`);
 - keep every folder of the source apart: a folder named by a date becomes
   folders of its own (`2026-11` → `2026/11`, `2026-11-20` → `2026/11/20`), a
   version keeps its numbers (`v1.2` → `version-1-2`), a date inside a longer
@@ -572,7 +566,7 @@ docs.openclaw.ai and openclaw/openclaw at `87c4681` (2026-12-11, release
   "OpenClaw personal user profile <profile-id> (<workspace>)" with
   `import.profile`, each daily note `memory/YYYY-MM-DD[-<slug>].md` (the
   session-memory hook's `YYYY-MM-DD-<slug>.md` too) a note dated by its
-  name and titled by its heading, else its slug, else the import fallback.
+  name and titled by its first heading, else its file name.
   Every workspace note carries `import.workspace`; from
   `workspace-<agentId>/` also `import.agent`. A `USER.md` shared through
   `sharedUserDir` (a folder outside any workspace) is sent like a workspace

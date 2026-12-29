@@ -1,5 +1,5 @@
 ---
-title: vendor-call
+title: 'Session: 2026-12-11 14:30:12 Europe/Berlin'
 permalink: imported/openclaw/workspace/memory/vendor-call-gecbhpedjn
 type: note
 created: '2026-12-11T00:00:00Z'

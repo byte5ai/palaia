@@ -71,6 +71,7 @@ from .index import IndexStatus, VaultIndex, embed_progress
 from .memory_services import MemoryServices
 from .state import Transaction
 from .vault import (
+    HUMAN,
     AmbiguousReferenceError,
     CommitInfo,
     InvalidPathError,
@@ -87,6 +88,7 @@ from .vault import permalink as pl
 from .vault.links import iter_links
 from .vault.registry import UNDO_CREATE, creation_intent, mark_creation
 from .vault.watcher import VaultWatcher
+from .vault_remote import VaultRemotes
 
 # Two starter notes offered by the wizard's "start from a template" switch
 # (deliverable #1). Deliberately small and deletable — a template is a
@@ -151,6 +153,22 @@ _T = define_messages(
             "archive_failed": "could not move vault {vault_key!r} into the archive: {reason}. "
             "Nothing was lost: the vault is still open and reachable, as before. Fix: "
             "check the free space and permissions of {archive_dir}, then close it again.",
+            "reset_confirm_mismatch": "the confirmation does not match. Fix: send "
+            "confirm={vault_key!r} to "
+            "delete everything in this memory.",
+            "reset_own_folder": "this memory is in a folder you chose yourself ({path}), and other "
+            "files may be there too, so palaia does not empty it. Fix: delete the "
+            "files there yourself.",
+            "reset_pushed": "the memory {vault_key!r} is pushed to a Git repository, and an "
+            "emptied "
+            "memory no longer fits what is there. Fix: remove the repository under "
+            "Backups, then try again.",
+            "reset_consolidating": "palaia is tidying up the memory {vault_key!r} right now. Fix: "
+            "wait "
+            "until it is done, then try again.",
+            "reset_failed": "palaia could not empty the memory {vault_key!r} completely: {reason}. "
+            "Some notes may already be gone. Fix: check that palaia's data folder "
+            "is writable, then try again.",
             "no_index": "no index open for vault {vault_key!r}",
             "no_note": "no note matching {permalink!r}",
         },
@@ -198,6 +216,23 @@ _T = define_messages(
             "verschieben: {reason}. Nichts ging verloren: Das Gedächtnis ist weiter offen "
             "und erreichbar wie zuvor. Lösung: prüf freien Platz und Rechte von "
             "{archive_dir} und schließ es dann noch einmal.",
+            "reset_confirm_mismatch": "Die Bestätigung passt nicht. Lösung: sende "
+            "confirm={vault_key!r}, um "
+            "alles in diesem Gedächtnis zu löschen.",
+            "reset_own_folder": "Dieses Gedächtnis liegt in einem Ordner, den du selbst gewählt "
+            "hast "
+            "({path}). Dort können auch andere Dateien liegen, deshalb leert palaia "
+            "ihn nicht. Lösung: lösch die Dateien dort selbst.",
+            "reset_pushed": "Das Gedächtnis {vault_key!r} wird in ein Git-Repository übertragen, "
+            "und ein geleertes Gedächtnis passt nicht mehr zum Stand dort. Lösung: "
+            "entferne das Repository unter Backups und versuch es dann noch einmal.",
+            "reset_consolidating": "palaia räumt das Gedächtnis {vault_key!r} gerade auf. Lösung: "
+            "warte, "
+            "bis das fertig ist, und versuch es dann noch einmal.",
+            "reset_failed": "palaia konnte das Gedächtnis {vault_key!r} nicht vollständig leeren: "
+            "{reason}. Einige Notizen können schon gelöscht sein. Lösung: prüf, ob "
+            "der Datenordner von palaia beschreibbar ist, und versuch es noch "
+            "einmal.",
             "no_index": "Für das Gedächtnis {vault_key!r} ist kein Index geöffnet.",
             "no_note": "Keine Notiz passt zu {permalink!r}.",
         },
@@ -241,6 +276,23 @@ _T = define_messages(
             "{reason}. No se perdió nada: la memoria sigue abierta y accesible, como antes. "
             "Solución: comprueba el espacio libre y los permisos de {archive_dir} y ciérrala "
             "de nuevo.",
+            "reset_confirm_mismatch": "La confirmación no coincide. Solución: envía "
+            "confirm={vault_key!r} "
+            "para eliminar todo lo que hay en esta memoria.",
+            "reset_own_folder": "Esta memoria está en una carpeta que elegiste tú ({path}). Puede "
+            "haber "
+            "otros archivos, por eso palaia no la vacía. Solución: elimina tú los "
+            "archivos.",
+            "reset_pushed": "La memoria {vault_key!r} se envía a un repositorio Git, y una memoria "
+            "vaciada ya no encaja con lo que hay allí. Solución: quita el "
+            "repositorio en Copias de seguridad y vuelve a intentarlo.",
+            "reset_consolidating": "palaia está ordenando ahora la memoria {vault_key!r}. "
+            "Solución: espera "
+            "a que termine y vuelve a intentarlo.",
+            "reset_failed": "palaia no pudo vaciar del todo la memoria {vault_key!r}: {reason}. "
+            "Puede que algunas notas ya estén eliminadas. Solución: comprueba que "
+            "la carpeta de datos de palaia tenga permiso de escritura y vuelve a "
+            "intentarlo.",
             "no_index": "No hay ningún índice abierto para la memoria {vault_key!r}.",
             "no_note": "Ninguna nota coincide con {permalink!r}.",
         },
@@ -286,6 +338,23 @@ _T = define_messages(
             "l'archive : {reason}. Rien n'est perdu : la mémoire reste ouverte et "
             "accessible, comme avant. Solution : vérifie l'espace libre et les droits de "
             "{archive_dir}, puis ferme-la à nouveau.",
+            "reset_confirm_mismatch": "La confirmation ne correspond pas. Solution : envoie "
+            "confirm={vault_key!r} pour supprimer tout le contenu de cette mémoire.",
+            "reset_own_folder": "Cette mémoire se trouve dans un dossier que tu as choisi "
+            "({path}). Il "
+            "peut contenir d'autres fichiers, palaia ne le vide donc pas. Solution "
+            ": supprime toi-même les fichiers.",
+            "reset_pushed": "La mémoire {vault_key!r} est envoyée vers un dépôt Git, et une "
+            "mémoire "
+            "vidée ne correspond plus à ce qui s'y trouve. Solution : retire le "
+            "dépôt dans Sauvegardes, puis réessaie.",
+            "reset_consolidating": "palaia range la mémoire {vault_key!r} en ce moment. Solution "
+            ": attends "
+            "la fin, puis réessaie.",
+            "reset_failed": "palaia n'a pas pu vider entièrement la mémoire {vault_key!r} : "
+            "{reason}. Certaines notes sont peut-être déjà supprimées. Solution : "
+            "vérifie que le dossier de données de palaia est accessible en "
+            "écriture, puis réessaie.",
             "no_index": "Aucun index n'est ouvert pour la mémoire {vault_key!r}.",
             "no_note": "Aucune note ne correspond à {permalink!r}.",
         },
@@ -330,6 +399,22 @@ _T = define_messages(
             "nell'archivio: {reason}. Non si è perso nulla: la memoria è ancora aperta e "
             "raggiungibile, come prima. Soluzione: controlla lo spazio libero e i permessi "
             "di {archive_dir}, poi chiudila di nuovo.",
+            "reset_confirm_mismatch": "La conferma non corrisponde. Soluzione: invia "
+            "confirm={vault_key!r} "
+            "per eliminare tutto il contenuto di questa memoria.",
+            "reset_own_folder": "Questa memoria si trova in una cartella scelta da te ({path}). "
+            "Può "
+            "contenere altri file, quindi palaia non la svuota. Soluzione: elimina "
+            "tu i file.",
+            "reset_pushed": "La memoria {vault_key!r} viene inviata a un repository Git, e una "
+            "memoria svuotata non corrisponde più a ciò che si trova lì. Soluzione: "
+            "rimuovi il repository in Backup e riprova.",
+            "reset_consolidating": "palaia sta riordinando la memoria {vault_key!r}. Soluzione: "
+            "aspetta "
+            "che finisca e riprova.",
+            "reset_failed": "palaia non è riuscito a svuotare del tutto la memoria {vault_key!r}: "
+            "{reason}. Alcune note potrebbero essere già eliminate. Soluzione: "
+            "controlla che la cartella dei dati di palaia sia scrivibile e riprova.",
             "no_index": "Nessun indice aperto per la memoria {vault_key!r}.",
             "no_note": "Nessuna nota corrisponde a {permalink!r}.",
         },
@@ -468,6 +553,15 @@ class CloseVaultRequest(BaseModel):
     confirm: str
 
 
+class ResetVaultRequest(BaseModel):
+    """Delete everything in a memory and start it anew."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: Must repeat the vault's key exactly, like :class:`CloseVaultRequest`.
+    confirm: str
+
+
 class CloseVaultOut(BaseModel):
     """What ``POST .../close`` did."""
 
@@ -488,6 +582,29 @@ class ReviewDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: Literal["approved", "rejected"]
+
+
+class NotesRequest(BaseModel):
+    """The notes an action on the notes page is for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    permalinks: list[str] = Field(min_length=1, max_length=20_000)
+
+
+class MoveNotesRequest(NotesRequest):
+    #: The folder they go to; empty for the top level.
+    folder: str = Field(default="", max_length=500)
+
+
+class NotesDeletedOut(BaseModel):
+    deleted: int
+
+
+class NotesMovedOut(BaseModel):
+    moved: int
+    #: The notes left where they are: a file of that name is in the folder.
+    not_moved: list[str] = Field(default_factory=list)
 
 
 class CommitOut(BaseModel):
@@ -625,6 +742,17 @@ def _vault_out(key: str, info: VaultInfo, *, home: Path) -> VaultOut:
 _UNPROMOTABLE_DIRS = ("meta/", "review/")
 
 
+@dataclasses.dataclass(frozen=True)
+class _Released:
+    """What a vault was attached to before its files were touched."""
+
+    mount: VaultMountConfig | None
+    profile_paths: list[str]
+    index: bool
+    watcher: bool
+    curated: bool
+
+
 async def _get_engine(registry: VaultRegistry, vault_key: str) -> VaultEngine:
     try:
         return await registry.get(vault_key)
@@ -642,6 +770,7 @@ def build_dashboard_router(
     event_bus: EventBus | None = None,
     memories: MemoryServices | None = None,
     consolidation: ConsolidationService | None = None,
+    vault_remotes: VaultRemotes | None = None,
 ) -> APIRouter:
     """Build the wizard + explorer router, bound to ``registry``.
 
@@ -680,6 +809,8 @@ def build_dashboard_router(
             (issue #1284). Omitted, a plain one without events.
         consolidation: memory consolidation (SPEC-702); a vault created
             here asks its import question over MCP like the others.
+        vault_remotes: the memories pushed to a git repository; one of them
+            is not reset, its new history would not fit the pushed one.
     """
     if memories is None:
         memories = MemoryServices(event_bus=event_bus, consolidation=consolidation)
@@ -967,8 +1098,59 @@ def build_dashboard_router(
         except ImportJobError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    async def _close(vault_key: str) -> CloseVaultOut:
-        """Release and archive an ephemeral vault :func:`close_vault` checked."""
+    @router.post("/api/vaults/{vault_key}/reset", response_model=VaultOut)
+    async def reset_vault(vault_key: str, body: ResetVaultRequest) -> VaultOut:
+        """Delete a memory with all it holds and create it anew, empty.
+
+        Notes, their history, the search index with its vectors, imports in
+        progress and what consolidation remembers are gone for good. Name,
+        purpose, tool names and the tool sets it is in stay, so every
+        connected app keeps working.
+        """
+        engine = await _get_engine(registry, vault_key)
+        if body.confirm != vault_key:
+            raise HTTPException(
+                status_code=400, detail=_T("reset_confirm_mismatch", vault_key=vault_key)
+            )
+        if not Path(engine.info().path).resolve().is_relative_to(registry.home.resolve()):
+            # A folder the person chose may hold more than this memory.
+            raise HTTPException(
+                status_code=409, detail=_T("reset_own_folder", path=engine.info().path)
+            )
+        if vault_remotes is not None and vault_remotes.get(vault_key) is not None:
+            raise HTTPException(status_code=409, detail=_T("reset_pushed", vault_key=vault_key))
+        if consolidation is not None and consolidation.is_running(vault_key):
+            raise HTTPException(
+                status_code=409, detail=_T("reset_consolidating", vault_key=vault_key)
+            )
+        if memories.import_jobs is None:
+            await _reset(vault_key)
+        else:
+            try:
+                async with memories.import_jobs.closing(vault_key):
+                    await _reset(vault_key)
+            except ImportJobError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        engine = await registry.get(vault_key)
+        return _vault_out(vault_key, engine.info(), home=registry.home)
+
+    async def _reset(vault_key: str) -> None:
+        released = await _release(vault_key)
+        failure: OSError | None = None
+        try:
+            await registry.reset(vault_key)
+            if consolidation is not None:
+                consolidation.forget(vault_key)
+        except OSError as exc:
+            failure = exc
+        await _reattach(vault_key, released)
+        if failure is not None:
+            raise HTTPException(
+                status_code=500, detail=_T("reset_failed", vault_key=vault_key, reason=failure)
+            ) from failure
+
+    async def _release(vault_key: str) -> _Released:
+        """Take a vault off everything that uses its files."""
         mount = (
             next((v for v in dynamic_gateway.config.vaults if v.key == vault_key), None)
             if dynamic_gateway is not None
@@ -986,19 +1168,23 @@ def build_dashboard_router(
         index = indexes.pop(vault_key, None) if indexes is not None else None
         if index is not None:
             await index.close()
+        return _Released(
+            mount=mount,
+            profile_paths=profile_paths,
+            index=index is not None,
+            watcher=watcher is not None,
+            curated=curated,
+        )
+
+    async def _close(vault_key: str) -> CloseVaultOut:
+        """Release and archive an ephemeral vault :func:`close_vault` checked."""
+        released = await _release(vault_key)
         try:
             archived = await registry.archive(vault_key)
         except OSError as exc:
             # Issue #609: the registry kept the vault; put back everything
             # released above so it works exactly as before the attempt.
-            await _reattach(
-                vault_key,
-                mount,
-                profile_paths,
-                index=index is not None,
-                watcher=watcher is not None,
-                curated=curated,
-            )
+            await _reattach(vault_key, released)
             raise HTTPException(
                 status_code=500,
                 detail=_T(
@@ -1010,41 +1196,34 @@ def build_dashboard_router(
             ) from exc
         return CloseVaultOut(key=vault_key, archived_to=str(archived))
 
-    async def _reattach(
-        vault_key: str,
-        mount: VaultMountConfig | None,
-        profile_paths: list[str],
-        *,
-        index: bool,
-        watcher: bool,
-        curated: bool,
-    ) -> None:
-        """Give a vault back the services :func:`close_vault` released, in the
+    async def _reattach(vault_key: str, released: _Released) -> None:
+        """Give a vault back the services :func:`_release` took, in the
         order :func:`create_vault` attaches them. Each step is logged and
         skipped on failure, so one broken service never keeps the others
         from coming back."""
         engine = await registry.get(vault_key)
         reopened: VaultIndex | None = None
         try:
-            if index and indexes is not None:
+            if released.index and indexes is not None:
                 reopened = memories.index(engine)
                 await reopened.open()
                 reopened.start_findings_scan()
                 indexes[vault_key] = reopened
-            if watcher and watchers is not None:
+            if released.watcher and watchers is not None:
                 restarted = VaultWatcher(engine)
                 await restarted.start()
                 watchers[vault_key] = restarted
+            mount = released.mount
             if mount is not None and dynamic_gateway is not None:
-                if curated and curator is not None:
+                if released.curated and curator is not None:
                     await curator.add_vault(engine, mount)
                 await dynamic_gateway.add_vault(
                     mount,
                     memories.service(engine, reopened),
-                    profile_paths=profile_paths or [DEFAULT_GATEWAY_PROFILE],
+                    profile_paths=released.profile_paths,
                 )
         except Exception:
-            logger.exception("could not fully restore vault %s after a failed close", vault_key)
+            logger.exception("could not attach every service of vault %s again", vault_key)
 
     @router.get("/api/vaults", response_model=list[VaultOut])
     async def list_vaults() -> list[VaultOut]:
@@ -1090,6 +1269,28 @@ def build_dashboard_router(
     async def list_notes(vault_key: str, folder: str = "") -> list[NoteSummary]:
         engine = await _get_engine(registry, vault_key)
         return await EngineVaultService(engine).list_notes(folder=folder)
+
+    @router.post("/api/vaults/{vault_key}/notes/delete", response_model=NotesDeletedOut)
+    async def delete_notes(vault_key: str, body: NotesRequest) -> NotesDeletedOut:
+        engine = await _get_engine(registry, vault_key)
+        try:
+            deleted = await engine.delete_notes(body.permalinks, attribution=HUMAN)
+        except VaultError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return NotesDeletedOut(deleted=len(deleted))
+
+    @router.post("/api/vaults/{vault_key}/notes/move", response_model=NotesMovedOut)
+    async def move_notes(vault_key: str, body: MoveNotesRequest) -> NotesMovedOut:
+        engine = await _get_engine(registry, vault_key)
+        try:
+            moved, failed = await engine.move_notes(body.permalinks, body.folder, attribution=HUMAN)
+        except VaultError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # A folder that cannot be used fails for every note, for one reason.
+        invalid = next((exc for _, exc in failed if isinstance(exc, InvalidPathError)), None)
+        if invalid is not None:
+            raise HTTPException(status_code=400, detail=str(invalid)) from invalid
+        return NotesMovedOut(moved=len(moved), not_moved=[reference for reference, _ in failed])
 
     @router.get("/api/vaults/{vault_key}/search", response_model=list[SearchHit])
     async def search_notes(vault_key: str, q: str = "", limit: int = 10) -> list[SearchHit]:

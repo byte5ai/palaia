@@ -54,23 +54,18 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
-from palaia_hub.vault import permalink as pl
-
 from .items import SourceItem
 from .markdown import (
     Doc,
     MarkdownSource,
-    first_heading,
     folder,
     in_hidden_folder,
     is_markdown,
     markdown_doc,
     normalized_text,
     read_note,
-    stem,
 )
 from .models import ImportOptions, SkippedItem
-from .timestamps import filename_date
 
 MEMORY_FILE = "MEMORY.md"
 USER_FILE = "USER.md"
@@ -89,8 +84,6 @@ SKIP_REASONS: dict[str, str] = {
     "DREAMS.md": "OpenClaw Dream Diary (generated review output), not memory",
     "dreams.md": "OpenClaw Dream Diary (generated review output), not memory",
 }
-_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-?")
-_WORD_RE = re.compile(r"[^\W\d_]")
 _AGENT_WORKSPACE_RE = re.compile(r"^workspace-(.+)$")
 DREAMING_REASON = "OpenClaw dreaming phase report (generated), not memory"
 IMPORTS_REASON = (
@@ -294,23 +287,9 @@ class OpenClawSource(MarkdownSource):
         return SkippedItem(item.path, NOT_MEMORY_REASON)
 
     def _daily(self, item: SourceItem) -> Doc | SkippedItem:
-        # A daily note is named by its date (its created time). Its title is
-        # the first heading when that holds no date or version, else the
-        # name's slug (``2026-11-21-vendor-pitch``), else the date alone,
-        # which the import replaces by its fallback title (the hook's
-        # ``YYYY-MM-DD-HHMM`` has no words to name the note by).
-        day = filename_date(item.path)
-        if day is None:
-            return markdown_doc(item, title_from_heading=True)
-        heading = first_heading(read_note(item).body)
-        slug = _DATE_PREFIX_RE.sub("", stem(item.path))
-        if heading and not pl.volatility_violations(heading):
-            title = heading
-        elif _WORD_RE.search(slug):
-            title = slug
-        else:
-            title = day
-        return markdown_doc(item, default_title=title)
+        # A daily note is named by its date (its created time) and called
+        # what its first heading says, else what its file is called.
+        return markdown_doc(item, title_from_heading=True)
 
     # -------------------------------------------------------- memory-wiki
 

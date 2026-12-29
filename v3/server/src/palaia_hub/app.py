@@ -1294,6 +1294,7 @@ def create_app(
                     consolidation=consolidation,
                 ),
                 consolidation=consolidation,
+                vault_remotes=vault_remotes,
             )
         )
         # Issue #739, #782: the dashboard's import, as resumable jobs.

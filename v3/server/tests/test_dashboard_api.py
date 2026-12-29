@@ -323,3 +323,50 @@ def test_recent_activity_honours_the_limit(tmp_path: Path) -> None:
 
 def test_recent_activity_on_a_hub_without_vaults_is_empty(tmp_path: Path) -> None:
     assert _client(tmp_path).get("/api/vaults/recent-activity").json() == []
+
+
+def test_notes_are_deleted_and_moved_in_one_commit(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    client.post("/api/vaults", json={"key": "work", "template": True})
+    permalinks = [note["permalink"] for note in client.get("/api/vaults/work/notes").json()]
+
+    moved = client.post(
+        "/api/vaults/work/notes/move", json={"permalinks": permalinks, "folder": "old/2025"}
+    )
+    assert moved.json() == {"moved": 2, "not_moved": []}
+    after = client.get("/api/vaults/work/notes").json()
+    assert {note["folder"] for note in after} == {"old/2025"}
+    assert [note["permalink"] for note in after] == permalinks
+    commits = {
+        client.get(f"/api/vaults/work/notes/{permalink}/history").json()[0]["sha"]
+        for permalink in permalinks
+    }
+    assert len(commits) == 1
+
+    deleted = client.post(
+        "/api/vaults/work/notes/delete", json={"permalinks": [*permalinks, "gone"]}
+    )
+    assert deleted.json() == {"deleted": 2}
+    assert client.get("/api/vaults/work/notes").json() == []
+
+
+def test_a_note_is_not_moved_over_another_or_out_of_the_memory(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    client.post("/api/vaults", json={"key": "work"})
+    root = Path(client.get("/api/vaults").json()[0]["path"])
+    for folder in ("a", "b"):
+        (root / folder).mkdir()
+        (root / folder / "same.md").write_text(
+            f"---\ntitle: Same {folder}\npermalink: {folder}/same\n---\n\nx\n", encoding="utf-8"
+        )
+    fresh = _client(tmp_path)
+
+    refused = fresh.post(
+        "/api/vaults/work/notes/move", json={"permalinks": ["a/same"], "folder": "b"}
+    )
+    assert refused.json() == {"moved": 0, "not_moved": ["a/same"]}
+    outside = fresh.post(
+        "/api/vaults/work/notes/move", json={"permalinks": ["a/same"], "folder": "../out"}
+    )
+    assert outside.status_code == 400
+    assert (root / "a" / "same.md").exists()

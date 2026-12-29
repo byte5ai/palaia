@@ -364,3 +364,9 @@ def string_list(value: Any) -> list[str]:
 def utc_now_iso() -> str:
     """Return the current time as an ISO 8601 UTC timestamp (seconds precision)."""
     return datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def is_imported(frontmatter: Mapping[str, Any]) -> bool:
+    """True for a note an import brought in: it says where it is from in its
+    ``import`` key, and its title is the one it has there (format spec §4.1)."""
+    return isinstance(frontmatter.get("import"), Mapping)

@@ -3,7 +3,8 @@
 - :func:`import_permalink` / :func:`capture_permalink` — the deterministic
   permalink of an item, from the source's own identity for it (its path, or
   a key the source passes), volatility-free (format spec §4.1);
-- :func:`safe_title` — a title the writer accepts, keeping the original;
+- :func:`source_title` — the title as the source has it, never changed;
+- :func:`address_title` — the words of it a permalink can carry;
 - :func:`build_item` — a complete :class:`~.models.MappedNote` for either
   destination, with ``import`` provenance, original times and, for a
   capture, the §7 body shape the curator needs.
@@ -277,25 +278,31 @@ _ELLIPSES_RE = re.compile(r"…(?:\s*[-–,/]?\s*…)+")
 _TITLE_EDGES = " -_.,:;"
 
 
-def safe_title(title: str, *, fallback: str, sentence: bool = False) -> tuple[str, str | None]:
-    """A title the writer accepts, and the original when it had to change.
+def source_title(title: str, *, fallback: str) -> str:
+    """The title of an imported note: the source's own, character for
+    character, dates and versions included (format spec §4.1 leaves the
+    titles of imported notes alone). ``fallback`` only names an item that has
+    none."""
+    return nfc(title).strip() or fallback
 
-    The writer rejects titles with a date or version token (§4.1). A
+
+def address_title(title: str, *, fallback: str, sentence: bool = False) -> str:
+    """The words of ``title`` that go into a note's *address*.
+
+    A permalink holds no date or version token (§4.1), so for the address a
     date is spelled out (``Standup 2026-12-08`` → ``Standup 8 December
-    2026``), so notes that differ only in it stay apart. Any other token is
-    cut out when that leaves a usable title (``Proj/v1.2`` → ``Proj``);
-    otherwise ``fallback`` is used. In a ``sentence`` (a fact, a capture's subject) an
-    ``…`` marks each cut, so it does not read as a different statement
-    (``Rent rose from … to … in Berlin``). The second value is the original
-    title, to keep as an alias and an ``- [imported-title]`` line, or
-    ``None`` when the title was usable as it was.
+    2026``) and any other token cut (``Proj/v1.2`` → ``Proj``), in a
+    ``sentence`` with an ``…`` in its place; ``fallback`` when no word is
+    left. The note itself is called what :func:`source_title` returns. How
+    this spells a title is part of the address: a change gives an item that
+    is imported again another one.
     """
     stripped = title.strip()
     if stripped and not pl.volatility_violations(stripped):
-        return stripped, None
+        return stripped
     spelled = spelled_date(stripped)
     if spelled is not None:
-        return spelled, stripped
+        return spelled
     # Again while a token is left: a final "." hides one ("to 16.1.").
     cleaned = _spell_dates(stripped)
     while pl.volatility_violations(cleaned):
@@ -307,8 +314,8 @@ def safe_title(title: str, *, fallback: str, sentence: bool = False) -> tuple[st
         cleaned = cleaned.lstrip(" /")
     usable = any(char.isalpha() if sentence else char.isalnum() for char in cleaned)
     if usable and not pl.volatility_violations(cleaned):
-        return cleaned, stripped or None
-    return fallback, stripped or None
+        return cleaned
+    return fallback
 
 
 def _mark_tokens(text: str) -> str:
@@ -373,22 +380,17 @@ def build_item(
     the export's bookkeeping such as its times): stored as
     ``import.properties_digest``, so a changed property counts as a change
     of the item too (rc16 review, issue #880). ``sentence`` says the title is
-    one, not a name (default: a capture's is), see :func:`safe_title`.
+    one, not a name (default: a capture's is), see :func:`address_title`.
 
-    A note whose title had to change (:func:`safe_title`) keeps the original
-    in ``aliases``, so links and searches by it still find the note, and in
-    an ``- [imported-title]`` line.
+    The note's title is the source's, unchanged (:func:`source_title`).
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
         raise ValueError(f"frontmatter keys {sorted(clashing)} are set by the import core")
     identity = path if key is None else key
     digest = identity_digest(source, identity)
-    use_title, original_title = safe_title(
-        nfc(title),
-        fallback=f"Imported {label} entry {digest}",
-        sentence=destination == "capture" if sentence is None else sentence,
-    )
+    fallback = f"Imported {label} entry {digest}"
+    use_title = source_title(title, fallback=fallback)
 
     meta: dict[str, Any] = {"source": source, "source_path": path}
     if key is not None and key != path:
@@ -406,12 +408,13 @@ def build_item(
     updated = times.updated if times is not None else None
 
     if destination == "capture":
-        permalink = capture_permalink(source, identity, use_title)
+        subject = address_title(
+            use_title, fallback=fallback, sentence=True if sentence is None else sentence
+        )
+        permalink = capture_permalink(source, identity, subject)
         reason = why or DEFAULT_CAPTURE_WHY.format(label=label)
         line = source_line or _default_source_line(label, path, options)
-        capture_body = _capture_body(
-            entity=use_title, why=reason, raw=body, source_line=line, original=original_title
-        )
+        capture_body = _capture_body(entity=use_title, why=reason, raw=body, source_line=line)
         capture_tags = ["inbox", *[tag for tag in tags if tag != "inbox"]]
         fm: dict[str, Any] = {"type": "capture", "tags": capture_tags, "status": "uncurated"}
         fm.update(frontmatter or {})
@@ -431,18 +434,10 @@ def build_item(
 
     permalink = import_permalink(source, display_path or path, key=identity)
     note_body = body.rstrip("\n") + "\n" if body.strip() else ""
-    if original_title is not None:
-        note_body = (
-            note_body + "\n" if note_body else ""
-        ) + f"- [imported-title] {original_title}\n"
     fm = {"type": note_type}
     if tags:
         fm["tags"] = list(tags)
     fm.update(frontmatter or {})
-    if original_title is not None:
-        aliases = list(fm.get("aliases") or ())
-        if original_title.casefold() not in {str(alias).casefold() for alias in aliases}:
-            fm["aliases"] = [*aliases, original_title]
     fm["import"] = meta
     return MappedNote(
         source_path=path,
@@ -458,9 +453,7 @@ def build_item(
     )
 
 
-def _capture_body(
-    *, entity: str, why: str, raw: str, source_line: str, original: str | None
-) -> str:
+def _capture_body(*, entity: str, why: str, raw: str, source_line: str) -> str:
     """The canonical capture body (format spec §7): summary, then the
     mandatory ``[entity]`` / ``[why]`` and the ``[raw]`` / ``[source]`` lines.
 
@@ -479,8 +472,6 @@ def _capture_body(
         *[f"  {line}" if line else "" for line in rest],
         f"- [source] {source_line}",
     ]
-    if original is not None:
-        lines.append(f"- [imported-title] {original}")
     return "\n".join(lines) + "\n"
 
 
@@ -495,6 +486,7 @@ def _stem(name: str) -> str:
 
 
 __all__ = [
+    "address_title",
     "CONTENT_DIGEST_LENGTH",
     "DEFAULT_CAPTURE_WHY",
     "ENGINE_OWNED_KEYS",
@@ -511,6 +503,6 @@ __all__ = [
     "import_folder",
     "import_permalink",
     "permalink_identity",
-    "safe_title",
+    "source_title",
     "spelled_date",
 ]
