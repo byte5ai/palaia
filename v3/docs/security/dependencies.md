@@ -172,6 +172,18 @@ else in the lockfile changes. The build still signs the bundle, the tooling's
 own tests and the hub's builder tests pass, and what is left is the zod
 advisory below.
 
+### Node, 2026-12-29: node-forge 1.6.0 (extension tooling)
+
+The batch run on the `3.1.0-rc3` merge commit (run 52422595107) reported seven
+advisories in `node-forge` ≤ 1.4.6, published 2026-12-28 and fixed in 1.4.6 and
+1.5.0. Two are high: a changed certificate that keeps a valid signature
+(GHSA-q5xr-2c22-5qfr) and the host name check of `forge.http`
+(GHSA-9qhm-wq3j-j774). All concern checking other people's certificates. This
+tree ships in the runtime image, so the high ones block a release whether or not
+the hub reaches the code. `npm update node-forge` moves it from 1.4.4 to 1.6.0
+within the declared range; nothing else in the lockfile changes. What is left is
+the zod advisory below.
+
 ### Node, 2026-11-14: Astro 7.4.12 (docs site)
 
 The audit before `3.0.0-rc10` reported two new Astro advisories against the
