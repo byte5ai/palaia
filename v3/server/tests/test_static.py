@@ -69,6 +69,17 @@ def test_build_present_serves_index_and_assets(
     assert "console.log" in asset.text
 
 
+def test_the_page_is_asked_for_again_after_an_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A browser that keeps ``index.html`` opens the old dashboard on the new hub."""
+    monkeypatch.setenv(WEB_DIST_ENV, str(_make_fake_build(tmp_path)))
+    client = TestClient(create_app(HubConfig()))
+    for path in ("/", "/index.html", "/memories/import"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
+    assert "cache-control" not in client.get("/assets/app.js").headers
+
+
 def test_deep_link_falls_back_to_index_html(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

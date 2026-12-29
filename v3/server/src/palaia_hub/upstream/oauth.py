@@ -1137,8 +1137,9 @@ class UpstreamOAuth:
     def hold_answer(self, pairs: Sequence[tuple[str, str]]) -> None:
         """Keep an answer that arrived at the hub's public address with the
         pending sign-in its ``state`` names, for the owner's dashboard to
-        complete. The first answer counts; the same one again (a reloaded
-        page) changes nothing, another one is refused."""
+        complete. The first answer counts; a later one (the page reloaded, or
+        the service's page opened again) changes nothing: the sign-in still
+        waits for the dashboard, and the page says to go back there."""
         now = self._clock()
         for name, value in pairs:
             flow = self._flows.get(value) if name == "state" else None
@@ -1146,8 +1147,7 @@ class UpstreamOAuth:
                 continue
             if flow.answer is None:
                 flow.answer = tuple(pairs)
-            if flow.answer == tuple(pairs):
-                return
+            return
         raise UnknownSignInError(_T("unknown_answer"))
 
     async def complete_returned(self, key: str) -> bool:

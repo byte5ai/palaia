@@ -188,12 +188,15 @@ function ClientForm({
 export function SignInDialog({
   target,
   loaded = null,
+  shared = true,
   onClose,
   onSignedIn,
 }: {
   target: SignInTarget;
   /** The server's sign-in options, when they were asked for already. */
   loaded?: UpstreamSignInOptions | null;
+  /** AI apps get this server's tools; false for one only an import reads. */
+  shared?: boolean;
   onClose: () => void;
   onSignedIn: () => void;
 }) {
@@ -434,9 +437,11 @@ export function SignInDialog({
           </>
         ) : (
           <>
-            <Callout tone="warn" title={t.actsAsYouTitle}>
-              {t.actsAsYou}
-            </Callout>
+            {shared ? (
+              <Callout tone="warn" title={t.actsAsYouTitle}>
+                {t.actsAsYou}
+              </Callout>
+            ) : null}
             {stepUp.length > 0 ? (
               <Callout tone="info" title={t.moreAccess}>
                 {t.stepUp(stepUp.join(" "))}

@@ -566,6 +566,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       kind: "http",
       target: ADDRESS,
       display_name: "basic-memory (notes.example.com)",
+      profiles: [],
       up: true,
       status: "running",
       sign_in: null,
@@ -715,6 +716,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(await screen.findByRole("dialog")).toBeTruthy();
       expect(screen.getByText(/login\.example\.com/)).toBeTruthy();
       expect(remove.connection).toHaveBeenCalledExactlyOnceWith(SERVER.key);
+      // Only the import reads it: no AI app acts there as the owner.
+      expect(screen.queryByText(/acts as you/)).toBeNull();
       expect(connect.mock.calls[1]?.[0]).toMatchObject({ oauth: {} });
       expect(options).toHaveBeenCalledTimes(1);
       expect(calls.create).not.toHaveBeenCalled();

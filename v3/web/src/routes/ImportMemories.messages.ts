@@ -11,7 +11,8 @@ export const importMessages = defineMessages("importMemories", {
       `For example ${example}. palaia's server must be able to reach it.`,
     serviceKeyHint: (tool: string) =>
       `Create one in ${tool}'s settings, one that can only read if it offers that. palaia keeps it encrypted while it reads and then removes it.`,
-    serviceReadOnly: (tool: string) => `palaia only reads: nothing in ${tool} changes.`,
+    wayLiveHint: (tool: string) =>
+      `palaia makes copies. Everything in ${tool} stays as it is.`,
     wayLabel: "How",
     wayLive: "Connect directly",
     wayFile: "Upload an export file",
@@ -26,8 +27,6 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyLabel: "Access key",
     liveKeyHint:
       "Only if the tool gave you one. Without it, palaia opens the tool's sign-in when it needs one.",
-    liveReadOnly: (tool: string) =>
-      `palaia only reads: nothing in ${tool} changes, and your AI apps don't get its tools.`,
     liveConnecting: "Connecting…",
     liveNoAnswer: (reason: string) =>
       `palaia could not connect: ${reason}. Check the address and that the tool is running.`,
@@ -132,7 +131,8 @@ export const importMessages = defineMessages("importMemories", {
       `Zum Beispiel ${example}. Der palaia-Server muss sie erreichen.`,
     serviceKeyHint: (tool: string) =>
       `Erstell einen in den Einstellungen von ${tool}, wenn möglich nur mit Leserecht. palaia bewahrt ihn verschlüsselt auf, solange es liest, und löscht ihn dann.`,
-    serviceReadOnly: (tool: string) => `palaia liest nur: In ${tool} ändert sich nichts.`,
+    wayLiveHint: (tool: string) =>
+      `palaia legt Kopien an. In ${tool} bleibt alles, wie es ist.`,
     wayLabel: "Weg",
     wayLive: "Direkt verbinden",
     wayFile: "Exportdatei hochladen",
@@ -147,8 +147,6 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyLabel: "Zugangsschlüssel",
     liveKeyHint:
       "Nur wenn dir das Tool einen gegeben hat. Ohne Schlüssel öffnet palaia bei Bedarf die Anmeldung des Tools.",
-    liveReadOnly: (tool: string) =>
-      `palaia liest nur: In ${tool} ändert sich nichts, und deine KI-Apps bekommen seine Tools nicht.`,
     liveConnecting: "Wird verbunden …",
     liveNoAnswer: (reason: string) =>
       `palaia konnte sich nicht verbinden: ${reason}. Prüf die Adresse und ob das Tool läuft.`,
@@ -256,7 +254,8 @@ export const importMessages = defineMessages("importMemories", {
       `Por ejemplo ${example}. El servidor de palaia debe poder alcanzarla.`,
     serviceKeyHint: (tool: string) =>
       `Crea una en los ajustes de ${tool}, a ser posible solo de lectura. palaia la guarda cifrada mientras lee y después la borra.`,
-    serviceReadOnly: (tool: string) => `palaia solo lee: nada cambia en ${tool}.`,
+    wayLiveHint: (tool: string) =>
+      `palaia hace copias. En ${tool} todo queda como está.`,
     wayLabel: "Cómo",
     wayLive: "Conectar directamente",
     wayFile: "Subir un archivo de exportación",
@@ -271,8 +270,6 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyLabel: "Clave de acceso",
     liveKeyHint:
       "Solo si la herramienta te dio una. Sin ella, palaia abre el inicio de sesión de la herramienta cuando hace falta.",
-    liveReadOnly: (tool: string) =>
-      `palaia solo lee: nada cambia en ${tool}, y tus apps de IA no reciben sus herramientas.`,
     liveConnecting: "Conectando…",
     liveNoAnswer: (reason: string) =>
       `palaia no pudo conectarse: ${reason}. Comprueba la dirección y que la herramienta esté en marcha.`,
@@ -376,7 +373,8 @@ export const importMessages = defineMessages("importMemories", {
       `Par exemple ${example}. Le serveur palaia doit pouvoir l'atteindre.`,
     serviceKeyHint: (tool: string) =>
       `Crées-en une dans les réglages de ${tool}, en lecture seule si possible. palaia la garde chiffrée pendant la lecture, puis la supprime.`,
-    serviceReadOnly: (tool: string) => `palaia ne fait que lire : rien ne change dans ${tool}.`,
+    wayLiveHint: (tool: string) =>
+      `palaia fait des copies. Dans ${tool}, tout reste tel quel.`,
     wayLabel: "Comment",
     wayLive: "Se connecter directement",
     wayFile: "Téléverser un fichier d'export",
@@ -391,8 +389,6 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyLabel: "Clé d'accès",
     liveKeyHint:
       "Seulement si l'outil t'en a donné une. Sans elle, palaia ouvre la connexion de l'outil quand il le faut.",
-    liveReadOnly: (tool: string) =>
-      `palaia ne fait que lire : rien ne change dans ${tool}, et tes apps d'IA ne reçoivent pas ses outils.`,
     liveConnecting: "Connexion…",
     liveNoAnswer: (reason: string) =>
       `palaia n'a pas pu se connecter : ${reason}. Vérifie l'adresse et que l'outil est en marche.`,
@@ -499,7 +495,8 @@ export const importMessages = defineMessages("importMemories", {
       `Per esempio ${example}. Il server palaia deve poterlo raggiungere.`,
     serviceKeyHint: (tool: string) =>
       `Creane una nelle impostazioni di ${tool}, se possibile di sola lettura. palaia la conserva cifrata mentre legge, poi la elimina.`,
-    serviceReadOnly: (tool: string) => `palaia legge soltanto: in ${tool} non cambia nulla.`,
+    wayLiveHint: (tool: string) =>
+      `palaia crea delle copie. In ${tool} tutto resta com'è.`,
     wayLabel: "Come",
     wayLive: "Collega direttamente",
     wayFile: "Carica un file di esportazione",
@@ -514,8 +511,6 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyLabel: "Chiave di accesso",
     liveKeyHint:
       "Solo se lo strumento te ne ha data una. Senza, palaia apre l'accesso dello strumento quando serve.",
-    liveReadOnly: (tool: string) =>
-      `palaia legge soltanto: in ${tool} non cambia nulla e le tue app di AI non ricevono i suoi strumenti.`,
     liveConnecting: "Collegamento…",
     liveNoAnswer: (reason: string) =>
       `palaia non è riuscito a collegarsi: ${reason}. Controlla l'indirizzo e che lo strumento sia in funzione.`,
