@@ -12,6 +12,42 @@ TEXTS = define_messages(
     "consolidation",
     {
         "en": {
+            "setting_off": "off",
+            "setting_suggest": "suggest",
+            "setting_auto": "auto",
+            "run_server_stopped": "the palaia server stopped during this run",
+            "run_import_busy": (
+                "an import into this memory was still running after {hours} hours, so "
+                "nothing was changed. The next run starts once the import has finished."
+            ),
+            "run_import_said_no": (
+                "the import this run waited for was answered with 'no tidying up', so the "
+                "run did not go on."
+            ),
+            "run_memory_replaced": (
+                "the memory was closed and created anew under the same name. This run "
+                "belonged to the earlier one and changed nothing."
+            ),
+            "run_switched": "the memory's consolidation was switched to {mode}",
+            "run_outside_edits": (
+                "edits made outside palaia could not be recorded ({detail}), so notes a "
+                "person edited cannot be told apart. Nothing was changed, the next run "
+                "tries again."
+            ),
+            "run_limit": (
+                "the model's usage limit was reached ({detail}). Runs pause until it resets."
+            ),
+            "run_no_model": "the model could not be started: {detail}",
+            "run_sessions_failed": "{count} sessions in a row failed ({detail})",
+            "did_merge": "Merged “{source}” into “{target}”",
+            "did_retire": "Marked “{note}” superseded by {by}",
+            "did_move": "Moved “{note}” to {folder}",
+            "top_folder": "the top folder",
+            "did_retitle": "Retitled “{note}” to “{title}”",
+            "did_append": "Added to “{note}”",
+            "did_rewrite": "Rewrote “{note}”",
+            "did_propose": "Proposed {count} change(s) in {note}",
+            "setting_unset": "unset",
             "model_of_hub": "The model from Settings › Model",
             "model_tool": "{tool} (AI tool on the palaia server)",
             "model_command": "The command configured for the curator",
@@ -84,6 +120,44 @@ TEXTS = define_messages(
             ),
         },
         "de": {
+            "setting_off": "„Nicht aufräumen“",
+            "setting_suggest": "„Änderungen vorschlagen“",
+            "setting_auto": "„Automatisch aufräumen“",
+            "run_server_stopped": "Der palaia-Server wurde währenddessen beendet.",
+            "run_import_busy": (
+                "Nach {hours} Stunden lief noch ein Import in dieses Gedächtnis, deshalb "
+                "wurde nichts geändert. Nach dem Import räumt palaia auf."
+            ),
+            "run_import_said_no": (
+                "Beim Import wurde „Nicht aufräumen“ gewählt, deshalb hat palaia aufgehört."
+            ),
+            "run_memory_replaced": (
+                "Das Gedächtnis wurde inzwischen geschlossen und unter demselben Namen neu "
+                "angelegt. Geändert wurde nichts."
+            ),
+            "run_switched": "Die Einstellung wurde währenddessen auf {mode} geändert.",
+            "run_outside_edits": (
+                "Änderungen von außerhalb konnten nicht erfasst werden ({detail}). palaia "
+                "kann deshalb nicht erkennen, welche Notizen ein Mensch bearbeitet hat, und"
+                " hat nichts geändert. Beim nächsten Aufräumen versucht palaia es wieder."
+            ),
+            "run_limit": (
+                "Das Nutzungslimit des Modells ist erreicht ({detail}). palaia räumt weiter"
+                " auf, sobald es zurückgesetzt ist."
+            ),
+            "run_no_model": "Das Modell konnte nicht gestartet werden: {detail}",
+            "run_sessions_failed": (
+                "Das Modell hat {count} Mal hintereinander nicht geantwortet ({detail})."
+            ),
+            "did_merge": "„{source}“ mit „{target}“ zusammengeführt",
+            "did_retire": "„{note}“ als überholt markiert, ersetzt durch {by}",
+            "did_move": "„{note}“ nach {folder} verschoben",
+            "top_folder": "ganz oben",
+            "did_retitle": "„{note}“ in „{title}“ umbenannt",
+            "did_append": "„{note}“ ergänzt",
+            "did_rewrite": "„{note}“ neu geschrieben",
+            "did_propose": "Vorschlag mit Änderungen ({count}) in {note}",
+            "setting_unset": "„Nicht festgelegt“",
             "model_of_hub": "Das Modell aus Einstellungen › Modell",
             "model_tool": "{tool} (KI-Werkzeug auf dem palaia-Server)",
             "model_command": "Der fürs Aufräumen eingestellte Befehl",
@@ -162,6 +236,41 @@ TEXTS = define_messages(
             ),
         },
         "es": {
+            "setting_off": "«No ordenar»",
+            "setting_suggest": "«Sugerir cambios»",
+            "setting_auto": "«Ordenar automáticamente»",
+            "run_server_stopped": "El servidor de palaia se detuvo mientras tanto.",
+            "run_import_busy": (
+                "Tras {hours} horas seguía en marcha una importación en esta memoria, así "
+                "que no se cambió nada. palaia ordenará cuando termine la importación."
+            ),
+            "run_import_said_no": (
+                "En la importación se eligió no ordenar, así que palaia no siguió."
+            ),
+            "run_memory_replaced": (
+                "La memoria se cerró y se creó de nuevo con el mismo nombre. No se cambió nada."
+            ),
+            "run_switched": "Mientras tanto, el ajuste cambió a {mode}.",
+            "run_outside_edits": (
+                "No se pudieron registrar los cambios hechos fuera de palaia ({detail}), "
+                "así que no se distinguen las notas editadas por una persona. No se cambió "
+                "nada, palaia lo intentará la próxima vez."
+            ),
+            "run_limit": (
+                "Se alcanzó el límite de uso del modelo ({detail}). palaia seguirá cuando "
+                "se restablezca."
+            ),
+            "run_no_model": "No se pudo iniciar el modelo: {detail}",
+            "run_sessions_failed": "El modelo no respondió {count} veces seguidas ({detail}).",
+            "did_merge": "«{source}» combinada con «{target}»",
+            "did_retire": "«{note}» marcada como obsoleta, sustituida por {by}",
+            "did_move": "«{note}» movida a {folder}",
+            "top_folder": "la carpeta principal",
+            "did_retitle": "«{note}» ahora se llama «{title}»",
+            "did_append": "«{note}» ampliada",
+            "did_rewrite": "«{note}» reescrita",
+            "did_propose": "Propuesta con cambios ({count}) en {note}",
+            "setting_unset": "«Sin definir»",
             "model_of_hub": "El modelo de Ajustes › Modelo",
             "model_tool": "{tool} (herramienta de IA en el servidor de palaia)",
             "model_command": "El comando configurado",
@@ -237,6 +346,42 @@ TEXTS = define_messages(
             ),
         },
         "fr": {
+            "setting_off": "« Ne pas ranger »",
+            "setting_suggest": "« Suggérer des modifications »",
+            "setting_auto": "« Ranger automatiquement »",
+            "run_server_stopped": "Le serveur palaia s'est arrêté entre-temps.",
+            "run_import_busy": (
+                "Après {hours} heures, un import dans cette mémoire était encore en cours, "
+                "rien n'a donc été modifié. palaia rangera une fois l'import terminé."
+            ),
+            "run_import_said_no": (
+                "Lors de l'import, le choix était de ne pas ranger, palaia s'est donc arrêté."
+            ),
+            "run_memory_replaced": (
+                "La mémoire a été fermée puis recréée sous le même nom. Rien n'a été modifié."
+            ),
+            "run_switched": "Entre-temps, le réglage est passé à {mode}.",
+            "run_outside_edits": (
+                "Les modifications faites hors de palaia n'ont pas pu être enregistrées "
+                "({detail}), les notes modifiées par une personne ne sont donc pas "
+                "reconnaissables. Rien n'a été modifié, palaia réessaiera la prochaine "
+                "fois."
+            ),
+            "run_limit": (
+                "La limite d'utilisation du modèle est atteinte ({detail}). palaia "
+                "reprendra dès sa réinitialisation."
+            ),
+            "run_no_model": "Le modèle n'a pas pu démarrer : {detail}",
+            "run_sessions_failed": "Le modèle n'a pas répondu {count} fois de suite ({detail}).",
+            "did_merge": "« {source} » fusionnée avec « {target} »",
+            "did_retire": "« {note} » marquée comme obsolète, remplacée par {by}",
+            "did_move": "« {note} » déplacée vers {folder}",
+            "top_folder": "le dossier principal",
+            "did_retitle": "« {note} » renommée en « {title} »",
+            "did_append": "« {note} » complétée",
+            "did_rewrite": "« {note} » réécrite",
+            "did_propose": "Proposition avec des modifications ({count}) dans {note}",
+            "setting_unset": "« Non défini »",
             "model_of_hub": "Le modèle de Réglages › Modèle",
             "model_tool": "{tool} (outil d'IA sur le serveur palaia)",
             "model_command": "La commande configurée",
@@ -315,6 +460,46 @@ TEXTS = define_messages(
             ),
         },
         "it": {
+            "setting_off": "«Non riordinare»",
+            "setting_suggest": "«Suggerire modifiche»",
+            "setting_auto": "«Riordinare automaticamente»",
+            "run_server_stopped": "Nel frattempo il server palaia si è fermato.",
+            "run_import_busy": (
+                "Dopo {hours} ore era ancora in corso un'importazione in questa memoria, "
+                "quindi non è stato cambiato nulla. palaia riordinerà al termine "
+                "dell'importazione."
+            ),
+            "run_import_said_no": (
+                "Durante l'importazione è stato scelto di non riordinare, quindi palaia si "
+                "è fermato."
+            ),
+            "run_memory_replaced": (
+                "La memoria è stata chiusa e ricreata con lo stesso nome. Non è stato "
+                "cambiato nulla."
+            ),
+            "run_switched": "Nel frattempo l'impostazione è passata a {mode}.",
+            "run_outside_edits": (
+                "Le modifiche fatte fuori da palaia non sono state registrate ({detail}), "
+                "quindi non si riconoscono le note modificate da una persona. Non è stato "
+                "cambiato nulla, palaia riproverà la prossima volta."
+            ),
+            "run_limit": (
+                "È stato raggiunto il limite di utilizzo del modello ({detail}). palaia "
+                "riprenderà quando verrà azzerato."
+            ),
+            "run_no_model": "Non è stato possibile avviare il modello: {detail}",
+            "run_sessions_failed": (
+                "Il modello non ha risposto {count} volte di seguito ({detail})."
+            ),
+            "did_merge": "«{source}» unita a «{target}»",
+            "did_retire": "«{note}» segnata come superata, sostituita da {by}",
+            "did_move": "«{note}» spostata in {folder}",
+            "top_folder": "la cartella principale",
+            "did_retitle": "«{note}» rinominata in «{title}»",
+            "did_append": "«{note}» completata",
+            "did_rewrite": "«{note}» riscritta",
+            "did_propose": "Proposta con modifiche ({count}) in {note}",
+            "setting_unset": "«Non impostato»",
             "model_of_hub": "Il modello di Impostazioni › Modello",
             "model_tool": "{tool} (strumento IA sul server palaia)",
             "model_command": "Il comando configurato",

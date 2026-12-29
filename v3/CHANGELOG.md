@@ -21,8 +21,12 @@ capability a user would notice.
 - **Phone (Beta) gets 2 GB**, so ChatGPT loads in it. Its page says step by step what to
   do in ChatGPT, right above the window. **Restart ChatGPT** helps when the window
   stays empty or hangs, and you stay signed in.
-- **Memories › Tidy up says plainly what is going on** while palaia tidies up, and
-  names the AI model in your language.
+- **Tidying up gets through a memory.** A run looks at up to 200 groups of notes instead
+  of stopping after 50, files imported notes more readily, and looks once more at what
+  it left alone before.
+- **The journal under Memories › Tidying up says what came of a run**, in your language:
+  how far it is, what palaia suggested or changed, what it left as it was and why,
+  and how much follows the next time.
 
 ## 3.1.0-rc6 — 2026-12-29
 

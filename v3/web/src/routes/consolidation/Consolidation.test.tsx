@@ -74,6 +74,9 @@ function run(overrides: Partial<ConsolidationRun> = {}): ConsolidationRun {
     summary: "1 merged, 1 moved, 4 left as they were",
     counts: COUNTS,
     error: null,
+    found: 6,
+    judged: 6,
+    left: [],
     changes: [],
     ...overrides,
   };
@@ -109,7 +112,7 @@ const OLDER = run({
   trigger: "import",
   mode: "suggest",
   started_at: "2026-12-13T09:30:00Z",
-  summary: "2 proposals, 3 left as they were",
+  counts: { ...COUNTS, merged: 0, moved: 0, proposals: 2, left: 3 },
 });
 
 function mount(at = "/memories/consolidation") {
@@ -151,7 +154,7 @@ afterEach(() => {
 async function openNewest() {
   const rows = await screen.findAllByRole("listitem");
   const row = rows.find((r) => r.textContent?.includes("1 merged, 1 moved")) as HTMLElement;
-  fireEvent.click(within(row).getByRole("button", { name: "Show changes" }));
+  fireEvent.click(within(row).getByRole("button", { name: "Show details" }));
   await within(row).findByText("Merged “Rate limits (old)” into “Rate limits”");
   return row;
 }
@@ -164,12 +167,14 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
     await screen.findByText("Journal");
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("1 merged, 1 moved, 4 left as they were");
+    expect(rows[0]).toHaveTextContent("1 merged, 1 moved");
+    expect(rows[0]).toHaveTextContent("4 left as they were.");
     expect(rows[0]).toHaveTextContent("By hand");
     expect(rows[0]).toHaveTextContent("Automatic");
     expect(rows[0]).toHaveTextContent("Model: claude");
     expect(rows[0]).toHaveTextContent("Done");
-    expect(rows[1]).toHaveTextContent("2 proposals, 3 left as they were");
+    expect(rows[1]).toHaveTextContent("2 suggestions");
+    expect(rows[1]).toHaveTextContent("3 left as they were.");
     expect(rows[1]).toHaveTextContent("After an import");
     expect(rows[1]).toHaveTextContent("Suggest only");
   });
@@ -241,11 +246,44 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
     );
     mount();
     const row = (await screen.findAllByRole("listitem"))[0]!;
-    fireEvent.click(within(row).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Show details" }));
 
     expect(await within(row).findByText("Merge “A” into “B”")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "Undo this change" })).not.toBeInTheDocument();
     expect(within(row).getByText(/Needs review/)).toBeInTheDocument();
+  });
+
+  it("says that a run suggested nothing, why, and how much still waits", async () => {
+    setLanguages(["de-DE"]);
+    const note = (title: string) => ({ path: `${title}.md`, permalink: title.toLowerCase(), title, checksum: "c" });
+    const left = [
+      { notes: [note("Alpha"), note("Beta")], reason: "Zwei verschiedene Kunden.", rejected: false },
+      { notes: [note("Gamma")], reason: "", rejected: true },
+      ...Array.from({ length: 10 }, (_, n) => ({ notes: [note(`Notiz ${n}`)], reason: "Steht richtig.", rejected: false })),
+    ];
+    const counts = { ...COUNTS, merged: 0, moved: 0, left: 11, rejected: 1 };
+    const only = run({ mode: "suggest", summary: "11 left as they were", counts, found: 40, judged: 12, left: [] });
+    const calls = hub({ runs: [only] });
+    calls.detail.mockResolvedValue({ ...only, changes: [], left });
+    mount();
+
+    const row = (await screen.findAllByRole("listitem"))[0]!;
+    expect(row).toHaveTextContent("Kein Vorschlag.");
+    expect(row).toHaveTextContent("12 Notizen oder Gruppen ähnlicher Notizen angesehen.");
+    expect(row).toHaveTextContent("11 unverändert gelassen, 1 Vorschlag des Modells verworfen.");
+    expect(row).toHaveTextContent("28 weitere folgen beim nächsten Aufräumen.");
+    expect(row).not.toHaveTextContent("left as they were");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Details anzeigen" }));
+    expect(await within(row).findByText("Zwei verschiedene Kunden.")).toBeInTheDocument();
+    expect(within(row).getByText(/hat die Prüfung durch palaia nicht bestanden/)).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "Beta" })).toHaveAttribute(
+      "href",
+      "/memories?memory=work&note=beta",
+    );
+    expect(within(row).queryByRole("link", { name: "Notiz 9" })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Alle 12 anzeigen" }));
+    expect(within(row).getByRole("link", { name: "Notiz 9" })).toBeInTheDocument();
   });
 
   it("says plainly when nothing ran yet", async () => {
@@ -256,12 +294,13 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
 
   it("follows a running run until it finishes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const running = run({ id: "r3", state: "running", finished_at: null, summary: "" });
+    const running = run({ id: "r3", state: "running", finished_at: null, found: 30, judged: 12 });
     const calls = hub({ current: status({ running: true }), runs: [running, OLDER] });
     mount();
 
     const first = await screen.findAllByRole("listitem");
     expect(first[0]).toHaveTextContent("Running");
+    expect(first[0]).toHaveTextContent("Looked at 12 of 30 so far.");
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(
       screen.getByText("palaia is tidying up this memory. You see the result below."),
@@ -269,7 +308,7 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
     const before = calls.list.mock.calls.length;
 
     calls.getStatus.mockResolvedValue(status({ running: false }));
-    calls.list.mockResolvedValue([run({ id: "r3", summary: "3 merged" }), OLDER]);
+    calls.list.mockResolvedValue([run({ id: "r3", counts: { ...COUNTS, merged: 3, moved: 0 } }), OLDER]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_MS + 100);
     });

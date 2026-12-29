@@ -6,7 +6,8 @@
 * ``POST /api/vaults/{vault}/consolidation/run`` — run now (202); refused
   with 409 while the memory's mode is ``off`` or not set, or a run is going.
 * ``GET /api/vaults/{vault}/consolidation/runs`` — the journal, newest first.
-* ``GET /api/consolidation/runs/{run}`` — one run with its changes.
+* ``GET /api/consolidation/runs/{run}`` — one run with its changes and the
+  groups it left as they were, with the reason.
 * ``POST /api/consolidation/runs/{run}/undo`` and
   ``…/changes/{index}/undo`` — undo; 409 when a later edit is in the way,
   and then nothing was changed.
@@ -16,16 +17,27 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
+from ..i18n import current_locale, text_from_json
 from .apply import UndoRefused
 from .models import ConsolidationSettings, RunRecord
 from .service import ConsolidationRefused, ConsolidationService, UnknownRun
 from .texts import TEXTS, said_model
 
 
+def _say(out: dict[str, Any], field: str) -> None:
+    """Put ``field`` into the language of the request, when its key is known."""
+    text = text_from_json(out.pop(f"{field}_text", None))
+    if text is not None:
+        out[field] = str(text)
+
+
 def _run_out(run: RunRecord) -> dict[str, Any]:
     out = run.model_dump()
+    _say(out, "error")
+    for change in out["changes"]:
+        _say(change, "summary")
     if out.get("model"):
         out["model"] = said_model(out["model"])
     return out
@@ -34,6 +46,8 @@ def _run_out(run: RunRecord) -> dict[str, Any]:
 def _status_out(status: dict[str, Any]) -> dict[str, Any]:
     """The status with the models named in the language of the request."""
     last = status["last_run"]
+    if last:
+        _say(last, "error")
     return {
         **status,
         "model_label": said_model(status["model_label"]),
@@ -53,14 +67,22 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
         if vault not in set(service.vault_names()):
             raise HTTPException(status_code=404, detail=TEXTS("no_memory", vault=vault))
 
+    def _remember_language(vault: str, request: Request) -> None:
+        # Only a browser says one; an AI app's call leaves it as it is.
+        if request.headers.get("accept-language"):
+            service.speak(vault, current_locale())
+
     @router.get("/api/vaults/{vault}/consolidation")
     async def get_status(vault: str) -> dict[str, Any]:
         _known(vault)
         return _status_out(service.status(vault))
 
     @router.put("/api/vaults/{vault}/consolidation")
-    async def put_settings(vault: str, settings: ConsolidationSettings) -> dict[str, Any]:
+    async def put_settings(
+        vault: str, settings: ConsolidationSettings, request: Request
+    ) -> dict[str, Any]:
         _known(vault)
+        _remember_language(vault, request)
         try:
             service.update_settings(vault, settings)
         except ValueError as exc:
@@ -68,8 +90,9 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
         return _status_out(service.status(vault))
 
     @router.post("/api/vaults/{vault}/consolidation/run", status_code=202)
-    async def run_now(vault: str) -> dict[str, Any]:
+    async def run_now(vault: str, request: Request) -> dict[str, Any]:
         _known(vault)
+        _remember_language(vault, request)
         try:
             run = await service.start(vault, "manual")
         except ConsolidationRefused as exc:

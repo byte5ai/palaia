@@ -6,8 +6,8 @@ translated_from:
   _intro: "62b9e08533"
   you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "ea743503fe"
-  the-journal-and-undo: "ff8260d8c6"
+  what-it-never-does: "845504508a"
+  the-journal-and-undo: "9e578bc1d5"
   which-model-and-what-it-costs: "47de214ea9"
 ---
 
@@ -88,7 +88,8 @@ gli viene richiesto di nuovo finché una di quelle note non cambia.
   riordinare** le archivia il processo in background di palaia, vedi
   [La tua memoria](/memory/).
 - **Fa al massimo 50 modifiche per esecuzione** (puoi impostare da 1 a 500), e chiede al
-  modello al massimo di altrettanti gruppi. Il resto aspetta l'esecuzione successiva,
+  modello al massimo di 200 gruppi, o di tanti quante sono le modifiche che permetti se
+  sono di più. Il resto aspetta l'esecuzione successiva,
   anche un gruppo le cui modifiche non stanno in ciò che resta di un'esecuzione.
 - **Non sovrascrive mai una modifica più recente.** Se tu o una delle tue app modificate
   una nota mentre palaia la sta guardando, palaia la lascia stare e la riguarda la volta
@@ -98,8 +99,10 @@ gli viene richiesto di nuovo finché una di quelle note non cambia.
 ## Il registro e l'annullamento {#the-journal-and-undo}
 
 Ogni esecuzione compare nel registro in **Memorie › Riordino**, la più recente per
-prima, e come nota in `meta/consolidation/`. Apri un'esecuzione per vedere ogni modifica
-con la motivazione del modello. **Annulla** ripristina una modifica o l'intera
+prima, con quanti gruppi palaia ha esaminato e quanti restano per la prossima volta.
+Un'esecuzione che ha cambiato qualcosa è anche una nota in `meta/consolidation/`.
+**Mostra i dettagli** elenca ogni modifica e ciò che è rimasto invariato, con la
+motivazione del modello. **Annulla** ripristina una modifica o l'intera
 esecuzione.
 
 palaia annulla una modifica solo se nessuno ha modificato la nota da allora. Se tu o

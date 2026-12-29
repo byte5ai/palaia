@@ -8,6 +8,8 @@
 - **undo_steps** — how far an undo that was not finished got with each note
   (:class:`UndoStep`), so the next start finishes it. A table of its own: an
   earlier version, which does not know it, still reads the journal.
+- **run_left** — the groups one run left as they were, with the reason: a
+  part of the journal, for the person who reads it.
 - **left** — groups the model left alone or whose plan failed a check, by
   their signature (paths plus checksums). Such a group is looked at again
   only once one of its notes changes, because then its signature differs.
@@ -22,15 +24,18 @@ journal note under ``meta/consolidation/`` is the readable copy.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from ..i18n import Text
 from ..security.files import harden_sqlite_database
 from ..sqlite_columns import AddedColumn, add_missing_columns
-from .models import ChangeRecord, ConsolidationSettings, RunCounts, RunRecord
+from .models import ChangeRecord, ConsolidationSettings, LeftGroup, RunCounts, RunRecord
 
 FILENAME = "consolidation.db"
 
@@ -79,6 +84,12 @@ CREATE TABLE IF NOT EXISTS undo_steps (
     done INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, idx, permalink)
 );
+CREATE TABLE IF NOT EXISTS run_left (
+    run_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (run_id, idx)
+);
 CREATE TABLE IF NOT EXISTS left_groups (
     vault TEXT NOT NULL,
     signature TEXT NOT NULL,
@@ -107,6 +118,10 @@ CREATE TABLE IF NOT EXISTS state (
 _ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("changes", "pending", "INTEGER NOT NULL DEFAULT 0"),
     ("runs", "memory_id", "TEXT"),
+    ("runs", "error_text", "TEXT"),
+    ("runs", "found", "INTEGER NOT NULL DEFAULT 0"),
+    ("runs", "judged", "INTEGER NOT NULL DEFAULT 0"),
+    ("changes", "summary_text", "TEXT"),
 )
 
 
@@ -128,6 +143,18 @@ _CLOSE_UNDONE = (
     "UPDATE changes SET undone_at = ?, pending = 0, "
     "data = json_set(data, '$.pending', json('false')) WHERE run_id = ? AND idx = ?"
 )
+
+
+#: Fields of a change with a column of their own, not in its ``data``.
+_BESIDE = {"undone_at", "summary_text"}
+
+
+def _dumped(text: dict[str, Any] | None) -> str | None:
+    return None if text is None else json.dumps(text, ensure_ascii=False)
+
+
+def _loaded(stored: str | None) -> dict[str, Any] | None:
+    return None if stored is None else json.loads(stored)
 
 
 class ConsolidationStore:
@@ -197,13 +224,14 @@ class ConsolidationStore:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO runs (id, vault, trigger, mode, state, started_at, finished_at, "
-                "model, summary, counts, error, memory_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "model, summary, counts, error, memory_id, error_text, found, judged) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET state = excluded.state, "
                 "mode = excluded.mode, trigger = excluded.trigger, "
                 "finished_at = excluded.finished_at, model = excluded.model, "
                 "summary = excluded.summary, counts = excluded.counts, error = excluded.error, "
-                "memory_id = excluded.memory_id",
+                "memory_id = excluded.memory_id, error_text = excluded.error_text, "
+                "found = excluded.found, judged = excluded.judged",
                 (
                     run.id,
                     run.vault,
@@ -217,11 +245,19 @@ class ConsolidationStore:
                     run.counts.model_dump_json(),
                     run.error,
                     run.memory_id,
+                    _dumped(run.error_text),
+                    run.found,
+                    run.judged,
                 ),
             )
             self._conn.commit()
 
-    def _run_from_row(self, row: sqlite3.Row, changes: list[ChangeRecord]) -> RunRecord:
+    def _run_from_row(
+        self,
+        row: sqlite3.Row,
+        changes: list[ChangeRecord],
+        left: list[LeftGroup] | None = None,
+    ) -> RunRecord:
         return RunRecord(
             id=row["id"],
             vault=row["vault"],
@@ -236,6 +272,10 @@ class ConsolidationStore:
             error=row["error"],
             memory_id=row["memory_id"],
             changes=changes,
+            error_text=_loaded(row["error_text"]),
+            found=row["found"],
+            judged=row["judged"],
+            left=left or [],
         )
 
     def run(self, run_id: str, *, with_changes: bool = True) -> RunRecord | None:
@@ -243,7 +283,9 @@ class ConsolidationStore:
             row = self._conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             return None
-        return self._run_from_row(row, self.changes(run_id) if with_changes else [])
+        if not with_changes:
+            return self._run_from_row(row, [])
+        return self._run_from_row(row, self.changes(run_id), self.left(run_id))
 
     def runs(self, vault: str, *, limit: int = 20) -> list[RunRecord]:
         with self._lock:
@@ -253,11 +295,29 @@ class ConsolidationStore:
             ).fetchall()
         return [self._run_from_row(row, []) for row in rows]
 
-    def mark_interrupted_runs(self, reason: str) -> int:
+    def add_left(self, run_id: str, group: LeftGroup) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO run_left (run_id, idx, data) "
+                "SELECT ?, COALESCE(MAX(idx) + 1, 0), ? FROM run_left WHERE run_id = ?",
+                (run_id, group.model_dump_json(), run_id),
+            )
+            self._conn.commit()
+
+    def left(self, run_id: str) -> list[LeftGroup]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT data FROM run_left WHERE run_id = ? ORDER BY idx", (run_id,)
+            ).fetchall()
+        return [LeftGroup.model_validate_json(row["data"]) for row in rows]
+
+    def mark_interrupted_runs(self, reason: Text) -> int:
         """Runs left ``running`` by a hub that stopped: they are over."""
         with self._lock:
             cursor = self._conn.execute(
-                "UPDATE runs SET state = 'stopped', error = ? WHERE state = 'running'", (reason,)
+                "UPDATE runs SET state = 'stopped', error = ?, error_text = ? "
+                "WHERE state = 'running'",
+                (reason.render("en"), _dumped(reason.to_json())),
             )
             self._conn.commit()
             return cursor.rowcount
@@ -267,13 +327,14 @@ class ConsolidationStore:
     def add_change(self, vault: str, change: ChangeRecord) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT INTO changes (run_id, idx, data, undone_at, pending) "
-                "VALUES (?, ?, ?, NULL, ?)",
+                "INSERT INTO changes (run_id, idx, data, undone_at, pending, summary_text) "
+                "VALUES (?, ?, ?, NULL, ?, ?)",
                 (
                     change.run_id,
                     change.index,
-                    change.model_dump_json(exclude={"undone_at"}),
+                    change.model_dump_json(exclude=_BESIDE),
                     int(change.pending),
+                    _dumped(change.summary_text),
                 ),
             )
             self._insert_touched(vault, change)
@@ -290,10 +351,12 @@ class ConsolidationStore:
             try:
                 for change in changes:
                     self._conn.execute(
-                        "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
+                        "UPDATE changes SET data = ?, pending = ?, summary_text = ? "
+                        "WHERE run_id = ? AND idx = ?",
                         (
-                            change.model_dump_json(exclude={"undone_at"}),
+                            change.model_dump_json(exclude=_BESIDE),
                             int(change.pending),
+                            _dumped(change.summary_text),
                             change.run_id,
                             change.index,
                         ),
@@ -396,12 +459,17 @@ class ConsolidationStore:
     def changes(self, run_id: str) -> list[ChangeRecord]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT data, undone_at FROM changes WHERE run_id = ? ORDER BY idx", (run_id,)
+                "SELECT data, undone_at, summary_text FROM changes WHERE run_id = ? ORDER BY idx",
+                (run_id,),
             ).fetchall()
         records: list[ChangeRecord] = []
         for row in rows:
             record = ChangeRecord.model_validate_json(row["data"])
-            records.append(record.model_copy(update={"undone_at": row["undone_at"]}))
+            beside = {
+                "undone_at": row["undone_at"],
+                "summary_text": _loaded(row["summary_text"]),
+            }
+            records.append(record.model_copy(update=beside))
         return records
 
     def next_index(self, run_id: str) -> int:
@@ -472,6 +540,22 @@ class ConsolidationStore:
                 "reason = excluded.reason, created_at = excluded.created_at",
                 (vault, signature, reason[:500], when),
             )
+            self._conn.commit()
+
+    def reopen_left(self, vault: str) -> None:
+        """Forget what was left, and that its notes were seen: the next scan
+        finds those groups again. A signature names its notes' paths."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT signature FROM left_groups WHERE vault = ?", (vault,)
+            ).fetchall()
+            paths = {
+                part.rpartition("@")[0] for row in rows for part in row["signature"].split("|")
+            }
+            self._conn.executemany(
+                "DELETE FROM seen WHERE vault = ? AND path = ?", [(vault, p) for p in paths]
+            )
+            self._conn.execute("DELETE FROM left_groups WHERE vault = ?", (vault,))
             self._conn.commit()
 
     # ------------------------------------------------------------------- seen

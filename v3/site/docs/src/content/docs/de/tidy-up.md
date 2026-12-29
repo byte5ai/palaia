@@ -6,8 +6,8 @@ translated_from:
   _intro: "62b9e08533"
   you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "ea743503fe"
-  the-journal-and-undo: "ff8260d8c6"
+  what-it-never-does: "845504508a"
+  the-journal-and-undo: "9e578bc1d5"
   which-model-and-what-it-costs: "47de214ea9"
 ---
 
@@ -98,9 +98,10 @@ dazu wird es erst wieder gefragt, wenn sich eine dieser Notizen ändert.
   warten.** Einträge unter **Einzusortieren** sortiert palaias
   Hintergrundprozess ein, siehe [Dein Gedächtnis](/memory/).
 - **Es macht höchstens 50 Änderungen pro Lauf** (einstellbar von 1 bis 500)
-  und fragt das Modell zu höchstens so vielen Gruppen. Der Rest wartet auf
-  den nächsten Lauf, auch eine Gruppe, deren Änderungen nicht mehr in den
-  Rest eines Laufs passen.
+  und fragt das Modell zu höchstens 200 Gruppen, oder zu so vielen, wie du
+  Änderungen erlaubst, wenn das mehr sind. Der Rest wartet auf den nächsten
+  Lauf, auch eine Gruppe, deren Änderungen nicht mehr in den Rest eines
+  Laufs passen.
 - **Es überschreibt nie eine neuere Änderung.** Ändern du oder eine deiner
   Apps eine Notiz, während palaia sie ansieht, lässt palaia die Notiz in
   Ruhe und schaut beim nächsten Mal wieder hin. Ein Vorschlag, den du später
@@ -110,10 +111,12 @@ dazu wird es erst wieder gefragt, wenn sich eine dieser Notizen ändert.
 ## Das Journal und Rückgängigmachen {#the-journal-and-undo}
 
 Jeder Lauf erscheint im Journal unter **Gedächtnisse › Aufräumen**, der
-neueste zuerst, und als Notiz in `meta/consolidation/`. Öffne einen Lauf, um
-jede Änderung mit der Begründung des Modells zu sehen. **Diese Änderung
-rückgängig machen** nimmt eine Änderung zurück, **Ganzen Lauf rückgängig
-machen** den ganzen Lauf.
+neueste zuerst, und nennt, wie viele Gruppen palaia angesehen hat und wie
+viele beim nächsten Mal folgen. Hat ein Lauf etwas geändert, steht er auch
+als Notiz in `meta/consolidation/`. **Details anzeigen** listet jede Änderung
+und was unverändert blieb, beides mit der Begründung des Modells. **Diese
+Änderung rückgängig machen** nimmt eine Änderung zurück, **Alle diese
+Änderungen rückgängig machen** den ganzen Lauf.
 
 palaia macht eine Änderung nur rückgängig, wenn seitdem niemand die Notiz
 bearbeitet hat. Haben du oder eine KI-App sie danach geändert, wird das

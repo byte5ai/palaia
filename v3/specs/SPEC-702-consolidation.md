@@ -92,8 +92,8 @@ setting).
    - misfiled notes (still under `imported/<source>/` or `inbox/`-style
      paths after an import; folder that contradicts the note's `type`);
    - broken links and orphans (resolution data from SPEC-103/104).
-   Groups are bounded (at most 8 notes each, at most `max_changes_per_run`
-   groups per run).
+   Groups are bounded (at most 8 notes each, at most 200 groups per run, or
+   `max_changes_per_run` when that is more).
 2. **Judge — the model, per group.** The runner (SPEC-701) gets one group,
    read-only MCP tools (`search`, `read`, `list`, `build_context`) on a
    dedicated consolidation profile (`/mcp/palaia.consolidation`, a path no
@@ -124,7 +124,8 @@ setting).
    attributed git commit carrying the run id.
 5. **Leave what is unclear.** A group the model answers with `leave`, or
    whose plan fails a check, is remembered with the reason and looked at
-   again only when one of its notes changes. There is no list for a human
+   again only when one of its notes changes, or once after palaia's
+   instructions to the model changed. There is no list for a human
    to work through.
 
 In `suggest` mode steps 1–3 run the same way, and step 4 writes a `review/`
@@ -136,6 +137,9 @@ proposal (format spec §8) instead of applying.
   Consolidation) and as a note under `meta/consolidation/`: when, which
   model, a one-line summary ("14 merged, 3 moved, 2 marked superseded, 5
   left as they were") and the list of changes, each with its reason.
+- The dashboard says each run in the person's language, from its counts: how
+  many groups it judged and how many wait, and lists the groups it left with
+  the model's reason.
 - **Undo per change and per run.** Undo restores the pre-images and the old
   permalinks. When a touched note changed again afterwards, undo of that
   change refuses and says which later change is in the way; it never

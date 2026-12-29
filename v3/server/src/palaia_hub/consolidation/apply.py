@@ -252,11 +252,11 @@ class PlanApplier:
                     ),
                 )
             await self._retire(source, op.target, who, record)
-            summary = f"Merged “{source.title}” into “{target.title}”"
+            summary = _T.later("did_merge", source=source.title, target=target.title)
         elif isinstance(op, RetireOp):
             note = pre[op.target]
             await self._retire(note, op.replaced_by, who, record)
-            summary = f"Marked “{note.title}” superseded by {op.replaced_by}"
+            summary = _T.later("did_retire", note=note.title, by=op.replaced_by)
         elif isinstance(op, MoveOp):
             note = pre[op.target]
             new_path = moved_path(note.path, op.folder)
@@ -276,8 +276,8 @@ class PlanApplier:
                         ),
                     )
                 await self._move(op.target, new_path, who, known, step)
-            where = new_path.rsplit("/", 1)[0] if "/" in new_path else "the top folder"
-            summary = f"Moved “{note.title}” to {where}"
+            where = new_path.rsplit("/", 1)[0] if "/" in new_path else _T.later("top_folder")
+            summary = _T.later("did_move", note=note.title, folder=where)
         elif isinstance(op, RetitleOp):
             note = pre[op.target]
             await step(
@@ -296,7 +296,7 @@ class PlanApplier:
                     summary=f"consolidation: retitle {op.target}",
                 ),
             )
-            summary = f"Retitled “{note.title}” to “{op.title.strip()}”"
+            summary = _T.later("did_retitle", note=note.title, title=op.title.strip())
         elif isinstance(op, AppendOp):
             note = pre[op.target]
             await step(
@@ -309,7 +309,7 @@ class PlanApplier:
                     summary=f"consolidation: append to {op.target}",
                 ),
             )
-            summary = f"Added to “{note.title}”"
+            summary = _T.later("did_append", note=note.title)
         elif isinstance(op, ReplaceBodyOp):
             note = pre[op.target]
             await step(
@@ -322,7 +322,7 @@ class PlanApplier:
                     summary=f"consolidation: rewrite {op.target}",
                 ),
             )
-            summary = f"Rewrote “{note.title}”"
+            summary = _T.later("did_rewrite", note=note.title)
         else:  # pragma: no cover - the plan model admits nothing else
             raise ValueError(f"unknown operation {op!r}")
 
@@ -332,7 +332,8 @@ class PlanApplier:
             if (item.path_after, item.checksum_after)
             != (item.path_before, checksum_of(item.text_before))
         ]
-        change.summary = summary
+        change.summary = summary.render("en")
+        change.summary_text = summary.to_json()
         # Still pending: the group as a whole is done only when its last
         # operation is (see :meth:`apply`).
         self._store.update_change(self.vault, change)

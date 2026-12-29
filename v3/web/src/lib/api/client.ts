@@ -2040,7 +2040,7 @@ export interface ConsolidationChange {
   targets: string[];
   /** The model's reason, shown as given. */
   reason: string;
-  /** e.g. "Merged “Rate limits (old)” into “Rate limits”" (English, from the hub). */
+  /** e.g. "Merged “Rate limits (old)” into “Rate limits”" (in the language of the request). */
   summary: string;
   undone: boolean;
   undone_at: string | null;
@@ -2058,6 +2058,15 @@ export interface ConsolidationCounts {
   rejected: number;
 }
 
+/** A group of notes a run looked at and left as it was. */
+export interface ConsolidationLeft {
+  notes: { path: string; permalink: string; title: string; checksum: string }[];
+  /** The model's words; empty when it gave none or `rejected`. */
+  reason: string;
+  /** The model had a plan that did not pass the hub's checks. */
+  rejected: boolean;
+}
+
 export interface ConsolidationRun {
   id: string;
   vault: string;
@@ -2069,10 +2078,17 @@ export interface ConsolidationRun {
   finished_at: string | null;
   /** Which model judged. */
   model: string;
-  /** One line, in English, from the hub. */
+  /** One line, in English, for AI apps; the page says `counts` itself. */
   summary: string;
   counts: ConsolidationCounts;
+  /** In the language of the request. */
   error: string | null;
+  /** How many groups the run found and how many of them it judged; the
+   * others wait for the next run. Both 0 for a run of an earlier palaia. */
+  found: number;
+  judged: number;
+  /** What the run left as it was; empty in the list answer, like `changes`. */
+  left: ConsolidationLeft[];
   /** The memory's identity when the run started; a memory created anew
    * under the same name has another one (the run never touches it). */
   memory_id?: string | null;

@@ -6,8 +6,8 @@ translated_from:
   _intro: "62b9e08533"
   you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "ea743503fe"
-  the-journal-and-undo: "ff8260d8c6"
+  what-it-never-does: "845504508a"
+  the-journal-and-undo: "9e578bc1d5"
   which-model-and-what-it-costs: "47de214ea9"
 ---
 
@@ -92,9 +92,9 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
   de **Por ordenar** las coloca el proceso en segundo plano de palaia;
   consulta [Tu memoria](/memory/).
 - **Hace como mucho 50 cambios por ejecución** (puedes elegir de 1 a 500), y
-  le pregunta al modelo como mucho por ese mismo número de grupos. El resto
-  espera a la siguiente ejecución, también un grupo cuyos cambios no caben en
-  lo que queda de una ejecución.
+  le pregunta al modelo como mucho por 200 grupos, o por tantos como cambios
+  permitas si son más. El resto espera a la siguiente ejecución, también un
+  grupo cuyos cambios no caben en lo que queda de una ejecución.
 - **Nunca sobrescribe un cambio más reciente.** Si tú o una de tus apps
   cambiáis una nota mientras palaia la mira, palaia la deja y vuelve a mirarla
   la próxima vez. Una sugerencia que apruebas más tarde no se aplica si una de
@@ -103,9 +103,11 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
 ## El registro y deshacer {#the-journal-and-undo}
 
 Cada ejecución aparece en el registro de **Memorias › Ordenar**, la más
-reciente primero, y como nota en `meta/consolidation/`. Abre una ejecución
-para ver cada cambio con el motivo del modelo. **Deshacer** revierte un
-cambio o toda la ejecución.
+reciente primero, con cuántos grupos revisó palaia y cuántos quedan para la
+próxima vez. Una ejecución que cambió algo es también una nota en
+`meta/consolidation/`. **Mostrar detalles** enumera cada cambio y lo que quedó
+igual, ambos con el motivo del modelo. **Deshacer** revierte un cambio o toda
+la ejecución.
 
 palaia solo deshace un cambio si nadie ha editado la nota desde entonces. Si
 tú o una app de IA la cambiasteis después, no se deshace y se te indica qué

@@ -476,8 +476,9 @@ async def test_a_two_step_merge_proposal_carries_everything_to_the_last_note(
 
 
 async def test_a_run_judges_no_more_groups_than_its_cap(
-    engine: VaultEngine, store: ConsolidationStore
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("palaia_hub.consolidation.service.GROUPS_PER_RUN", 1)
     pairs: dict[str, str] = {}
     for number in range(3):
         await engine.write_note(f"notes/N{number}.md", body=f"- [fact] n{number}\n")

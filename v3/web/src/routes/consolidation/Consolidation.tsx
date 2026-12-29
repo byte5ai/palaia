@@ -13,7 +13,7 @@
  * which are still English.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   Button,
@@ -45,6 +45,7 @@ import { api } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
 import { exactTime, shortDateTime } from "../../lib/format";
 import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
+import { notePath } from "../../lib/palette";
 import { LocaleProvider } from "../../lib/LocaleProvider";
 import { ReviewIcon } from "../../shell/icons";
 import { consolidationMessages } from "./Consolidation.messages";
@@ -430,6 +431,89 @@ const STATE_TONE: Record<ConsolidationRun["state"], StatusTone> = {
   stopped: "neutral",
 };
 
+/** What a run did, said from its counts: how far it is while it goes on,
+ * afterwards what came of it and how much waits for the next run. */
+function RunResult({ run }: { run: ConsolidationRun }) {
+  const t = useMessages(consolidationMessages);
+  const { counts } = run;
+  if (run.state === "running") {
+    return run.found > 0 ? <p role="status">{t.progress(run.judged, run.found)}</p> : null;
+  }
+  const done = (
+    [
+      [counts.proposals, t.countProposals],
+      [counts.merged, t.countMerged],
+      [counts.moved, t.countMoved],
+      [counts.retitled, t.countRetitled],
+      [counts.superseded, t.countSuperseded],
+      [counts.appended, t.countAppended],
+      [counts.rewritten, t.countRewritten],
+    ] as const
+  ).flatMap(([count, say]) => (count > 0 ? [say(count)] : []));
+  const kept = (
+    [
+      [counts.left, t.countLeft],
+      [counts.rejected, t.countRejected],
+    ] as const
+  ).flatMap(([count, say]) => (count > 0 ? [say(count)] : []));
+  if (done.length === 0 && kept.length === 0 && run.found === 0) {
+    return run.error ? null : <p>{t.nothingFound}</p>;
+  }
+  const none = run.mode === "auto" ? t.changesNone : t.suggestionsNone;
+  const waiting = run.found - run.judged;
+  return (
+    <div className="stack stack--1">
+      <p className="t-strong">{done.length > 0 ? done.join(", ") : none}</p>
+      <p className="t-sm t-muted">
+        {[
+          run.judged > 0 ? t.judged(run.judged) : null,
+          kept.length > 0 ? `${kept.join(", ")}.` : null,
+          waiting > 0 ? t.waiting(waiting) : null,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </p>
+    </div>
+  );
+}
+
+/** How many of the groups a run left are shown before "Show all". */
+const LEFT_SHOWN = 10;
+
+function LeftGroups({ run }: { run: ConsolidationRun }) {
+  const t = useMessages(consolidationMessages);
+  const [all, setAll] = useState(false);
+  const shown = all ? run.left : run.left.slice(0, LEFT_SHOWN);
+  return (
+    <div className="stack stack--2">
+      <h4 className="t-strong">{t.leftTitle}</h4>
+      <ul className="consolidation-changes">
+        {shown.map((group, index) => (
+          <li key={index} className="consolidation-change">
+            <span className="consolidation-left__notes">
+              {group.notes.map((note) => (
+                <Link key={note.permalink} to={notePath(run.vault, note.permalink)}>
+                  {note.title}
+                </Link>
+              ))}
+            </span>
+            <p className="t-sm t-muted">
+              {group.rejected ? t.leftRejected : group.reason || t.leftNoReason}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {shown.length < run.left.length ? (
+        <div className="row">
+          <Button size="sm" variant="plain" onClick={() => setAll(true)}>
+            {t.showAllLeft(run.left.length)}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function RunRow({
   run,
   tick,
@@ -466,7 +550,7 @@ function RunRow({
     return () => {
       cancelled = true;
     };
-  }, [open, run.id, run.state, run.finished_at, run.summary, poll, locale]);
+  }, [open, run.id, run.state, run.finished_at, run.judged, poll, locale]);
 
   const stateNames: Record<ConsolidationRun["state"], string> = {
     running: t.stateRunning,
@@ -521,8 +605,12 @@ function RunRow({
           {t.modelOf(run.model)}
         </span>
       </div>
-      {run.summary ? <p>{run.summary}</p> : null}
-      {run.error ? <p className="t-sm consolidation-run__error">{t.runFailedWith(run.error)}</p> : null}
+      <RunResult run={run} />
+      {run.error ? (
+        <p className={run.state === "failed" ? "t-sm consolidation-run__error" : "t-sm"}>
+          {run.state === "failed" ? t.runFailedWith(run.error) : run.error}
+        </p>
+      ) : null}
       <div className="row">
         <Button size="sm" variant="plain" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? t.hideChanges : t.showChanges}
@@ -541,7 +629,7 @@ function RunRow({
               {undoError}
             </Callout>
           ) : null}
-          {detail && detail.changes.length === 0 ? <p className="t-muted">{t.noChanges}</p> : null}
+          {detail && detail.changes.length === 0 && detail.left.length === 0 ? <p className="t-muted">{t.noChanges}</p> : null}
           {detail && detail.changes.length > 0 ? (
             <ul className="consolidation-changes">
               {detail.changes.map((change) => (
@@ -585,6 +673,7 @@ function RunRow({
               ))}
             </ul>
           ) : null}
+          {detail && detail.left.length > 0 ? <LeftGroups run={detail} /> : null}
           {canUndoRun ? (
             <div className="row">
               <Button disabled={busy !== null} loading={busy === "run"} onClick={() => void undo("run")}>
