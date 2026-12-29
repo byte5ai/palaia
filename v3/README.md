@@ -1,7 +1,7 @@
 # palaia v3
 
 **Status: released (`3.0.1`); the test version of the next release is
-`3.1.0-rc5` (see [VERSION](VERSION)).** This directory
+`3.1.0-rc6` (see [VERSION](VERSION)).** This directory
 contains everything belonging to palaia v3, a ground-up rewrite with a much
 larger scope than v2 ("Home Assistant for AI"). `RELEASING.md` is the
 checklist for a release.

@@ -1,14 +1,16 @@
 /**
- * Memories › Browse (SPEC-110 deliverable #2, redesigned for issues 570 and 571):
- * the memory picker and search, the list of notes, the open note, and what
- * is known about it (fields, links, history).
+ * Memories › Browse: the memory picker and search, the folders of the memory,
+ * and beside them either the notes of the chosen folder (`notes/NoteList`) or
+ * the open note with what is known about it (fields, links, history).
+ *
+ * Memory, folder and note are in the address, so the browser's back button
+ * leads from a note to its list and from a folder to the one before.
  *
  * States, each with its own words — an error is never shown as "empty"
  * (report §5.7): loading (skeleton), couldn't load (ErrorState with Try
  * again), no memories yet (EmptyState with Create memory), and the browser.
  *
- * Honest simplifications, unchanged from v0: search is the engine's linear
- * scan; a note's text renders as plain text; the local graph is one hop.
+ * Honest simplifications: a note's text renders as plain text; the local graph is one hop.
  *
  * `VaultView` is keyed by `vaultKey` and `NotePane` by `permalink`: React
  * remounts each with fresh state on a switch, rather than an effect
@@ -27,7 +29,6 @@ import {
   LabeledInput,
   LinkButton,
   LoadingState,
-  StatusPill,
   useToast,
 } from "../components";
 import { Skeleton } from "../components/Skeleton";
@@ -48,9 +49,14 @@ import { isGeneratedDescription } from "../lib/description";
 import { exactTime, shortDateTime } from "../lib/format";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
-import { SearchIcon, VaultsIcon } from "../shell/icons";
+import { ChevronLeftIcon, SearchIcon, VaultsIcon } from "../shell/icons";
 import "./memories.css";
 import { type HistoryKind, explorerMessages } from "./Explorer.messages";
+import { FolderTree } from "./notes/FolderTree";
+import { DeleteNotesDialog, MoveNotesDialog, ResetMemoryDialog } from "./notes/NoteDialogs";
+import { NoteList } from "./notes/NoteList";
+import { folderTree, INBOX, isIn } from "./notes/folders";
+import { notesMessages } from "./notes/notes.messages";
 import { NewTemporaryMemory, TemporaryMemoryBanner } from "./TemporaryMemory";
 
 /** The name rule the hub enforces (`palaia_hub.vault.registry.NAME_RE`). */
@@ -76,44 +82,7 @@ function previewToolName(raw: string): string {
   return value || "tool";
 }
 
-interface FolderGroup {
-  folder: string;
-  notes: NoteSummary[];
-}
-
 type ExplorerText = (typeof explorerMessages.byLocale)["en"];
-
-function isInboxFolder(folder: string): boolean {
-  return folder === "inbox" || folder.startsWith("inbox/");
-}
-
-/** The inbox folder is where captures wait to be sorted: "To file". */
-function folderLabel(folder: string, t: ExplorerText): string {
-  if (folder === "inbox") return t.toFile;
-  if (folder.startsWith("inbox/")) return t.toFileFolder(folder.slice("inbox/".length));
-  return folder;
-}
-
-function groupByFolder(notes: NoteSummary[]): FolderGroup[] {
-  const groups = new Map<string, NoteSummary[]>();
-  for (const note of notes) {
-    const bucket = groups.get(note.folder) ?? [];
-    bucket.push(note);
-    groups.set(note.folder, bucket);
-  }
-  // Issue 375: captures waiting to be filed are notes like any other —
-  // shown first, since they are what is new.
-  return [...groups.entries()]
-    .sort(([a], [b]) => {
-      const inboxA = isInboxFolder(a) ? 0 : 1;
-      const inboxB = isInboxFolder(b) ? 0 : 1;
-      return inboxA - inboxB || a.localeCompare(b);
-    })
-    .map(([folder, items]) => ({
-      folder,
-      notes: items.sort((a, b) => a.title.localeCompare(b.title)),
-    }));
-}
 
 const HISTORY_KIND: Record<string, HistoryKind> = {
   write: "created",
@@ -159,7 +128,6 @@ export function Explorer() {
   const location = useLocation();
   const [params] = useSearchParams();
   const linkedMemory = params.get("memory");
-  const linkedNote = params.get("note");
   const [followedLink, setFollowedLink] = useState<string | null>(null);
   if (vaults && linkedMemory && followedLink !== location.key) {
     setFollowedLink(location.key);
@@ -244,7 +212,6 @@ export function Explorer() {
         key={vaultKey}
         vaultKey={vaultKey}
         vaults={vaults}
-        linkedNote={linkedMemory === vaultKey && linkedNote ? { permalink: linkedNote, arrival: location.key } : null}
         onSwitchVault={setVaultKey}
         onVaultsChanged={loadVaults}
         onCreateMemory={() => setCreating(true)}
@@ -465,31 +432,25 @@ function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
 function VaultView({
   vaultKey,
   vaults,
-  linkedNote,
   onSwitchVault,
   onVaultsChanged,
   onCreateMemory,
 }: {
   vaultKey: string;
   vaults: VaultSummary[];
-  /** The note a link asked for, and which arrival of the link it was. */
-  linkedNote: { permalink: string; arrival: string } | null;
   onSwitchVault: (key: string) => void;
   onVaultsChanged: (select?: string | null) => void;
   onCreateMemory: () => void;
 }) {
   const t = useMessages(explorerMessages);
+  const n = useMessages(notesMessages);
   const [creatingTemporary, setCreatingTemporary] = useState(false);
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [notesError, setNotesError] = useState<string | null>(null);
   const [notesAttempt, setNotesAttempt] = useState(0);
-  const [inboxCount, setInboxCount] = useState<number | null>(null);
-  const [selected, setSelected] = useState<string | null>(linkedNote?.permalink ?? null);
-  const [openedArrival, setOpenedArrival] = useState(linkedNote?.arrival ?? null);
-  if (linkedNote && linkedNote.arrival !== openedArrival) {
-    setOpenedArrival(linkedNote.arrival);
-    setSelected(linkedNote.permalink);
-  }
+  const [action, setAction] = useState<
+    { kind: "move" | "delete"; notes: NoteSummary[] } | { kind: "reset" } | null
+  >(null);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -497,7 +458,12 @@ function VaultView({
   // empty note pane only suggests connecting one when none is.
   const [hasApps, setHasApps] = useState<boolean | null>(null);
   // An older link (`?focus=search`) still lands in the search box.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // Until the page has moved to the memory in the address, or when that one
+  // is gone, its folder and note are not this memory's.
+  const here = (params.get("memory") ?? vaultKey) === vaultKey;
+  const selected = here ? params.get("note") : null;
+  const wantedFolder = here ? (params.get("folder") ?? "") : "";
   const focusSearch = params.get("focus") === "search";
   const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -525,14 +491,6 @@ function VaultView({
 
   useEffect(() => {
     let cancelled = false;
-    api
-      .inboxStatus(vaultKey)
-      .then((status) => {
-        if (!cancelled) setInboxCount(status.count);
-      })
-      .catch(() => {
-        if (!cancelled) setInboxCount(null);
-      });
     api
       .listTokens()
       .then((tokens) => {
@@ -568,8 +526,17 @@ function VaultView({
     return () => controller.abort();
   }, [debouncedQuery, vaultKey]);
 
+  function go(to: { folder?: string; note?: string }, replace = false) {
+    const next = new URLSearchParams({ memory: vaultKey });
+    if (to.folder) next.set("folder", to.folder);
+    if (to.note) next.set("note", to.note);
+    setParams(next, { replace });
+  }
+
   function onQueryChange(text: string) {
     setQuery(text);
+    // Results are a list, so an open note makes way for it.
+    if (text.trim() && selected) go({ folder });
     // Clearing the box clears the results at once — nothing to wait for.
     if (!text.trim()) {
       setSearchResults(null);
@@ -577,7 +544,22 @@ function VaultView({
     }
   }
 
-  const groups = useMemo(() => groupByFolder(notes ?? []), [notes]);
+  const tree = useMemo(() => folderTree(notes ?? []), [notes]);
+  // A folder that is gone (its last note moved away) gives way to all notes.
+  const folder = notes?.some((item) => isIn(item.folder, wantedFolder)) ? wantedFolder : "";
+  const listed = useMemo(() => {
+    if (!searchResults) return (notes ?? []).filter((item) => isIn(item.folder, folder));
+    const known = new Map((notes ?? []).map((item) => [item.permalink, item]));
+    return searchResults.map((hit) => known.get(hit.permalink) ?? summaryOf(hit));
+  }, [notes, searchResults, folder]);
+
+  /** After notes were moved or deleted, or the memory was emptied. */
+  function changed() {
+    setNotesAttempt((attempt) => attempt + 1);
+    onVaultsChanged();
+    setAction(null);
+  }
+
   // Loaded, and nothing in it: the middle pane explains instead of asking
   // to pick a note.
   const isEmpty = notes !== null && notes.length === 0 && !notesError;
@@ -585,22 +567,14 @@ function VaultView({
   const description =
     vault && !isGeneratedDescription(vault.purpose, vault.key) ? vault.purpose : null;
 
-  function treeRow(permalink: string, title: string, indent: boolean) {
-    return (
-      <button
-        key={permalink}
-        type="button"
-        className={["tree__row", permalink === selected ? "tree__row--on" : ""]
-          .filter(Boolean)
-          .join(" ")}
-        aria-current={permalink === selected ? "true" : undefined}
-        onClick={() => setSelected(permalink)}
-      >
-        {indent ? <span className="tree__ind" /> : null}
-        {title}
-      </button>
-    );
-  }
+  const writable = vault?.writable !== false;
+  const listTitle = searchResults
+    ? n.results
+    : folder === ""
+      ? n.allNotes
+      : folder === INBOX || folder.startsWith(`${INBOX}/`)
+        ? n.toFile + folder.slice(INBOX.length).replaceAll("/", " / ")
+        : folder.replaceAll("/", " / ");
 
   return (
     <div className="stack">
@@ -609,7 +583,10 @@ function VaultView({
           <select
             className="vaultpick"
             value={vaultKey}
-            onChange={(event) => onSwitchVault(event.target.value)}
+            onChange={(event) => {
+              onSwitchVault(event.target.value);
+              setParams({ memory: event.target.value });
+            }}
             aria-label={t.memoryLabel}
           >
             {vaults.map((v) => (
@@ -671,136 +648,197 @@ function VaultView({
         />
       ) : null}
 
-      <section className="explorer">
+      <section className={`explorer${selected ? " explorer--note" : ""}`}>
         <div className="pane pane--tree">
           <div className="pane__head">
-            <span>{t.notesHead}</span>
-            {inboxCount ? (
-              <StatusPill tone="info" title={t.inboxTitle}>
-                {t.inboxCount(inboxCount)}
-              </StatusPill>
-            ) : null}
+            <span>{n.folders}</span>
           </div>
           <div className="pane__body scrollpane">
-            {searchResults ? (
-              <div className="tree">
-                {searchError ? (
-                  <p className="t-sm t-muted" role="alert">
-                    {t.searchFailed(searchError)}
-                  </p>
-                ) : searchResults.length === 0 ? (
-                  <p className="t-sm t-muted">{t.noMatch(query)}</p>
-                ) : (
-                  searchResults.map((hit) => treeRow(hit.permalink, hit.title, false))
-                )}
-              </div>
-            ) : notesError ? (
-              <div className="stack stack--2" role="alert">
-                <p className="t-sm">{t.notesLoadFailed}</p>
-                <p className="t-sm t-muted">{notesError}</p>
-                <div>
-                  <Button size="sm" onClick={() => setNotesAttempt((n) => n + 1)}>
-                    {t.tryAgain}
-                  </Button>
-                </div>
-              </div>
-            ) : notes === null ? (
+            {notes === null && !notesError ? (
               <div className="stack stack--2">
                 <Skeleton height={16} />
                 <Skeleton height={16} width="70%" />
                 <Skeleton height={16} width="85%" />
               </div>
-            ) : groups.length === 0 ? (
-              <p className="t-sm t-muted">{t.noNotesYet}</p>
             ) : (
-              <div className="tree">
-                {groups.map((group) => (
-                  <div key={group.folder || "·"}>
-                    {group.folder ? (
-                      <div className="tree__row tree__row--dir" title={group.folder}>
-                        {folderLabel(group.folder, t)}
-                      </div>
-                    ) : null}
-                    {group.notes.map((item) => treeRow(item.permalink, item.title, true))}
-                  </div>
-                ))}
-              </div>
+              <FolderTree
+                key={notes === null ? "none" : "loaded"}
+                tree={tree}
+                total={notes?.length ?? 0}
+                current={searchResults ? null : folder}
+                onChoose={(path) => {
+                  onQueryChange("");
+                  go({ folder: path });
+                }}
+              />
             )}
+          </div>
+          <div className="memories-about">
+            <p className="t-sm">
+              {description ?? <span className="t-muted">{t.noDescription}</span>}
+              {writable ? null : <span className="t-muted">{t.readOnly}</span>}
+            </p>
+            {hasApps === false && !isEmpty ? (
+              <LinkButton size="sm" variant="primary" to="/apps">
+                {t.connectApp}
+              </LinkButton>
+            ) : null}
+            {writable && !vault?.ephemeral && notes !== null && !isEmpty ? (
+              <Button size="sm" onClick={() => setAction({ kind: "reset" })}>
+                {n.reset}
+              </Button>
+            ) : null}
           </div>
         </div>
 
-        {selected ? (
-          <NotePane key={selected} vaultKey={vaultKey} permalink={selected} onSelect={setSelected} />
-        ) : (
-          <>
-            <div className="pane">
-              {isEmpty ? (
-                // An empty memory says how it fills, and holds the one step
-                // that starts it when no AI app is connected yet.
-                <EmptyState
-                  mark={<VaultsIcon className="icon icon--xl" />}
-                  title={t.emptyTitle(vaultKey)}
-                  actions={
-                    <>
-                      {hasApps === false ? (
-                        <LinkButton variant="primary" to="/apps">
-                          {t.connectApp}
-                        </LinkButton>
-                      ) : null}
-                      <LinkButton to="/memories/import">{t.importNotes}</LinkButton>
-                    </>
-                  }
-                >
-                  {hasApps === false ? t.emptyTextApps : t.emptyText}
-                </EmptyState>
-              ) : (
-                <div className="pane__body memories-pick">
-                  <p className="t-muted">{t.pickNote}</p>
-                </div>
-              )}
-            </div>
-            <div className="pane pane--ctx">
-              <div className="pane__head">
-                <span>{t.aboutMemory}</span>
+        {/* Kept while a note is open: going back finds the same order,
+            filter and place in the list. */}
+        <div className="pane pane--wide" hidden={selected !== null}>
+          {searchResults && searchError ? (
+            <p className="pane__body t-sm t-muted" role="alert">
+              {t.searchFailed(searchError)}
+            </p>
+          ) : searchResults && searchResults.length === 0 ? (
+            <p className="pane__body t-sm t-muted">{t.noMatch(query)}</p>
+          ) : notesError && !searchResults ? (
+            <div className="pane__body stack stack--2" role="alert">
+              <p className="t-sm">{t.notesLoadFailed}</p>
+              <p className="t-sm t-muted">{notesError}</p>
+              <div>
+                <Button size="sm" onClick={() => setNotesAttempt((attempt) => attempt + 1)}>
+                  {t.tryAgain}
+                </Button>
               </div>
-              <div className="ctx__block">
-                {description ? (
-                  <p className="t-sm">{description}</p>
-                ) : (
-                  <p className="t-sm t-muted">{t.noDescription}</p>
-                )}
-                <p className="t-sm t-muted">
-                  {t.notesCount(vault?.note_count ?? 0)}
-                  {vault?.writable === false ? t.readOnly : ""}
-                </p>
-                {hasApps === false && !isEmpty ? (
-                  <div>
-                    <LinkButton size="sm" variant="primary" to="/apps">
+            </div>
+          ) : notes === null && !searchResults ? (
+            <div className="pane__body stack stack--2">
+              <Skeleton height={28} />
+              <Skeleton height={28} />
+              <Skeleton height={28} />
+            </div>
+          ) : isEmpty ? (
+            // An empty memory says how it fills, and holds the one step
+            // that starts it when no AI app is connected yet.
+            <EmptyState
+              mark={<VaultsIcon className="icon icon--xl" />}
+              title={t.emptyTitle(vaultKey)}
+              actions={
+                <>
+                  {hasApps === false ? (
+                    <LinkButton variant="primary" to="/apps">
                       {t.connectApp}
                     </LinkButton>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </>
-        )}
+                  ) : null}
+                  <LinkButton to="/memories/import">{t.importNotes}</LinkButton>
+                </>
+              }
+            >
+              {hasApps === false ? t.emptyTextApps : t.emptyText}
+            </EmptyState>
+          ) : (
+            <NoteList
+              key={searchResults ? `search ${debouncedQuery}` : `folder ${folder}`}
+              notes={listed}
+              folder={searchResults ? "" : folder}
+              title={listTitle}
+              ranked={searchResults !== null}
+              writable={writable}
+              revision={notesAttempt}
+              onOpen={(permalink) => go({ folder, note: permalink })}
+              onMove={(chosen) => setAction({ kind: "move", notes: chosen })}
+              onDelete={(chosen) => setAction({ kind: "delete", notes: chosen })}
+            />
+          )}
+        </div>
+
+        {selected ? (
+          <NotePane
+            key={`${selected} ${notesAttempt}`}
+            vaultKey={vaultKey}
+            permalink={selected}
+            writable={writable}
+            onSelect={(permalink) => go({ folder, note: permalink })}
+            onBack={() => go({ folder })}
+            onMove={(record) => setAction({ kind: "move", notes: [record] })}
+            onDelete={(record) => setAction({ kind: "delete", notes: [record] })}
+          />
+        ) : null}
       </section>
+
+      {action?.kind === "delete" ? (
+        <DeleteNotesDialog
+          vaultKey={vaultKey}
+          notes={action.notes}
+          onClose={() => setAction(null)}
+          onDone={() => {
+            const gone = new Set(action.notes.map((item) => item.permalink));
+            setSearchResults((hits) => hits?.filter((hit) => !gone.has(hit.permalink)) ?? null);
+            // The address of a deleted note leads nowhere: leave it out of
+            // the way back.
+            if (selected && gone.has(selected)) go({ folder }, true);
+            changed();
+          }}
+        />
+      ) : null}
+      {action?.kind === "move" ? (
+        <MoveNotesDialog
+          vaultKey={vaultKey}
+          notes={action.notes}
+          folders={[...new Set((notes ?? []).map((item) => item.folder).filter(Boolean))].sort()}
+          onClose={() => setAction(null)}
+          onDone={changed}
+        />
+      ) : null}
+      {action?.kind === "reset" && vault ? (
+        <ResetMemoryDialog
+          vault={vault}
+          onClose={() => setAction(null)}
+          onDone={() => {
+            onQueryChange("");
+            go({}, true);
+            changed();
+          }}
+        />
+      ) : null}
 
       <MemoryToolNames vaultKey={vaultKey} />
     </div>
   );
 }
 
+/** A search hit the list of notes does not hold yet (saved a moment ago). */
+function summaryOf(hit: SearchHit): NoteSummary {
+  return {
+    permalink: hit.permalink,
+    title: hit.title,
+    type: "",
+    tags: [],
+    folder: "",
+    modified: "",
+    status: "",
+    capture_id: "",
+  };
+}
+
 function NotePane({
   vaultKey,
   permalink,
+  writable,
   onSelect,
+  onBack,
+  onMove,
+  onDelete,
 }: {
   vaultKey: string;
   permalink: string;
+  writable: boolean;
   onSelect: (permalink: string) => void;
+  onBack: () => void;
+  onMove: (note: NoteRecord) => void;
+  onDelete: (note: NoteRecord) => void;
 }) {
   const t = useMessages(explorerMessages);
+  const n = useMessages(notesMessages);
   const locale = useLocale();
   const [note, setNote] = useState<NoteRecord | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -888,7 +926,20 @@ function NotePane({
     <>
       <div className="pane">
         <div className="pane__head">
-          <span>{t.noteHead}</span>
+          <Button size="sm" variant="plain" onClick={onBack}>
+            <ChevronLeftIcon className="icon icon--sm" />
+            {n.backToList}
+          </Button>
+          {note && writable ? (
+            <span className="notelist__actions">
+              <Button size="sm" onClick={() => onMove(note)}>
+                {n.move}
+              </Button>
+              <Button size="sm" onClick={() => onDelete(note)}>
+                {n.delete}
+              </Button>
+            </span>
+          ) : null}
         </div>
         {note === null ? (
           <div className="pane__body">

@@ -6,6 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
+  manage-your-notes: "b4ba0d2941"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
@@ -64,6 +65,24 @@ Para la configuración completa (una copia para leer a través de git cuando
 el hub funciona en un equipo aparte, que es lo habitual, o abrir la carpeta
 directamente en Obsidian cuando palaia funciona en tu propio equipo),
 consulta [Editar en Obsidian](/edit-in-obsidian/).
+
+## Gestiona tus notas {#manage-your-notes}
+
+**Memorias › Explorar** muestra las carpetas de una memoria con
+su número de notas y, al lado, las notas de la carpeta que elijas. Haz clic
+en una columna para ordenar, o limita la lista por tipo y etiqueta. Marca una
+nota, varias seguidas (con la tecla Mayús) o todas, y elige **Mover** o
+**Eliminar**. Una nota abierta tiene los mismos dos botones.
+
+Una nota eliminada desaparece al momento de la memoria y de toda búsqueda. El
+panel no puede recuperarla.
+
+**Vaciar memoria**, debajo de las carpetas, elimina de una vez todo lo que
+hay en una memoria: las notas, su historial y el índice de búsqueda. Después
+la memoria se crea de nuevo con el mismo nombre, y tus apps de IA siguen
+conectadas. Escribes el nombre para confirmar. Así repites una importación
+desde el principio. Una memoria en una carpeta propia, o que se envía a un
+repositorio Git, no se puede vaciar así.
 
 ## Cómo algo que dices se convierte en una nota {#how-something-you-say-becomes-a-note}
 

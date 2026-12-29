@@ -5,8 +5,46 @@
 .memories-toolbar__name .icon { color: var(--text-2); }
 .memories-toolbar__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
-.memories-pick { display: flex; align-items: center; justify-content: center; text-align: center;
-  min-height: 160px; padding: var(--space-8) var(--space-5); }
+.pane--wide { grid-column: 2 / -1; }
+.pane[hidden] { display: none; }
+.memories-about { flex: none; margin-top: auto; padding: var(--space-4); border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+
+/* The folders of a memory. */
+.folders .folders { margin-left: var(--space-4); }
+.folders__row { display: flex; align-items: center; }
+.folders__toggle { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--radius-inner); background: none; color: var(--text-2); }
+button.folders__toggle { cursor: pointer; }
+button.folders__toggle:hover { background: var(--surface-muted); color: var(--text); }
+.folders__name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-inner); background: none; color: var(--text); font: inherit;
+  font-size: var(--type-secondary-size); text-align: left; cursor: pointer; }
+.folders__name:hover { background: var(--surface-muted); }
+.folders__name--on, .folders__name--on:hover { background: var(--info-bg); color: var(--action); font-weight: 600; }
+.folders__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folders__count { flex: none; color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* The notes of a folder. */
+.notelist { overflow: auto; min-height: 0; flex: 1; }
+.notelist__head { height: auto; min-height: var(--panehead-h); padding-block: var(--space-2); flex-wrap: wrap; }
+.notelist__head .notelist__title { min-width: 0; overflow-wrap: anywhere; }
+.notelist__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.notelist__filter { height: var(--control-height-sm); max-width: 180px; }
+.notelist__table { table-layout: fixed; width: 100%; }
+.notelist__table th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.notelist__box { width: 44px; }
+.notelist__modified { width: 170px; white-space: nowrap; color: var(--text-2); }
+.notelist__sort { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; cursor: pointer; }
+.notelist__sort:hover { color: var(--text); }
+.notelist__open { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit;
+  font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.notelist__open:hover { color: var(--action); text-decoration: underline; }
+.notelist__where { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2);
+  font-size: var(--type-secondary-size); }
+.notelist__none { padding: var(--space-4); }
+.notelist__more { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); }
 
 .memories-links { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--type-secondary-size); }
 .memories-history { display: flex; flex-direction: column; gap: var(--space-2);
@@ -29,4 +67,14 @@
 @media (max-width: 767px) {
   .memories-toolbar .searchbox { flex-basis: 100%; order: 2; }
   .memories-toolbar__actions { order: 3; }
+}
+
+@media (max-width: 767px) {
+  .pane--wide { grid-column: auto; }
+  /* One thing at a time: an open note takes the place of the folders. */
+  .explorer--note .pane--tree { display: none; }
+  .explorer .pane--tree { max-height: 60dvh; }
+  .memories-about { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .memories-about p { flex-basis: 100%; }
+  .notelist__modified { width: 96px; white-space: normal; }
 }

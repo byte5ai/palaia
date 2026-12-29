@@ -6,6 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
+  manage-your-notes: "b4ba0d2941"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
@@ -64,6 +65,24 @@ Pour l'installation complète — une copie à lire via git quand le hub tourne
 sur son propre appareil (le cas habituel), ou Obsidian pointé directement sur
 le dossier quand palaia tourne sur ta propre machine — voir
 [Modifier dans Obsidian](/edit-in-obsidian/).
+
+## Gérer tes notes {#manage-your-notes}
+
+**Mémoires › Parcourir** montre les dossiers d'une mémoire avec leur nombre
+de notes et, à côté, les notes du dossier choisi. Clique sur une colonne pour
+trier, ou limite la liste par type et par tag. Coche une note, plusieurs à la
+suite (avec la touche Maj) ou toutes, puis choisis **Déplacer** ou
+**Supprimer**. Une note ouverte a les deux mêmes boutons.
+
+Une note supprimée disparaît aussitôt de la mémoire et de toute recherche. Le
+tableau de bord ne peut pas la récupérer.
+
+**Vider la mémoire**, sous les dossiers, supprime d'un coup tout ce qu'une
+mémoire contient : les notes, leur historique et l'index de recherche. La
+mémoire est ensuite recréée sous le même nom, et tes apps d'IA restent
+connectées. Tu saisis le nom pour confirmer. C'est ainsi que tu reprends un
+import depuis le début. Une mémoire dans un dossier à toi, ou envoyée vers un
+dépôt Git, ne peut pas être vidée ainsi.
 
 ## Comment ce que tu dis devient une note {#how-something-you-say-becomes-a-note}
 

@@ -6,6 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
+  manage-your-notes: "b4ba0d2941"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
@@ -63,6 +64,25 @@ Die vollständige Einrichtung — eine Kopie zum Lesen über Git, wenn der Hub
 auf einem eigenen Gerät läuft (der Normalfall), oder Obsidian direkt auf den
 Ordner richten, wenn palaia auf deinem eigenen Rechner läuft — findest du
 unter [In Obsidian bearbeiten](/edit-in-obsidian/).
+
+## Deine Notizen verwalten {#manage-your-notes}
+
+**Gedächtnisse › Durchsuchen** zeigt die Ordner eines Gedächtnisses mit der
+Zahl ihrer Notizen und daneben die Notizen des gewählten Ordners. Klick auf
+eine Spalte, um zu sortieren, oder grenze die Liste nach Typ und Tag ein.
+Hake eine Notiz an, mehrere hintereinander (mit gedrückter Umschalttaste)
+oder alle, und wähle **Verschieben** oder **Löschen**. In einer geöffneten
+Notiz gibt es dieselben zwei Knöpfe.
+
+Eine gelöschte Notiz verschwindet sofort aus dem Gedächtnis und aus jeder
+Suche. Im Dashboard lässt sie sich nicht zurückholen.
+
+**Gedächtnis leeren** unter den Ordnern löscht alles in einem Gedächtnis auf
+einmal: alle Notizen, ihren Verlauf und den Suchindex. Danach wird das
+Gedächtnis unter demselben Namen neu angelegt, und deine KI-Apps bleiben
+verbunden. Zur Bestätigung gibst du den Namen ein. So wiederholst du einen
+Import von vorn. Ein Gedächtnis in einem eigenen Ordner oder eines, das in
+ein Git-Repository übertragen wird, lässt sich so nicht leeren.
 
 ## Wie aus etwas, das du sagst, eine Notiz wird {#how-something-you-say-becomes-a-note}
 

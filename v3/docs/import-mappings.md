@@ -1562,7 +1562,7 @@ After the code block, say whether this is the complete set or whether any entrie
 | Export | v3 destination | Notes |
 |---|---|---|
 | one memory line | one capture at `inbox/<app>-<slug>-<digest>`: `type: capture`, `status: uncurated`, `inbox` tag, `capture_id` | `--as note` (or `destination: note`) files it as a note at `imported/<app>/<heading slugs>/<slug>-<digest>` instead. |
-| the memory's text | title and `[entity]` | At most 80 characters, cut at a word with `...`. A version or date token moves out of the title (format spec §4.1); the original stays as `- [imported-title]`. |
+| the memory's text | title and `[entity]` | At most 80 characters, cut at a word with `...`. |
 | the original line | `[raw]`, verbatim | Continuation lines follow, indented. A misread date or heading never loses text. |
 | the app | `import.source`, the permalink prefix, `[why]`, `[source]` | |
 | the headings above the line | `import.category` (`Work / History`), named in `[why]` | |

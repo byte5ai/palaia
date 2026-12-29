@@ -28,7 +28,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -167,6 +167,9 @@ class CatalogEntry:
     meta: bool = False
     #: True for a note an import brought in (:func:`is_imported`).
     imported: bool = False
+    #: The note's own fields, so a memory of thousands of notes is listed
+    #: without reading each file again.
+    frontmatter: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
 
 class _Lookups:
@@ -616,6 +619,7 @@ class VaultEngine:
             mtime_ns=stat.st_mtime_ns,
             meta=_is_meta_type(parsed.frontmatter),
             imported=fm.is_imported(parsed.frontmatter),
+            frontmatter=dict(parsed.frontmatter),
         )
 
     def _relative(self, path: Path) -> str:
@@ -1078,19 +1082,7 @@ class VaultEngine:
         target = self._note_file(relative)
         data = atomic_write_text(target, text)
         note = self._note_from_bytes(relative, data)
-        self._catalog_put(
-            CatalogEntry(
-                path=relative,
-                permalink=note.permalink,
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=len(data),
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-                imported=fm.is_imported(note.frontmatter),
-            )
-        )
+        self._catalog_put(_entry_from_note(note, target))
         event: ChangeEvent = NoteModified(
             vault=self.name,
             path=relative,
@@ -1322,19 +1314,7 @@ class VaultEngine:
             self._sweep_external_edits()
         data = atomic_write_text(target, text)
         note = self._note_from_bytes(relative, data)
-        self._catalog_put(
-            CatalogEntry(
-                path=relative,
-                permalink=note.permalink,
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=len(data),
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-                imported=fm.is_imported(note.frontmatter),
-            )
-        )
+        self._catalog_put(_entry_from_note(note, target))
         event: ChangeEvent = (
             NoteCreated(
                 vault=self.name,
@@ -1576,19 +1556,10 @@ class VaultEngine:
         atomic_move(source, target)
         previous = self._catalog_drop(relative)
         note = self._read_note_sync(destination)
-        self._catalog_put(
-            CatalogEntry(
-                path=destination,
-                permalink=note.permalink or (previous.permalink if previous else None),
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=target.stat().st_size,
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-                imported=fm.is_imported(note.frontmatter),
-            )
-        )
+        entry = _entry_from_note(note, target)
+        if entry.permalink is None and previous is not None:
+            entry = replace(entry, permalink=previous.permalink)
+        self._catalog_put(entry)
         event = NoteMoved(
             vault=self.name,
             path=destination,
@@ -2031,17 +2002,7 @@ class VaultEngine:
         if entry is None:
             return None
         if entry.permalink is None and permalink is not None:
-            entry = CatalogEntry(
-                path=entry.path,
-                permalink=permalink,
-                title=entry.title,
-                aliases=entry.aliases,
-                checksum=entry.checksum,
-                size=entry.size,
-                mtime_ns=entry.mtime_ns,
-                meta=entry.meta,
-                imported=entry.imported,
-            )
+            entry = replace(entry, permalink=permalink)
         self._catalog_put(entry)
         self._publish_catalog()
         return entry
@@ -2236,6 +2197,7 @@ def _entry_from_note(note: Note, path: Path) -> CatalogEntry:
         mtime_ns=stat.st_mtime_ns,
         meta=_is_meta_type(note.frontmatter),
         imported=fm.is_imported(note.frontmatter),
+        frontmatter=note.frontmatter,
     )
 
 

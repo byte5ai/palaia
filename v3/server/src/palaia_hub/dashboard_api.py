@@ -38,6 +38,7 @@ an error — it is not a graph edge until the target note exists.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import errno
 import logging
@@ -73,6 +74,7 @@ from .state import Transaction
 from .vault import (
     HUMAN,
     AmbiguousReferenceError,
+    CatalogEntry,
     CommitInfo,
     InvalidPathError,
     Note,
@@ -1363,6 +1365,40 @@ def build_dashboard_router(
     return router
 
 
+def _linking_to(engine: VaultEngine, target: CatalogEntry) -> list[CatalogEntry]:
+    """The notes with a link to ``target``, read from the files (blocking).
+
+    Reading a note in full costs far more than looking for links in its
+    text, so only one whose text links here is read as a note.
+    """
+
+    def links_here(text: str) -> bool:
+        for link in iter_links(text):
+            name = link.target.strip()
+            if not name:
+                continue
+            try:
+                if engine.resolve(name).path == target.path:
+                    return True
+            except (NoteNotFoundError, AmbiguousReferenceError):
+                continue
+        return False
+
+    found: list[CatalogEntry] = []
+    for candidate in list(engine.catalog.values()):
+        if candidate.path == target.path:
+            continue
+        try:
+            text = (engine.root / candidate.path).read_text(encoding="utf-8", errors="replace")
+            if "[[" in text and links_here(text):
+                # A link in the fields above the text is not one in the text.
+                if links_here(engine.read_note_at(candidate.path).body):
+                    found.append(candidate)
+        except (OSError, NoteNotFoundError):
+            continue  # deleted while we looked
+    return found
+
+
 async def _local_graph(engine: VaultEngine, permalink: str) -> LocalGraphOut:
     try:
         entry = engine.resolve(permalink)
@@ -1394,29 +1430,10 @@ async def _local_graph(engine: VaultEngine, permalink: str) -> LocalGraphOut:
         seen.add(target_entry.path)
         outbound.append(GraphNodeOut(permalink=node_permalink, title=target_note.title))
 
-    inbound: list[GraphNodeOut] = []
-    seen_in: set[str] = {entry.path}
-    for candidate in list(engine.catalog.values()):
-        if candidate.path == entry.path:
-            continue
-        candidate_note = await engine.read_note(candidate.path)
-        for link in iter_links(candidate_note.body):
-            target = link.target.strip()
-            if not target:
-                continue
-            try:
-                target_entry = engine.resolve(target)
-            except (NoteNotFoundError, AmbiguousReferenceError):
-                continue
-            if target_entry.path == entry.path and candidate.path not in seen_in:
-                seen_in.add(candidate.path)
-                inbound.append(
-                    GraphNodeOut(
-                        permalink=candidate.permalink or candidate.path,
-                        title=candidate_note.title,
-                    )
-                )
-                break
+    inbound = [
+        GraphNodeOut(permalink=source.permalink or source.path, title=source.title)
+        for source in await asyncio.to_thread(_linking_to, engine, entry)
+    ]
 
     return LocalGraphOut(outbound=outbound, inbound=inbound, resolved=list(resolved.values()))
 
