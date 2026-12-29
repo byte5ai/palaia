@@ -31,7 +31,11 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     noAccessListed: "The service names no access levels; it decides what to grant.",
     extraAccess: "More access, by name",
     extraAccessHint: "Separate several names with spaces.",
-    start: "Continue to sign-in",
+    advanced: "Advanced: choose the access or use your own client",
+    openAgain: "Open the page again",
+    tabSteps: (issuer: string) =>
+      `Sign in at ${issuer} in the tab that just opened. palaia then continues here by itself.`,
+    start: "Sign in",
     starting: "Preparing…",
     openPage: "Open the sign-in page",
     pasteSteps:
@@ -49,7 +53,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     clientTitle: "This service needs a client you register yourself",
     clientText:
       "It does not let palaia register itself. Register palaia with the service, give it this return address, then enter what the service gives you:",
-    ownClient: "Advanced: use a client you registered yourself",
+    ownClient: "Use a client you registered yourself",
     ownClientText: "Give the service this return address:",
     clientId: "Client ID",
     clientSecret: "Client secret",
@@ -85,7 +89,11 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     noAccessListed: "Der Dienst nennt keine Zugriffsstufen; er entscheidet selbst, was er gewährt.",
     extraAccess: "Weiterer Zugriff, mit Namen",
     extraAccessHint: "Mehrere Namen durch Leerzeichen trennen.",
-    start: "Weiter zur Anmeldung",
+    advanced: "Erweitert: Zugriff wählen oder eigenen Client nutzen",
+    openAgain: "Seite noch einmal öffnen",
+    tabSteps: (issuer: string) =>
+      `Melde dich im neuen Tab bei ${issuer} an. palaia macht danach hier von selbst weiter.`,
+    start: "Anmelden",
     starting: "Bereite vor …",
     openPage: "Anmeldeseite öffnen",
     pasteSteps:
@@ -103,7 +111,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     clientTitle: "Dieser Dienst braucht einen Client, den du selbst registrierst",
     clientText:
       "Er lässt palaia sich nicht selbst registrieren. Registriere palaia beim Dienst, gib dabei diese Rücksprungadresse an und trage dann ein, was der Dienst dir gibt:",
-    ownClient: "Erweitert: einen selbst registrierten Client verwenden",
+    ownClient: "Einen selbst registrierten Client verwenden",
     ownClientText: "Gib dem Dienst diese Rücksprungadresse:",
     clientId: "Client-ID",
     clientSecret: "Client-Secret",
@@ -139,7 +147,11 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     noAccessListed: "El servicio no indica niveles de acceso; él decide qué concede.",
     extraAccess: "Más acceso, por nombre",
     extraAccessHint: "Separa varios nombres con espacios.",
-    start: "Continuar con el inicio de sesión",
+    advanced: "Avanzado: elegir el acceso o usar tu propio cliente",
+    openAgain: "Abrir la página otra vez",
+    tabSteps: (issuer: string) =>
+      `Inicia sesión en ${issuer} en la pestaña nueva. Después palaia continúa aquí por sí sola.`,
+    start: "Iniciar sesión",
     starting: "Preparando…",
     openPage: "Abrir la página de inicio de sesión",
     pasteSteps:
@@ -157,7 +169,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     clientTitle: "Este servicio necesita un cliente que registres tú mismo",
     clientText:
       "No deja que palaia se registre sola. Registra palaia en el servicio, indícale esta dirección de retorno y escribe aquí lo que te dé el servicio:",
-    ownClient: "Avanzado: usar un cliente que registraste tú",
+    ownClient: "Usar un cliente que registraste tú",
     ownClientText: "Indica al servicio esta dirección de retorno:",
     clientId: "ID de cliente",
     clientSecret: "Secreto de cliente",
@@ -193,7 +205,11 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     noAccessListed: "Le service n'indique aucun niveau d'accès ; c'est lui qui décide de ce qu'il accorde.",
     extraAccess: "Accès supplémentaire, par nom",
     extraAccessHint: "Sépare plusieurs noms par des espaces.",
-    start: "Continuer vers la connexion",
+    advanced: "Avancé : choisir l'accès ou utiliser ton propre client",
+    openAgain: "Rouvrir la page",
+    tabSteps: (issuer: string) =>
+      `Connecte-toi à ${issuer} dans le nouvel onglet. palaia continue ensuite ici toute seule.`,
+    start: "Se connecter",
     starting: "Préparation…",
     openPage: "Ouvrir la page de connexion",
     pasteSteps:
@@ -211,7 +227,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     clientTitle: "Ce service a besoin d'un client que tu enregistres toi-même",
     clientText:
       "Il ne laisse pas palaia s'enregistrer toute seule. Enregistre palaia auprès du service, donne-lui cette adresse de retour, puis saisis ce que le service te fournit :",
-    ownClient: "Avancé : utiliser un client que tu as enregistré toi-même",
+    ownClient: "Utiliser un client que tu as enregistré toi-même",
     ownClientText: "Donne au service cette adresse de retour :",
     clientId: "ID client",
     clientSecret: "Secret client",
@@ -247,7 +263,11 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     noAccessListed: "Il servizio non indica livelli di accesso; decide lui cosa concedere.",
     extraAccess: "Altro accesso, per nome",
     extraAccessHint: "Separa più nomi con degli spazi.",
-    start: "Continua con l'accesso",
+    advanced: "Avanzato: scegli l'accesso o usa un tuo client",
+    openAgain: "Apri di nuovo la pagina",
+    tabSteps: (issuer: string) =>
+      `Accedi a ${issuer} nella nuova scheda. Poi palaia continua qui da sola.`,
+    start: "Accedi",
     starting: "Preparazione…",
     openPage: "Apri la pagina di accesso",
     pasteSteps:
@@ -265,7 +285,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     clientTitle: "Questo servizio richiede un client che registri tu stesso",
     clientText:
       "Non permette a palaia di registrarsi da sola. Registra palaia presso il servizio, indica questo indirizzo di ritorno e inserisci ciò che il servizio ti dà:",
-    ownClient: "Avanzato: usa un client registrato da te",
+    ownClient: "Usa un client registrato da te",
     ownClientText: "Indica al servizio questo indirizzo di ritorno:",
     clientId: "ID client",
     clientSecret: "Segreto del client",

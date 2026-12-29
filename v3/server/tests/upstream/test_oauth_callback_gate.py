@@ -122,7 +122,7 @@ async def test_an_expired_dashboard_session_sees_the_callback_page_and_the_sign_
 
             # Signed in again, the same answer completes the sign-in.
             done = await owner.get(CALLBACK_PATH, params=params)
-            assert done.status_code == 303, done.text
+            assert done.status_code == 200, done.text
             assert oauth.state("notes").state == "signed_in"
     finally:
         await production.dynamic_gateway.aclose()

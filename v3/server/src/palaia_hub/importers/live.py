@@ -192,17 +192,22 @@ def open_reader(source: str, server: LiveServer) -> LiveReader:
 
 
 def plain_result(structured: Any, text: str) -> Any:
-    """A tool result as plain data: the structured answer (without the
-    ``{"result": ...}`` a server wraps a bare value in), else its text.
-    Either is read as JSON when it is a text that holds JSON."""
+    """A tool result as plain data: the structured answer, else its text.
+
+    A text that holds JSON is read as JSON, and the ``{"result": ...}`` a
+    server wraps a bare value in is taken off, in whichever order they come:
+    a server in front of another one may pass the wrapped answer on as text
+    only."""
     answer = text if structured is None else structured
-    if isinstance(answer, dict) and set(answer) == {"result"}:
-        answer = answer["result"]
-    if isinstance(answer, str):
-        try:
-            return json.loads(answer)
-        except ValueError:
+    for _ in range(3):  # wrapped, as text, wrapped: more than that is no wrapping
+        if isinstance(answer, str):
+            try:
+                answer = json.loads(answer)
+            except ValueError:
+                return answer
+        if not (isinstance(answer, dict) and set(answer) == {"result"}):
             return answer
+        answer = answer["result"]
     return answer
 
 

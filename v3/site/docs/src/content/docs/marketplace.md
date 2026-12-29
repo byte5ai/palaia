@@ -120,9 +120,9 @@ can only be changed by you, in the dashboard.
 
 Some tools on the internet take no key: you sign in to them with your
 account on their own page instead. palaia notices this before you install
-one and says that a sign-in follows. Right after installing, the dashboard
-asks what access to allow (preselected is what the service asks for; you
-can allow less) and opens the service's sign-in page in a new tab.
+one and says that a sign-in follows. Right after installing, click
+**Sign in**: the service's page opens in a new tab. palaia asks for the
+access the service names; under **Advanced** you can allow less.
 
 - If palaia can be reached from the internet, or you opened the dashboard over
   HTTPS (an address that works only in your own network is fine), palaia

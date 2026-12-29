@@ -28,6 +28,8 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyHint:
       "Only if the tool gave you one. Without it, palaia opens the tool's sign-in when it needs one.",
     liveConnecting: "Connecting…",
+    liveConnect: "Connect",
+    liveReading: "Reading the notes…",
     liveNoAnswer: (reason: string) =>
       `palaia could not connect: ${reason}. Check the address and that the tool is running.`,
     liveKeyRefused: "The tool refused this access key. Check it, then try again.",
@@ -148,6 +150,8 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyHint:
       "Nur wenn dir das Tool einen gegeben hat. Ohne Schlüssel öffnet palaia bei Bedarf die Anmeldung des Tools.",
     liveConnecting: "Wird verbunden …",
+    liveConnect: "Verbinden",
+    liveReading: "Notizen werden gelesen …",
     liveNoAnswer: (reason: string) =>
       `palaia konnte sich nicht verbinden: ${reason}. Prüf die Adresse und ob das Tool läuft.`,
     liveKeyRefused:
@@ -271,6 +275,8 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyHint:
       "Solo si la herramienta te dio una. Sin ella, palaia abre el inicio de sesión de la herramienta cuando hace falta.",
     liveConnecting: "Conectando…",
+    liveConnect: "Conectar",
+    liveReading: "Leyendo las notas…",
     liveNoAnswer: (reason: string) =>
       `palaia no pudo conectarse: ${reason}. Comprueba la dirección y que la herramienta esté en marcha.`,
     liveKeyRefused: "La herramienta rechazó esta clave de acceso. Compruébala e inténtalo de nuevo.",
@@ -390,6 +396,8 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyHint:
       "Seulement si l'outil t'en a donné une. Sans elle, palaia ouvre la connexion de l'outil quand il le faut.",
     liveConnecting: "Connexion…",
+    liveConnect: "Connecter",
+    liveReading: "Lecture des notes…",
     liveNoAnswer: (reason: string) =>
       `palaia n'a pas pu se connecter : ${reason}. Vérifie l'adresse et que l'outil est en marche.`,
     liveKeyRefused: "L'outil a refusé cette clé d'accès. Vérifie-la, puis réessaie.",
@@ -512,6 +520,8 @@ export const importMessages = defineMessages("importMemories", {
     liveKeyHint:
       "Solo se lo strumento te ne ha data una. Senza, palaia apre l'accesso dello strumento quando serve.",
     liveConnecting: "Collegamento…",
+    liveConnect: "Collega",
+    liveReading: "Leggo le note…",
     liveNoAnswer: (reason: string) =>
       `palaia non è riuscito a collegarsi: ${reason}. Controlla l'indirizzo e che lo strumento sia in funzione.`,
     liveKeyRefused: "Lo strumento ha rifiutato questa chiave di accesso. Controllala e riprova.",

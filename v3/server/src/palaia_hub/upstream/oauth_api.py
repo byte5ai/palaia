@@ -40,13 +40,15 @@ finds others, the answer is ``409`` and nothing was stored or sent.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import html
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..admin_session import (
@@ -56,6 +58,7 @@ from ..admin_session import (
     session_owner,
 )
 from ..i18n import define_messages
+from ..security.headers import API_CSP
 from .models import UpstreamConfig, UpstreamOAuthConfig
 from .oauth import (
     CALLBACK_PATH,
@@ -602,9 +605,7 @@ def build_upstream_oauth_router(
         except (OAuthError, SecretStoreError) as exc:
             return _page(400, str(exc))
         await _follow(key)
-        return RedirectResponse(
-            f"{AFTER_SIGN_IN_PATH}?signed_in={key}", status_code=303, headers=_NO_STORE
-        )
+        return _returned_page(f"{AFTER_SIGN_IN_PATH}?signed_in={key}")
 
     @router.get(PUBLIC_RETURN_PATH, response_model=None)
     async def public_return(request: Request) -> Response:
@@ -613,7 +614,7 @@ def build_upstream_oauth_router(
             oauth.hold_answer(request.query_params.multi_items())
         except UnknownSignInError:
             return _public_page(400, _T("page_title"), _T("page_heading"), _T("not_waiting"))
-        return _public_page(200, _T("returned_title"), _T("returned_heading"), _T("returned"))
+        return _returned_page()
 
     router.include_router(owner)
     return router
@@ -627,6 +628,37 @@ def _checked_scopes(scopes: list[str]) -> list[str]:
             status_code=400,
             detail=_T("bad_scope"),
         ) from exc
+
+
+#: The page the service returns to ends its own tab: the sign-in goes on in the
+#: dashboard. The dashboard cannot close the tab, because it gives up its link
+#: to a tab that shows an outside service's page. Where the browser does not
+#: let the page close itself, it goes on to the dashboard if that is at this
+#: address, and otherwise says what to do.
+_CLOSE_TAB_SCRIPT = (
+    "window.close();"
+    "const next=document.querySelector('a');"
+    "if(next)setTimeout(()=>location.replace(next.href),500);"
+)
+_CLOSE_TAB_CSP = (
+    f"{API_CSP}; script-src 'sha256-"
+    f"{base64.b64encode(hashlib.sha256(_CLOSE_TAB_SCRIPT.encode()).digest()).decode()}'"
+)
+
+
+def _returned_page(dashboard: str | None = None) -> HTMLResponse:
+    """The service's answer arrived; ``dashboard`` is where it can be seen
+    from here, ``None`` on the public address."""
+    heading = html.escape(_T("returned_heading"))
+    link = f"<p><a href='{html.escape(dashboard)}'>{heading}</a></p>" if dashboard else ""
+    body = (
+        f"<!doctype html><html lang={_T('page_lang')}><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width, initial-scale=1'>"
+        f"<title>{html.escape(_T('returned_title'))}</title>"
+        f"<body><h1>{heading}</h1><p>{html.escape(_T('returned'))}</p>{link}"
+        f"<script>{_CLOSE_TAB_SCRIPT}</script></body></html>"
+    )
+    return HTMLResponse(body, headers={**_NO_STORE, "Content-Security-Policy": _CLOSE_TAB_CSP})
 
 
 def _public_page(status: int, title: str, heading: str, message: str) -> HTMLResponse:

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
@@ -86,6 +86,24 @@ function mockPage(installed: InstalledAddon[], upstreams: GatewayUpstream[] = []
   return list;
 }
 
+/** The tab the service's page opens in; `null` when the browser blocks it. */
+function stubTab(blocked = false) {
+  const tab = {
+    opener: window as unknown,
+    closed: false,
+    document: { title: "", body: { textContent: "" } },
+    location: { replace: vi.fn() },
+    close: vi.fn(),
+  };
+  const open = vi.spyOn(window, "open").mockReturnValue(blocked ? null : (tab as unknown as Window));
+  return { tab, open };
+}
+
+beforeEach(() => {
+  vi.spyOn(window, "focus").mockImplementation(() => undefined);
+  stubTab(true);
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -122,7 +140,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     fireEvent.change(within(dialog).getByLabelText(/more access, by name/i), {
       target: { value: "  tags:read   notes:read " },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
 
     // The issuer the dialog showed goes along: the hub refuses another one.
     await waitFor(() =>
@@ -172,7 +190,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
     fireEvent.change(await within(dialog).findByLabelText(/address after signing in/i), {
       target: { value: "http://127.0.0.1:47863/palaia/oauth/callback?code=c&state=x" },
     });
@@ -180,7 +198,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/already used/);
     // The flow is burnt: back to choosing access, not a second paste.
-    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
   });
 
@@ -205,12 +223,14 @@ describe("signing in to an outside server (SPEC-706)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
     await within(dialog).findByRole("link", { name: "Open the sign-in page" });
     expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
 
-    fireEvent.focus(window);
-    await waitFor(() => expect(state).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      if (state.mock.calls.length === 0) fireEvent.focus(window);
+      expect(state).toHaveBeenCalledTimes(1);
+    });
     expect(dialog).toBeInTheDocument();
 
     fireEvent.focus(window);
@@ -232,7 +252,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
     await within(dialog).findByRole("link", { name: "Open the sign-in page" });
     return dialog;
   }
@@ -254,6 +274,40 @@ describe("signing in to an outside server (SPEC-706)", () => {
     expect(finish).toHaveBeenCalledTimes(2);
   }, 10_000);
 
+  it("opens the service's page with the click, and closes it once signed in", async () => {
+    const { tab, open } = stubTab();
+    const finish = vi
+      .spyOn(api, "finishUpstreamSignIn")
+      .mockResolvedValue({ waiting: true, sign_in: NEEDED });
+    mockPage([NOTES]);
+    const back = {
+      return_via: "public" as const,
+      redirect_uri: "https://hub.example.com/oauth/upstream/callback",
+    };
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({ ...OPTIONS, ...back });
+    // The tab is there before the hub answers: later the browser blocks it.
+    const start = vi.spyOn(api, "startUpstreamSignIn").mockImplementation(async () => {
+      expect(open).toHaveBeenCalledTimes(1);
+      return { authorization_url: AUTHORIZE, expires_at: 0, ...back };
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
+    expect(await within(dialog).findByText(/tab that just opened/)).toBeInTheDocument();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(AUTHORIZE);
+    // The service's page gets no handle to the dashboard.
+    expect(tab.opener).toBeNull();
+    expect(tab.close).not.toHaveBeenCalled();
+
+    finish.mockResolvedValue({ waiting: false, sign_in: SIGNED_IN });
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(tab.close).toHaveBeenCalled();
+    });
+  });
+
   it("starts over when the hub refuses the returned answer, not when it can't be reached", async () => {
     const finish = vi
       .spyOn(api, "finishUpstreamSignIn")
@@ -274,7 +328,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
       fireEvent.focus(window);
       expect(within(dialog).getByRole("alert")).toHaveTextContent(/refused access/);
     });
-    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("switches to the pasted address when the service's page refuses the return address", async () => {
@@ -310,7 +364,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     expect(await within(dialog).findByTestId("redirect-uri")).toHaveTextContent(
       OPTIONS.redirect_uri,
     );
-    expect(within(dialog).queryByRole("button", { name: "Continue to sign-in" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Sign in" })).toBeNull();
 
     fireEvent.change(within(dialog).getByLabelText("Client ID"), { target: { value: " my-id " } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
@@ -325,7 +379,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
       await within(dialog).findByText(/signs in with the client you registered/i),
     ).toBeInTheDocument();
     expect(options).toHaveBeenCalledTimes(2);
-    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -392,7 +446,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/now signs in at/);
     await waitFor(() => expect(options).toHaveBeenCalledTimes(2));
@@ -405,7 +459,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
       return_via: "paste",
       expires_at: 0,
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
       expect(start).toHaveBeenLastCalledWith(
         "notes",

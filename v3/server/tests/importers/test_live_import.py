@@ -32,7 +32,7 @@ from palaia_hub.importers import live as live_module
 from palaia_hub.importers.basic_memory_live import NOT_MARKDOWN_REASON, NOT_RETURNED_REASON
 from palaia_hub.importers.connect import upstream_connector
 from palaia_hub.importers.jobs import ImportJob, ImportJobError, ImportJobManager
-from palaia_hub.importers.live import LiveServer, ToolAnswerError
+from palaia_hub.importers.live import LiveServer, ToolAnswerError, plain_result
 from palaia_hub.serve import build_production_app
 from palaia_hub.upstream.models import UpstreamConfig
 from palaia_hub.upstream.secrets import SecretStore
@@ -284,6 +284,30 @@ async def test_what_cannot_be_read_is_reported_with_its_reason(
     assert report is not None
     reasons = {entry["source_path"]: entry["reason"] for entry in report["skipped"]}
     assert reasons == {"b.md": NOT_RETURNED_REASON, "pic.png": NOT_MARKDOWN_REASON}
+
+
+@pytest.mark.parametrize("generation", GENERATIONS)
+async def test_answers_a_server_in_front_passes_on_as_wrapped_text_are_read(
+    tmp_path: Path, engine: VaultEngine, generation: str
+) -> None:
+    """A gateway may hand on only the text of ``{"result": ...}``, without a
+    structured answer: the first import from a real server met this."""
+    service = FakeBasicMemory(generation)
+
+    async def as_text(tool: str, arguments: dict[str, Any]) -> Any:
+        answer = await service.call(tool, arguments)
+        return plain_result(None, json.dumps({"result": answer}, indent=2))
+
+    jobs = _jobs(tmp_path, engine, service)
+
+    @contextlib.asynccontextmanager
+    async def connect(_key: str) -> AsyncIterator[LiveServer]:
+        yield LiveServer("My notes", as_text, service.offered())
+
+    jobs.connect = connect
+    job = await _preview(jobs)
+    assert job.error is None
+    assert _staged(jobs, job) == NOTES
 
 
 async def test_a_note_only_its_permalink_finds_is_read(tmp_path: Path, engine: VaultEngine) -> None:
