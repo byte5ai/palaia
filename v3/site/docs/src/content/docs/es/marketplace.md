@@ -10,10 +10,11 @@ translated_from:
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  memory: "689c12a307"
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "a08acc03ae"
+  phone-beta: "1baa40e328"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -273,6 +274,20 @@ próxima versión de palaia.
   ofrece hasta que actualices palaia. Hasta entonces palaia ofrece la versión
   que vino con él.
 
+## Memoria {#memory}
+
+Cada complemento que funciona en su propio contenedor puede usar 1 GB de memoria, o
+lo que diga su ficha. En ese caso, el diálogo antes de instalar lo indica y avisa
+cuando al servidor le queda menos libre.
+
+**Complementos › Instalados** muestra cuánto usa cada uno de su límite, y el Resumen
+cuánta memoria libre tiene el servidor. palaia te avisa en las notificaciones cuando
+al servidor casi no le queda memoria durante un minuto, cuando un complemento está
+casi en su límite durante el mismo tiempo y cuando el servidor cerró una parte de un
+complemento porque su memoria estaba llena. En ese caso, quita los complementos que
+no necesites, cierra en el complemento lo que no necesites o dale más memoria al
+servidor.
+
 ## El navegador {#the-browser}
 
 **Browser** es el primer complemento propio de palaia (los otros son
@@ -401,15 +416,16 @@ teléfono que funciona en tu propio servidor. No puede llamar a números de
 teléfono y no tiene ajustes. Lo encuentras en **Complementos › Explorar** y se
 instala como cualquier otro complemento.
 
-**Abrir pantalla** en el complemento te guía por la prueba en cuatro pasos:
+**Abrir pantalla** en el complemento te guía por la prueba en tres pasos:
 
 1. **Audio**: palaia envía dos tonos de prueba y hace una llamada entre dos
    teléfonos locales. Para esto no tienes que iniciar sesión en ningún sitio.
-2. **Sesión**: ChatGPT se abre en un navegador dentro del complemento, y allí
-   inicias sesión. A diferencia del navegador gestionado, Teléfono no conserva
-   las sesiones: esta desaparece cuando el complemento se detiene.
-3. **Voice**: inicias un chat de voz en ChatGPT y permites el micrófono.
-4. **Llamada**: el teléfono reproduce un tono corto y mide durante diez segundos
+2. **ChatGPT**: ChatGPT se abre en un navegador dentro del complemento. Encima de
+   la ventana lees qué hacer: iniciar sesión si te lo pide, abrir el chat que
+   quieres probar, iniciar Voice y permitir el micrófono. A diferencia del
+   navegador gestionado, Teléfono no conserva las sesiones: esta desaparece cuando
+   el complemento se detiene.
+3. **Llamada**: el teléfono reproduce un tono corto y mide durante diez segundos
    lo que vuelve. Ves los niveles en las dos direcciones, el tiempo que queda y
    el número de paquetes de audio, y puedes detener la llamada en cualquier
    momento.
@@ -417,6 +433,10 @@ instala como cualquier otro complemento.
 Puedes ocultar la ventana de ChatGPT o cerrar la página; el navegador y una
 llamada de prueba en curso siguen. Un resultado muestra que volvió sonido, no que
 ChatGPT entendiera el tono.
+
+Si la ventana sigue vacía o ya no responde, pulsa **Reiniciar ChatGPT** encima de
+ella. Tu sesión se mantiene. Teléfono necesita hasta 2 GB de memoria para el
+navegador.
 
 Una versión de Teléfono anterior a estos controles (0.0.1-beta.2 o más antigua)
 muestra en su lugar su propia pantalla.

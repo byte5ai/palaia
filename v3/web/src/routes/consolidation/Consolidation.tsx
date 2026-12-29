@@ -57,7 +57,9 @@ const MAX_CHANGES = 500;
 
 /** The settings being edited: `mode` is `null` until the person answers
  * (a memory starts "unset", and a save may not set that). */
-type Draft = Omit<ConsolidationSettings, "mode"> & { mode: ConsolidationAnswer | null };
+type Draft = Omit<ConsolidationSettings, "mode"> & {
+  mode: ConsolidationAnswer | null;
+};
 
 function toDraft(settings: ConsolidationSettings): Draft {
   return { ...settings, mode: settings.mode === "unset" ? null : settings.mode };
@@ -327,8 +329,9 @@ function MemoryPanel({ vault }: { vault: string }) {
               checked={draft.include_human_notes}
               onChange={(event) => setDraft({ ...draft, include_human_notes: event.target.checked })}
             />
-            <span>
-              {t.humanNotes} <span className="t-muted">{t.humanNotesHint}</span>
+            <span className="stack stack--1">
+              <span>{t.humanNotes}</span>
+              <span className="t-sm t-muted">{t.humanNotesHint}</span>
             </span>
           </label>
           <Field
@@ -350,7 +353,7 @@ function MemoryPanel({ vault }: { vault: string }) {
           </Field>
           <Field label={t.runnerLabel} hint={t.runnerHint}>
             <select
-              className="input input--short"
+              className="input consolidation-runner"
               value={draft.runner ?? ""}
               onChange={(event) => setDraft({ ...draft, runner: event.target.value || null })}
             >
@@ -386,9 +389,13 @@ function MemoryPanel({ vault }: { vault: string }) {
               loading={starting}
               onClick={() => void runNow()}
             >
-              {status.running ? t.running : t.runNow}
+              {t.runNow}
             </Button>
-            {runBlock ? <span className="t-sm t-muted">{runBlock}</span> : null}
+            {runBlock ? (
+              <span className="t-sm t-muted" role="status">
+                {runBlock}
+              </span>
+            ) : null}
           </div>
           {runError ? (
             <Callout tone="error" title={t.runFailed} role="alert">

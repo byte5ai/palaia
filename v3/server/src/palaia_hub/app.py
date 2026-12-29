@@ -101,6 +101,7 @@ from .market import (
 )
 from .mcpb import build_mcpb_router
 from .memory_services import MemoryServices, inbox_event_hook
+from .memory_use import MemoryWatch, build_memory_use_router
 from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
@@ -296,6 +297,7 @@ def create_app(
     agent_service: AgentService | None = None,
     target_service: TargetService | None = None,
     network_route: NetworkRouteRuntime | None = None,
+    memory_watch: MemoryWatch | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -562,6 +564,9 @@ def create_app(
             following the gateway's address) runs in this app's lifespan and
             a change of a route secret re-applies it. Its ``/api/network``
             router is passed in ``extra_routers``.
+        memory_watch: the memory use of the server and the add-ons (issue
+            #1350). Given, mounts ``/api/memory-use`` and reads it regularly
+            in this app's lifespan.
         import_jobs: the hub's import jobs (issue #782). Omitted while a
             ``vault_registry`` is given, one is built under ``home``'s
             ``import-jobs/`` folder; it resumes interrupted imports from
@@ -895,6 +900,9 @@ def create_app(
         # Issue #782: imports the hub stopped in continue where they were.
         if import_jobs is not None:
             await import_jobs.start()
+        # Issue #1350: the memory of the server and the add-ons.
+        if memory_watch is not None:
+            await memory_watch.start()
         publish_event(
             event_bus,
             "hub.started",
@@ -928,6 +936,8 @@ def create_app(
             # A running import stops between batches and resumes at the next start.
             if import_jobs is not None:
                 await import_jobs.aclose()
+            if memory_watch is not None:
+                await memory_watch.aclose()
             await stop_background_tasks(tasks)
             # SPEC-704: no run outlives the gateway, the token store or the
             # Telegram connector it uses.
@@ -1414,6 +1424,8 @@ def create_app(
     # so the entry routes take the id as a path. The install router's
     # `/entry/{id}/plan|consent|install` must therefore be matched before
     # the read router's catch-all `/entry/{id}`.
+    if memory_watch is not None:
+        app.include_router(build_memory_use_router(memory_watch))
     if install_service is not None:
         app.include_router(build_market_install_router(install_service))
         # SPEC-304 deliverable #4: recompute every installed container's

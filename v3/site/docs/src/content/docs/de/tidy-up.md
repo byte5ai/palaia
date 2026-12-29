@@ -42,7 +42,7 @@ Es gibt drei Antworten:
 
 Du wählst auch, wann: nach jedem Import in das Gedächtnis, jeden Tag oder
 jede Woche zu einer Uhrzeit deiner Wahl, oder nur, wenn du auf **Jetzt
-ausführen** drückst. Auch deine KI kann einen Lauf starten, wenn du sie
+aufräumen** klickst. Auch deine KI kann einen Lauf starten, wenn du sie
 darum bittest (`<memory>_memory_consolidate_run`), und auf der
 Kommandozeile tut `palaia consolidate <memory>` dasselbe.
 

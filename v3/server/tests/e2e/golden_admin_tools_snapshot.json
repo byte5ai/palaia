@@ -265,7 +265,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "The installed add-ons (MCP servers palaia runs or connects to): running or not, update available, tool sets.",
+    "description": "The installed add-ons (MCP servers palaia runs or connects to): running or not, update available, tool sets, memory use.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},
@@ -3629,6 +3629,20 @@
               "additionalProperties": false,
               "description": "How palaia reaches a ``container`` add-on once it runs (ADR-008 Decision 4).\n\nA container add-on is a long-running MCP server over streamable HTTP.\n``port`` and ``path`` say where; ``web_port`` is an optional second\nport serving a web view (the browser's screen), which the hub only\never proxies behind the owner's dashboard sign-in.",
               "properties": {
+                "memory_mb": {
+                  "anyOf": [
+                    {
+                      "maximum": 4096,
+                      "minimum": 128,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Memory Mb"
+                },
                 "path": {
                   "default": "/mcp",
                   "maxLength": 200,
@@ -5716,7 +5730,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "How this palaia is doing, in one answer: version, update, operating mode, memories, connections, add-ons, last backups, whether a restart is due, and problems found at start.",
+    "description": "How this palaia is doing, in one answer: version, update, operating mode, memories, connections, add-ons, last backups, whether a restart is due, and problems found at start. Also the server's free memory and what each add-on uses.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},

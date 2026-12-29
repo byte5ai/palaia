@@ -47,6 +47,10 @@ class FakeDocker:
     job_stdout: str = "job output\n"
     job_stderr: str = ""
     job_exit_code: int = 0
+    #: What ``/containers/{id}/stats`` says, by the container's name.
+    stats: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: ``(Unix seconds, container name)`` of the kernel's out-of-memory kills.
+    ooms: list[tuple[int, str]] = field(default_factory=list)
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
     _starts: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
@@ -102,6 +106,7 @@ class FakeDocker:
                 {
                     "Id": c["Id"],
                     "Labels": c["Config"]["Labels"],
+                    "State": c["State"]["Status"],
                     # Docker lists a container's networks whether or not
                     # it runs.
                     "NetworkSettings": {"Networks": dict(c["NetworkSettings"]["Networks"])},
@@ -110,6 +115,25 @@ class FakeDocker:
                 if c["Config"]["Labels"].get(k) == v
             ]
             return httpx.Response(200, json=found)
+        if path == "/events":
+            wanted = json.loads(params["filters"])
+            assert wanted["type"] == ["container"] and wanted["event"] == ["oom"]
+            k, _, v = wanted["label"][0].partition("=")
+            lines = []
+            for at, name in self.ooms:
+                labels = self.containers[name]["Config"]["Labels"]
+                if int(params["since"]) <= at <= int(params["until"]) and labels.get(k) == v:
+                    lines.append(
+                        json.dumps(
+                            {
+                                "Type": "container",
+                                "Action": "oom",
+                                "Actor": {"ID": self.containers[name]["Id"], "Attributes": labels},
+                                "time": at,
+                            }
+                        )
+                    )
+            return httpx.Response(200, text="".join(f"{line}\n" for line in lines))
         if path == "/containers/create":
             assert body is not None
             name = params["name"]
@@ -142,6 +166,9 @@ class FakeDocker:
                 return httpx.Response(404, json={"message": f"No such container: {ref}"})
             if method == "GET" and action == "json":
                 return httpx.Response(200, json=item)
+            if method == "GET" and action == "stats":
+                assert params["stream"] == "0"
+                return httpx.Response(200, json=self.stats.get(item["Name"].lstrip("/"), {}))
             if action == "start":
                 missing = [
                     net

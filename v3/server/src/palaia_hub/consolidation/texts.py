@@ -12,6 +12,10 @@ TEXTS = define_messages(
     "consolidation",
     {
         "en": {
+            "model_of_hub": "The model from Settings › Model",
+            "model_tool": "{tool} (AI tool on the palaia server)",
+            "model_command": "The command configured for the curator",
+            "model_none": "No model chosen",
             "no_memory": "there is no memory '{vault}'.",
             "no_run": "there is no consolidation run '{run}'.",
             "no_change": "run '{run}' has no change {number}.",
@@ -80,6 +84,10 @@ TEXTS = define_messages(
             ),
         },
         "de": {
+            "model_of_hub": "Das Modell aus Einstellungen › Modell",
+            "model_tool": "{tool} (KI-Tool auf dem palaia-Server)",
+            "model_command": "Der eingestellte eigene Befehl",
+            "model_none": "Kein Modell gewählt",
             "no_memory": "es gibt kein Gedächtnis namens '{vault}'.",
             "no_run": "es gibt keinen Aufräumlauf '{run}'.",
             "no_change": "Lauf '{run}' hat keine Änderung {number}.",
@@ -154,6 +162,10 @@ TEXTS = define_messages(
             ),
         },
         "es": {
+            "model_of_hub": "El modelo de Ajustes › Modelo",
+            "model_tool": "{tool} (herramienta de IA en el servidor de palaia)",
+            "model_command": "El comando configurado",
+            "model_none": "Ningún modelo elegido",
             "no_memory": "no hay ninguna memoria llamada '{vault}'.",
             "no_run": "no hay ninguna consolidación '{run}'.",
             "no_change": "la consolidación '{run}' no tiene el cambio {number}.",
@@ -225,6 +237,10 @@ TEXTS = define_messages(
             ),
         },
         "fr": {
+            "model_of_hub": "Le modèle de Réglages › Modèle",
+            "model_tool": "{tool} (outil d'IA sur le serveur palaia)",
+            "model_command": "La commande configurée",
+            "model_none": "Aucun modèle choisi",
             "no_memory": "aucune mémoire nommée '{vault}'.",
             "no_run": "aucune consolidation '{run}'.",
             "no_change": "la consolidation '{run}' n'a pas de modification {number}.",
@@ -299,6 +315,10 @@ TEXTS = define_messages(
             ),
         },
         "it": {
+            "model_of_hub": "Il modello di Impostazioni › Modello",
+            "model_tool": "{tool} (strumento IA sul server palaia)",
+            "model_command": "Il comando configurato",
+            "model_none": "Nessun modello scelto",
             "no_memory": "nessuna memoria di nome '{vault}'.",
             "no_run": "nessun consolidamento '{run}'.",
             "no_change": "il consolidamento '{run}' non ha la modifica {number}.",
@@ -376,4 +396,34 @@ TEXTS = define_messages(
     },
 )
 
-__all__ = ["TEXTS"]
+#: How a model is named where nobody's language is known: in the journal,
+#: for AI apps and in the logs.
+MODEL_OF_HUB = "The model from Settings > Model"
+MODEL_TOOL_SUFFIX = " (AI tool on the palaia server)"
+MODEL_COMMAND = "The command configured for the curator"
+MODEL_NONE = "No model chosen"
+
+
+def said_model(label: str) -> str:
+    """A model's name in the language of the request. The journal keeps the
+    English one, so runs from before this are said right too; a provider's
+    name ("Anthropic API") is the same in every language."""
+    if label == MODEL_OF_HUB:
+        return TEXTS("model_of_hub")
+    if label == MODEL_COMMAND:
+        return TEXTS("model_command")
+    if label == MODEL_NONE:
+        return TEXTS("model_none")
+    if label.endswith(MODEL_TOOL_SUFFIX):
+        return TEXTS("model_tool", tool=label.removesuffix(MODEL_TOOL_SUFFIX))
+    return label
+
+
+__all__ = [
+    "MODEL_COMMAND",
+    "MODEL_NONE",
+    "MODEL_OF_HUB",
+    "MODEL_TOOL_SUFFIX",
+    "TEXTS",
+    "said_model",
+]

@@ -239,6 +239,19 @@ shows up as an update without waiting for the next palaia version.
 - A new add-on version that needs a newer palaia is not offered until you
   update palaia. Until then palaia offers the version that came with it.
 
+## Memory
+
+Every add-on that runs in its own container may use 1 GB of memory, or as much as
+its listing says. In that case the dialog before an install names it, and warns
+when the server has less than that free.
+
+**Add-ons › Installed** shows what each one uses of its limit, and the Overview
+how much memory the server has free. palaia writes to your notifications when the
+server has hardly any memory left for a minute, when an add-on is almost at its
+limit for as long, and when the server ended a part of an add-on because its memory
+was full. Then remove add-ons you don't need, close what you don't need in the
+add-on, or give the server more memory.
+
 ## The browser
 
 **Browser** is palaia's first own add-on (the others are [Finance](#finance), [X](#x) and the beta of [Phone](#phone-beta)). It gives your AI apps a real
@@ -353,21 +366,24 @@ that runs on your own server. It cannot call phone numbers, and it has no
 settings. Find it under **Add-ons › Browse** and install it like any other
 add-on.
 
-**Open screen** on the add-on takes you through the test in four steps:
+**Open screen** on the add-on takes you through the test in three steps:
 
 1. **Audio**: palaia sends two test tones and makes a call between two local
    phones. You don't need to sign in anywhere for this.
-2. **Sign-in**: ChatGPT opens in a browser inside the add-on, and you sign in
-   there. Unlike the managed browser, Phone keeps no sign-ins: this one is gone
-   when the add-on stops.
-3. **Voice**: you start a voice chat in ChatGPT and allow the microphone.
-4. **Test call**: the phone plays a short tone and measures for ten seconds
+2. **ChatGPT**: ChatGPT opens in a browser inside the add-on. Above its window
+   you read what to do: sign in if it asks you to, open the chat you want to
+   test, start voice and allow the microphone. Unlike the managed browser, Phone
+   keeps no sign-ins: this one is gone when the add-on stops.
+3. **Test call**: the phone plays a short tone and measures for ten seconds
    what comes back. You see the levels in both directions, the time left and
    the number of audio packets, and can stop the call at any time.
 
 You can hide ChatGPT's window or close the page; the browser and a running test
 call go on. A result shows that sound came back, not that ChatGPT understood
 the tone.
+
+If the window stays empty or no longer responds, press **Restart ChatGPT** above
+it. You stay signed in. Phone needs up to 2 GB of memory for the browser.
 
 A Phone version from before these controls (0.0.1-beta.2 or older) shows its own
 screen instead.

@@ -59,6 +59,11 @@ export const homeMessages = defineMessages("home", {
       names.length === 1 ? `The agent ${names[0]} keeps failing` : `${names.length} agents keep failing`,
     agentsFailingText: (names: string, n: number) =>
       `The last three runs of ${names} all failed. Under Agents, Runs shows what went wrong. This note goes away once ${n === 1 ? "a run succeeds" : "each of them has run successfully"}.`,
+    memoryFree: (free: string, total: string) => `${free} of ${total} memory free`,
+    memoryLowTitle: "The server has hardly any free memory",
+    memoryLowText: (free: string, total: string) =>
+      `${free} of ${total} are free. If nothing is left, programs on the server stop. Remove add-ons you don't need, or give the server more memory.`,
+    memoryLowOpen: "Open add-ons",
     agentsFailingOpen: "Open agents",
 
     addonUpdatesTitle: (n: number) =>
@@ -168,6 +173,11 @@ export const homeMessages = defineMessages("home", {
       names.length === 1 ? `Der Agent ${names[0]} schlägt immer wieder fehl` : `${names.length} Agenten schlagen immer wieder fehl`,
     agentsFailingText: (names: string, n: number) =>
       `Die letzten drei Läufe von ${names} sind alle fehlgeschlagen. Woran es lag, steht auf der Seite Agenten unter Läufe. Dieser Hinweis verschwindet, sobald ${n === 1 ? "ein Lauf gelingt" : "jeder von ihnen erfolgreich gelaufen ist"}.`,
+    memoryFree: (free: string, total: string) => `${free} von ${total} Speicher frei`,
+    memoryLowTitle: "Der Server hat kaum noch freien Speicher",
+    memoryLowText: (free: string, total: string) =>
+      `${free} von ${total} sind frei. Ist nichts mehr frei, werden Programme auf dem Server beendet. Entferne Add-ons, die du nicht brauchst, oder gib dem Server mehr Speicher.`,
+    memoryLowOpen: "Add-ons öffnen",
     agentsFailingOpen: "Agenten öffnen",
 
     addonUpdatesTitle: (n: number) =>
@@ -278,6 +288,11 @@ export const homeMessages = defineMessages("home", {
       names.length === 1 ? `El agente ${names[0]} falla una y otra vez` : `${names.length} agentes fallan una y otra vez`,
     agentsFailingText: (names: string, n: number) =>
       `Las tres últimas ejecuciones de ${names} han fallado. En la página Agentes, Ejecuciones muestra qué salió mal. Este aviso desaparece en cuanto ${n === 1 ? "una ejecución termine bien" : "cada uno de ellos se ejecute con éxito"}.`,
+    memoryFree: (free: string, total: string) => `${free} de ${total} de memoria libres`,
+    memoryLowTitle: "Al servidor casi no le queda memoria libre",
+    memoryLowText: (free: string, total: string) =>
+      `Quedan libres ${free} de ${total}. Si se agotan, se cierran programas del servidor. Quita los complementos que no necesites o dale más memoria al servidor.`,
+    memoryLowOpen: "Abrir complementos",
     agentsFailingOpen: "Abrir agentes",
 
     addonUpdatesTitle: (n: number) =>
@@ -387,6 +402,11 @@ export const homeMessages = defineMessages("home", {
       names.length === 1 ? `L'agent ${names[0]} échoue à chaque fois` : `${names.length} agents échouent à chaque fois`,
     agentsFailingText: (names: string, n: number) =>
       `Les trois dernières exécutions de ${names} ont toutes échoué. Sur la page Agents, Exécutions montre ce qui n'a pas marché. Cet avis disparaît dès ${n === 1 ? "qu'une exécution réussit" : "que chacun d'eux a tourné avec succès"}.`,
+    memoryFree: (free: string, total: string) => `${free} de mémoire libre sur ${total}`,
+    memoryLowTitle: "Le serveur n'a presque plus de mémoire libre",
+    memoryLowText: (free: string, total: string) =>
+      `${free} sur ${total} sont libres. S'il n'en reste plus, des programmes du serveur s'arrêtent. Retire les modules dont tu n'as pas besoin ou donne plus de mémoire au serveur.`,
+    memoryLowOpen: "Ouvrir les modules",
     agentsFailingOpen: "Ouvrir les agents",
 
     addonUpdatesTitle: (n: number) =>
@@ -497,6 +517,11 @@ export const homeMessages = defineMessages("home", {
       names.length === 1 ? `L'agente ${names[0]} continua a fallire` : `${names.length} agenti continuano a fallire`,
     agentsFailingText: (names: string, n: number) =>
       `Le ultime tre esecuzioni di ${names} sono tutte fallite. Nella pagina Agenti, Esecuzioni mostra che cosa è andato storto. Questo avviso scompare appena ${n === 1 ? "un'esecuzione riesce" : "ognuno di loro è stato eseguito con successo"}.`,
+    memoryFree: (free: string, total: string) => `${free} di memoria liberi su ${total}`,
+    memoryLowTitle: "Il server non ha quasi più memoria libera",
+    memoryLowText: (free: string, total: string) =>
+      `Sono liberi ${free} su ${total}. Se finiscono, alcuni programmi del server vengono chiusi. Rimuovi i componenti che non ti servono o dai più memoria al server.`,
+    memoryLowOpen: "Apri i componenti",
     agentsFailingOpen: "Apri gli agenti",
 
     addonUpdatesTitle: (n: number) =>

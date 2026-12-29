@@ -46,10 +46,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     runDescription:
       "Tidy up this memory right away, with the settings saved above.",
     runNow: "Run now",
-    running: "Running…",
-    runDisabledOff:
-      "Choose “Suggest changes” or “Tidy up automatically” and save first.",
-    runDisabledRunning: "A run is already going.",
+    runDisabledOff: "Choose “Suggest changes” or “Tidy up automatically” and save first.",
+    runDisabledRunning: "palaia is tidying up this memory. You see the result below.",
     runDisabledUnsaved: "Save your changes first.",
     runFailed: "Couldn't start a run",
     runStarted: "Started.",
@@ -115,9 +113,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     humanNotes: "Auch Notizen ändern, die zuletzt ein Mensch bearbeitet hat",
     humanNotesHint:
       "Zählt nur beim automatischen Aufräumen. Ausgeschaltet bleiben Notizen, die du selbst bearbeitet hast, wie sie sind.",
-    maxChangesLabel: "Höchstens so viele Änderungen pro Lauf",
-    maxChangesHint:
-      "Von 1 bis 500. Was nicht hineinpasst, wartet auf den nächsten Lauf.",
+    maxChangesLabel: "Höchstens so viele Änderungen auf einmal",
+    maxChangesHint: "Von 1 bis 500. Der Rest folgt beim nächsten Aufräumen.",
     runnerLabel: "Modell für dieses Gedächtnis",
     runnerHint: "Welches Modell die Notizen dieses Gedächtnisses beurteilt.",
     save: "Speichern",
@@ -126,28 +123,25 @@ export const consolidationMessages = defineMessages("consolidation", {
     saveFailed: "Speichern hat nicht geklappt",
     chooseFirst: "Wähl oben zuerst eine Antwort.",
 
-    runTitle: "Jetzt ausführen",
-    runDescription:
-      "Dieses Gedächtnis sofort aufräumen, mit den oben gespeicherten Einstellungen.",
-    runNow: "Jetzt ausführen",
-    running: "Läuft …",
+    runTitle: "Sofort aufräumen",
+    runDescription: "Dafür gelten die oben gespeicherten Einstellungen.",
+    runNow: "Jetzt aufräumen",
     runDisabledOff:
       "Wähl „Änderungen vorschlagen“ oder „Automatisch aufräumen“ und speichere zuerst.",
-    runDisabledRunning: "Es läuft schon ein Lauf.",
+    runDisabledRunning: "palaia räumt dieses Gedächtnis gerade auf. Das Ergebnis siehst du unten.",
     runDisabledUnsaved: "Speichere zuerst deine Änderungen.",
-    runFailed: "Der Lauf konnte nicht gestartet werden",
+    runFailed: "Das Aufräumen konnte nicht gestartet werden",
     runStarted: "Gestartet.",
 
     journalTitle: "Journal",
     journalDescription:
-      "Jeder Lauf, der neueste zuerst. Öffne einen, um seine Änderungen zu sehen und rückgängig zu machen.",
-    journalEmpty: "Noch keine Läufe.",
+      "Wann palaia aufgeräumt hat, das Neueste zuerst. Unter „Änderungen anzeigen“ kannst du alles einzeln rückgängig machen.",
+    journalEmpty: "Hier wurde noch nie aufgeräumt.",
     showChanges: "Änderungen anzeigen",
     hideChanges: "Änderungen ausblenden",
     loadingChanges: "Änderungen werden geladen …",
-    noChanges: "Dieser Lauf hat nichts geändert.",
-    changesLoadFailed:
-      "Die Änderungen dieses Laufs konnten nicht geladen werden",
+    noChanges: "Dabei wurde nichts geändert.",
+    changesLoadFailed: "Die Änderungen konnten nicht geladen werden",
     triggerManual: "Von Hand",
     triggerSchedule: "Nach Zeitplan",
     triggerImport: "Nach einem Import",
@@ -158,8 +152,7 @@ export const consolidationMessages = defineMessages("consolidation", {
     stateFailed: "Fehlgeschlagen",
     stateStopped: "Angehalten",
     modelOf: (model: string) => `Modell: ${model}`,
-    runFailedWith: (reason: string) =>
-      `Dieser Lauf ist fehlgeschlagen: ${reason}`,
+    runFailedWith: (reason: string) => `Das Aufräumen ist fehlgeschlagen: ${reason}`,
     opMerge: "Zusammengeführt",
     opMove: "Verschoben",
     opRetitle: "Umbenannt",
@@ -171,10 +164,10 @@ export const consolidationMessages = defineMessages("consolidation", {
     undone: "Rückgängig gemacht",
     undoneAt: (when: string) => `Rückgängig gemacht ${when}`,
     undoChange: "Diese Änderung rückgängig machen",
-    undoRun: "Ganzen Lauf rückgängig machen",
+    undoRun: "Alle diese Änderungen rückgängig machen",
     undoing: "Wird rückgängig gemacht …",
     undoFailedTitle: "Das lässt sich noch nicht rückgängig machen",
-    proposalNote: "Wartet unter „Needs review“: entscheide dort.",
+    proposalNote: "Wartet unter „Zu prüfen“ auf deine Entscheidung.",
   },
   es: {
     loading: "Cargando…",
@@ -216,10 +209,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     runDescription:
       "Ordena esta memoria enseguida, con los ajustes guardados arriba.",
     runNow: "Ejecutar ahora",
-    running: "En curso…",
-    runDisabledOff:
-      "Elige «Sugerir cambios» u «Ordenar automáticamente» y guarda primero.",
-    runDisabledRunning: "Ya hay una ejecución en curso.",
+    runDisabledOff: "Elige «Sugerir cambios» u «Ordenar automáticamente» y guarda primero.",
+    runDisabledRunning: "palaia está ordenando esta memoria. Verás el resultado abajo.",
     runDisabledUnsaved: "Guarda primero tus cambios.",
     runFailed: "No se pudo iniciar la ejecución",
     runStarted: "Iniciada.",
@@ -299,10 +290,9 @@ export const consolidationMessages = defineMessages("consolidation", {
     runDescription:
       "Range cette mémoire tout de suite, avec les réglages enregistrés ci-dessus.",
     runNow: "Lancer maintenant",
-    running: "En cours…",
     runDisabledOff:
       "Choisis « Suggérer des modifications » ou « Ranger automatiquement », puis enregistre d'abord.",
-    runDisabledRunning: "Un passage est déjà en cours.",
+    runDisabledRunning: "palaia range cette mémoire. Tu verras le résultat ci-dessous.",
     runDisabledUnsaved: "Enregistre d'abord tes modifications.",
     runFailed: "Impossible de lancer un passage",
     runStarted: "Lancé.",
@@ -383,10 +373,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     runDescription:
       "Riordina subito questa memoria, con le impostazioni salvate qui sopra.",
     runNow: "Esegui ora",
-    running: "In corso…",
-    runDisabledOff:
-      "Scegli «Suggerisci modifiche» o «Riordina automaticamente» e salva prima.",
-    runDisabledRunning: "Un'esecuzione è già in corso.",
+    runDisabledOff: "Scegli «Suggerisci modifiche» o «Riordina automaticamente» e salva prima.",
+    runDisabledRunning: "palaia sta riordinando questa memoria. Vedrai il risultato qui sotto.",
     runDisabledUnsaved: "Salva prima le tue modifiche.",
     runFailed: "Impossibile avviare un'esecuzione",
     runStarted: "Avviata.",

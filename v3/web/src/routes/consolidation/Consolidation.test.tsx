@@ -262,7 +262,10 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
 
     const first = await screen.findAllByRole("listitem");
     expect(first[0]).toHaveTextContent("Running");
-    expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
+    expect(
+      screen.getByText("palaia is tidying up this memory. You see the result below."),
+    ).toBeInTheDocument();
     const before = calls.list.mock.calls.length;
 
     calls.getStatus.mockResolvedValue(status({ running: false }));
@@ -393,6 +396,6 @@ describe("Memories › Consolidation: settings and Run now (SPEC-702)", () => {
       await screen.findByRole("radiogroup", { name: "Soll palaia dieses Gedächtnis aufräumen?" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Automatisch aufräumen/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Jetzt ausführen" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Jetzt aufräumen" })).toBeInTheDocument();
   });
 });

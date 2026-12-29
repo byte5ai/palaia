@@ -36,6 +36,7 @@ from .service import (
     ContainerIdentity,
     DataVolume,
     ImagePullError,
+    MemoryReport,
     RouteGatewayStatus,
     SupervisorInfo,
 )
@@ -141,6 +142,11 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     @app.get("/v1/addons", dependencies=guard)
     async def list_addons() -> list[AddonStatus]:
         return await supervisor.list()
+
+    @app.get("/v1/memory", dependencies=guard)
+    async def memory(since: int | None = Query(default=None, ge=0)) -> MemoryReport:
+        """Issue #1350: what each running add-on uses of its memory limit."""
+        return await supervisor.memory(since=since)
 
     @app.get("/v1/addons/{key}", dependencies=guard)
     async def addon_status(key: str) -> AddonStatus:

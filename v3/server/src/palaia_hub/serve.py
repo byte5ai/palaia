@@ -102,6 +102,7 @@ from .market import (
 from .market.official import OfficialCatalogClient
 from .market.supervisor_client import SupervisorClient
 from .memory_services import MemoryServices
+from .memory_use import MemoryWatch
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
@@ -803,6 +804,14 @@ async def build_production_app(
         ),
     )
 
+    # Issue #1350: what the server and the add-ons use of their memory.
+    memory_watch = MemoryWatch(
+        runtime=SupervisorClient(),
+        installed=install_service.installed_store,
+        notifications=notification_store,
+    )
+    install_service.memory_of = memory_watch.of
+
     network_route_service.set_addon_routes(install_service)
 
     async def _restart_programs_on_the_hub_route() -> None:
@@ -891,6 +900,7 @@ async def build_production_app(
         agent_service=agent_service,
         target_service=target_service,
         network_route=network_route,
+        memory_watch=memory_watch,
     )
     return ProductionApp(
         app=app,

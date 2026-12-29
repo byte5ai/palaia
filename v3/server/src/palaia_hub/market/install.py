@@ -135,6 +135,7 @@ from ..upstream.oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in
 from ..upstream.references import server_secret_users
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
+from .addon_memory import AddonMemoryOut
 from .addon_route import AddonRouteOut, AddonRouteStateOut, on_network_route, parse_route
 from .curated import CuratedIndexResult
 from .installed_store import (
@@ -2104,6 +2105,7 @@ def _approved_of(entry: MarketEntry) -> ApprovedContainer:
         path=runtime_info.path,
         network="network" in entry.permissions,
         writable_root="filesystem" in entry.permissions,
+        memory_mb=runtime_info.memory_mb,
     )
 
 
@@ -2123,6 +2125,7 @@ def _addon_spec(
             env={**env, **secret_values},
             network=approved.network,
             writable_root=approved.writable_root,
+            memory_mb=approved.memory_mb,
         )
     except ValidationError as exc:
         raise MarketInstallError(
@@ -2828,6 +2831,9 @@ class InstalledAddonOut(BaseModel):
     #: What it keeps on this server, in the request's language ("your
     #: portfolio and watchlists"); ``None`` when its listing does not say.
     data_note: str | None = None
+    #: The memory a running container add-on uses, as last read (#1350);
+    #: ``None`` when it does not run or nobody can say.
+    memory: AddonMemoryOut | None = None
 
 
 #: Why an install is refused with 409: what it would run is not what the
@@ -2980,6 +2986,8 @@ class InstallService:
         self.consent = ConsentStore()
         #: The add-on supervisor (ADR-008); a fake in tests.
         self.runtime: AddonRuntime = addon_runtime or SupervisorClient()
+        #: The latest memory reading of an add-on (#1350), set by the hub.
+        self.memory_of: Callable[[str], AddonMemoryOut | None] = lambda upstream_key: None
         self._reconcile_task: asyncio.Task[None] | None = None
         self._publish = publish or (lambda event, data: None)
         #: Upstream keys whose `addon.update_available` already fired (#397).
@@ -3710,6 +3718,7 @@ class InstallService:
             route=await self._route(record.addon_key) if record.addon_key else None,
             tool_count=tool_count,
             data_note=data_note,
+            memory=self.memory_of(record.upstream_key),
         )
 
     def _held_because(self, record: InstalledAddonRecord) -> str | None:

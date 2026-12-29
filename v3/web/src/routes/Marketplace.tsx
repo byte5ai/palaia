@@ -63,6 +63,7 @@ import type {
   GatewayProfile,
   GatewayUpstream,
   HiddenMarketEntry,
+  AddonMemory,
   InstalledAddon,
   KeptAddonData,
   MarketConfigSchema,
@@ -74,7 +75,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { shortDate } from "../lib/format";
+import { memorySize, shortDate } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import {
@@ -268,6 +269,25 @@ function InstallPanel({
   // ADR-008: when what it would run changed, the new version or address is
   // shown.
   const [changed, setChanged] = useState(false);
+  const locale = useLocale();
+  // Issue 1351: only an add-on that says what it needs is compared with
+  // what the server has left.
+  const neededMb = plan?.entry.container?.memory_mb ?? null;
+  const needed = neededMb === null ? null : neededMb * 1024 * 1024;
+  const [free, setFree] = useState<number | null>(null);
+  useEffect(() => {
+    if (neededMb === null) return;
+    let cancelled = false;
+    api
+      .memoryUse()
+      .then((use) => {
+        if (!cancelled) setFree(use.server?.available ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [neededMb]);
   const schema = plan?.config_schema ?? null;
   const missing = missingRequiredFields(schema, config);
 
@@ -472,6 +492,14 @@ function InstallPanel({
                 {plan.permissions.length > 0 ? (
                   <li data-testid="install-permissions">
                     {t.needsAccess(permissionWords(plan.permissions, t))}
+                  </li>
+                ) : null}
+                {needed ? (
+                  <li data-testid="install-memory">{t.needsMemory(memorySize(needed, locale))}</li>
+                ) : null}
+                {needed && free !== null && free < needed ? (
+                  <li className="addons-row__warn" data-testid="install-memory-short">
+                    {t.serverShort(memorySize(free, locale))}
                   </li>
                 ) : null}
                 {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
@@ -949,6 +977,28 @@ function RouteLine({ route }: { route: AddonRoute }) {
   );
 }
 
+/** Issue 1350: what the add-on uses of its memory, and whether it ran out. */
+function MemoryLine({ memory }: { memory: AddonMemory }) {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const use = t.memoryRow(memorySize(memory.used, locale), memorySize(memory.limit, locale));
+  return (
+    <>
+      <span
+        className={memory.high ? "addons-row__warn" : "addons-row__line"}
+        data-testid="addon-memory"
+      >
+        {memory.high ? `${use} · ${t.memoryHigh}` : use}
+      </span>
+      {memory.ran_out_at ? (
+        <span className="addons-row__warn" data-testid="addon-ran-out">
+          {t.memoryRanOut}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** The pending update the owner is looking at (ADR-008: the new version
  * runs only after the owner saw it and agreed). */
 interface PendingUpdate {
@@ -1187,6 +1237,7 @@ function InstalledRow({
               </span>
             )}
             {route && route.route !== "direct" ? <RouteLine route={route} /> : null}
+            {addon.memory ? <MemoryLine memory={addon.memory} /> : null}
             {addon.profiles.length === 0 ? (
               <span className="addons-row__warn" data-testid="addon-no-tool-set">
                 {t.noToolSetRow}
@@ -1429,9 +1480,10 @@ function RemoveEntryButton({
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
   // The entry the dialog shows, as for kept data.
-  const [confirming, setConfirming] = useState<{ entry: MarketEntry; revision: string } | null>(
-    null,
-  );
+  const [confirming, setConfirming] = useState<{
+    entry: MarketEntry;
+    revision: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function remove() {

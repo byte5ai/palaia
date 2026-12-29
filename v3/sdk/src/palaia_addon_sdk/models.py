@@ -61,7 +61,9 @@ class ContainerRuntime(BaseModel):
 
     ``port`` and ``path`` locate the MCP endpoint inside the container;
     ``web_port`` is an optional second port with a web view that palaia
-    shows only behind the owner's dashboard sign-in. Required for a
+    shows only behind the owner's dashboard sign-in. ``memory_mb`` is the
+    memory limit the add-on needs, in MiB; without it, it gets 1 GiB.
+    Required for a
     ``container`` entry to install (ADR-008 Decision 4).
     """
 
@@ -70,6 +72,7 @@ class ContainerRuntime(BaseModel):
     port: int = Field(ge=1, le=65535)
     path: str = Field(default="/mcp", pattern=r"^/[A-Za-z0-9._~/-]*$", max_length=200)
     web_port: int | None = Field(default=None, ge=1, le=65535)
+    memory_mb: int | None = Field(default=None, ge=128, le=4096)
 
 
 class AddonManifest(BaseModel):

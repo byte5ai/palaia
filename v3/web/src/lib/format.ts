@@ -102,3 +102,14 @@ export function spokenDuration(compact: string, locale: Locale = "en"): string {
   }
   return parts.length > 0 ? parts.join(" ") : compact;
 }
+
+/** "776 MB", "1.9 GB" ("1,9 GB" in German, "1,9 Go" in French) for bytes of
+ * memory, counted in 1024s like the add-ons' limits. Number and unit stay on one line. */
+export function memorySize(bytes: number, locale: Locale = "en"): string {
+  const mib = bytes / (1024 * 1024);
+  const [value, unit] = mib < 1023.5 ? [Math.round(mib), "M"] : [mib / 1024, "G"];
+  const number = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+  }).format(value);
+  return `${number}\u00a0${unit}${locale === "fr" ? "o" : "B"}`;
+}

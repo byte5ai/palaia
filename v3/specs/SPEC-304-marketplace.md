@@ -39,7 +39,8 @@ Assistant's add-on store."
      `web_port` has a screen (VNC over a WebSocket, #493): the Installed
      list offers "Open screen", and the dashboard's own VNC client shows it
      through the hub's relay (`/api/market/installed/{key}/screen`, session
-     plus one-time ticket);
+     plus one-time ticket). `memory_mb` (128 to 4096) is the memory limit the
+     add-on needs; without it, the limit is 1 GiB (#1351);
    - ~~`stdio` command entries → SPEC-302 `stdio` upstream~~ (withdrawn
      2026-12-12 with the registry, SPEC-303: no marketplace entry names a
      package for a runner to fetch and start; a stdio server is still

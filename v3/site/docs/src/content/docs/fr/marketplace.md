@@ -10,10 +10,11 @@ translated_from:
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  memory: "689c12a307"
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "a08acc03ae"
+  phone-beta: "1baa40e328"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -284,6 +285,20 @@ attendre la prochaine version de palaia.
   proposée qu'une fois palaia mis à jour. D'ici là, palaia propose la
   version livrée avec lui.
 
+## Mémoire {#memory}
+
+Chaque module qui tourne dans son propre conteneur peut utiliser 1 Go de mémoire, ou
+ce qu'indique sa fiche. Dans ce cas, la fenêtre avant l'installation donne la valeur
+et prévient quand le serveur a moins de mémoire libre.
+
+**Modules › Installés** montre ce que chacun utilise de sa limite, et l'Aperçu
+combien de mémoire est libre sur le serveur. palaia te prévient dans les
+notifications quand le serveur n'a presque plus de mémoire pendant une minute, quand
+un module est presque à sa limite pendant aussi longtemps, et quand le serveur a
+arrêté une partie d'un module parce que sa mémoire était pleine. Retire alors les
+modules dont tu n'as pas besoin, ferme dans le module ce qui ne sert pas, ou donne
+plus de mémoire au serveur.
+
 ## Le navigateur {#the-browser}
 
 **Browser** est le premier module propre à palaia (les autres sont
@@ -419,22 +434,26 @@ ChatGPT avec un téléphone qui tourne sur ton propre serveur. Il ne peut appele
 aucun numéro de téléphone et n'a pas de réglages. Tu le trouves sous
 **Modules › Parcourir** et tu l'installes comme tout autre module.
 
-**Ouvrir l'écran** sur le module te guide dans le test en quatre étapes :
+**Ouvrir l'écran** sur le module te guide dans le test en trois étapes :
 
 1. **Audio** : palaia envoie deux sons de test et passe un appel entre deux
    téléphones locaux. Tu n'as besoin de te connecter nulle part pour cela.
-2. **Connexion** : ChatGPT s'ouvre dans un navigateur à l'intérieur du module, et
-   tu t'y connectes. Contrairement au navigateur géré, Téléphone ne garde pas les
+2. **ChatGPT** : ChatGPT s'ouvre dans un navigateur à l'intérieur du module.
+   Au-dessus de la fenêtre, tu lis ce qu'il faut faire : te connecter s'il te le
+   demande, ouvrir la conversation que tu veux tester, démarrer Voice et autoriser
+   le micro. Contrairement au navigateur géré, Téléphone ne garde pas les
    connexions : celle-ci disparaît quand le module s'arrête.
-3. **Voice** : tu démarres une conversation vocale dans ChatGPT et tu autorises
-   le micro.
-4. **Appel test** : le téléphone joue un son court et mesure pendant dix secondes
+3. **Appel test** : le téléphone joue un son court et mesure pendant dix secondes
    ce qui revient. Tu vois les niveaux dans les deux sens, le temps restant et le
    nombre de paquets audio, et tu peux arrêter l'appel à tout moment.
 
 Tu peux masquer la fenêtre de ChatGPT ou fermer la page ; le navigateur et un
 appel test en cours continuent. Un résultat montre que du son est revenu, pas que
 ChatGPT a compris le son de test.
+
+Si la fenêtre reste vide ou ne répond plus, clique sur **Redémarrer ChatGPT**
+au-dessus. Tu restes connecté. Téléphone a besoin de jusqu'à 2 Go de mémoire pour
+le navigateur.
 
 Une version de Téléphone d'avant ces commandes (0.0.1-beta.2 ou plus ancienne)
 affiche son propre écran à la place.

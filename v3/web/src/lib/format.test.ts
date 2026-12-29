@@ -4,7 +4,7 @@ import { backupsMessages } from "../routes/Backups.messages";
 import { clientsPageMessages } from "../routes/Clients.messages";
 import { credentialsMessages } from "../routes/Credentials.messages";
 import { homeMessages } from "../routes/Home.messages";
-import { formatRelative, spokenDuration, timeAgo } from "./format";
+import { formatRelative, memorySize, spokenDuration, timeAgo } from "./format";
 import { LOCALES, messagesFor } from "./i18n";
 
 describe("timeAgo", () => {
@@ -48,5 +48,18 @@ describe("a sentence that ends in a time (issue 1289)", () => {
         expect(text).not.toContain("..");
       }
     }
+  });
+});
+
+describe("memorySize", () => {
+  const MB = 1024 ** 2;
+
+  it.each([
+    [776 * MB, "en", "776 MB"],
+    [2048 * MB, "en", "2 GB"],
+    [1946 * MB, "de", "1,9 GB"],
+    [1946 * MB, "fr", "1,9 Go"],
+  ] as const)("%s in %s is %s", (bytes, locale, said) => {
+    expect(memorySize(bytes, locale)).toBe(said.replace(" ", "\u00a0"));
   });
 });

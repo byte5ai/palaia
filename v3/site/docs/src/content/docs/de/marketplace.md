@@ -10,10 +10,11 @@ translated_from:
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  memory: "689c12a307"
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "a08acc03ae"
+  phone-beta: "1baa40e328"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -280,6 +281,19 @@ zu warten.
   angeboten, wenn du palaia aktualisiert hast. Bis dahin bietet palaia die
   Version an, die mit ihm kam.
 
+## Speicher {#memory}
+
+Jedes Add-on, das in einem eigenen Container läuft, darf 1 GB Speicher nutzen oder
+so viel, wie in seinem Eintrag steht. Dann nennt der Dialog vor der Installation den
+Wert und warnt, wenn auf dem Server weniger frei ist.
+
+**Add-ons › Installiert** zeigt, was jedes davon belegt, und die Übersicht, wie viel
+Speicher auf dem Server frei ist. palaia benachrichtigt dich, wenn der Server eine
+Minute lang kaum noch freien Speicher hat, wenn ein Add-on ebenso lange fast an
+seiner Grenze ist und wenn der Server einen Teil eines Add-ons beendet hat, weil
+dessen Speicher voll war. Entferne dann Add-ons, die du nicht brauchst, schließ im
+Add-on, was du nicht brauchst, oder gib dem Server mehr Speicher.
+
 ## Der Browser {#the-browser}
 
 **Browser** ist palaias erstes eigenes Add-on (die anderen sind
@@ -408,15 +422,16 @@ mit einem Telefon, das auf deinem eigenen Server läuft. Es kann keine
 Telefonnummern anrufen und hat keine Einstellungen. Du findest es unter
 **Add-ons › Stöbern** und installierst es wie jedes andere Add-on.
 
-**Bildschirm öffnen** beim Add-on führt dich in vier Schritten durch den Test:
+**Bildschirm öffnen** beim Add-on führt dich in drei Schritten durch den Test:
 
 1. **Audio**: palaia sendet zwei Testtöne und lässt zwei lokale Telefone
    miteinander telefonieren. Dafür musst du dich nirgends anmelden.
-2. **Anmeldung**: ChatGPT öffnet sich in einem Browser im Add-on, und du meldest
-   dich dort an. Anders als der verwaltete Browser behält Telefon keine
-   Anmeldungen: Diese ist weg, sobald das Add-on stoppt.
-3. **Voice**: Du startest einen Sprachchat in ChatGPT und erlaubst das Mikrofon.
-4. **Testanruf**: Das Telefon spielt einen kurzen Ton und misst zehn Sekunden
+2. **ChatGPT**: ChatGPT öffnet sich in einem Browser im Add-on. Über dem Fenster
+   steht, was zu tun ist: anmelden, wenn es danach fragt, den Chat öffnen, den du
+   testen willst, Voice starten und das Mikrofon erlauben. Anders als der
+   verwaltete Browser behält Telefon keine Anmeldungen: Diese ist weg, sobald das
+   Add-on stoppt.
+3. **Testanruf**: Das Telefon spielt einen kurzen Ton und misst zehn Sekunden
    lang, was zurückkommt. Du siehst die Pegel in beide Richtungen, die
    verbleibende Zeit und die Zahl der Audiopakete und kannst den Anruf jederzeit
    stoppen.
@@ -424,6 +439,10 @@ Telefonnummern anrufen und hat keine Einstellungen. Du findest es unter
 Du kannst das Fenster von ChatGPT ausblenden oder die Seite schließen; der
 Browser und ein laufender Testanruf gehen weiter. Ein Ergebnis zeigt, dass Ton
 zurückkam, nicht, dass ChatGPT den Testton verstanden hat.
+
+Bleibt das Fenster leer oder reagiert es nicht mehr, klick darüber auf **ChatGPT
+neu starten**. Du bleibst angemeldet. Telefon braucht für den Browser bis zu 2 GB
+Speicher.
 
 Eine Telefon-Version von vor diesen Bedienelementen (0.0.1-beta.2 oder älter)
 zeigt stattdessen ihren eigenen Bildschirm.

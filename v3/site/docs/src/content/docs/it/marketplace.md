@@ -10,10 +10,11 @@ translated_from:
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  memory: "689c12a307"
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "a08acc03ae"
+  phone-beta: "1baa40e328"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -253,6 +254,19 @@ come aggiornamento senza aspettare la prossima versione di palaia.
   viene offerta solo dopo che hai aggiornato palaia. Fino ad allora palaia
   offre la versione arrivata con esso.
 
+## Memoria {#memory}
+
+Ogni componente aggiuntivo che gira in un proprio container può usare 1 GB di memoria,
+o quanto indica la sua scheda. In questo caso la finestra prima dell'installazione lo
+dice e avvisa quando il server ne ha meno di libera.
+
+**Componenti aggiuntivi › Installati** mostra quanto usa ciascuno del proprio limite, e
+la Panoramica quanta memoria è libera sul server. palaia ti avvisa nelle notifiche
+quando al server non resta quasi memoria per un minuto, quando un componente è quasi al
+limite per altrettanto tempo e quando il server ha chiuso una parte di un componente
+perché la sua memoria era piena. In quel caso rimuovi i componenti che non ti servono,
+chiudi nel componente quello che non serve o dai più memoria al server.
+
 ## Il browser {#the-browser}
 
 **Browser** è il primo componente aggiuntivo di palaia (gli altri sono
@@ -374,22 +388,26 @@ che gira sul tuo server. Non può chiamare numeri di telefono e non ha
 impostazioni. Lo trovi in **Componenti aggiuntivi › Sfoglia** e lo installi come
 ogni altro componente aggiuntivo.
 
-**Apri la schermata** nel componente aggiuntivo ti guida nella prova in quattro
+**Apri la schermata** nel componente aggiuntivo ti guida nella prova in tre
 passaggi:
 
 1. **Audio**: palaia invia due toni di prova e fa una chiamata tra due telefoni
    locali. Per questo non devi accedere da nessuna parte.
-2. **Accesso**: ChatGPT si apre in un browser dentro il componente aggiuntivo, e
-   accedi lì. A differenza del browser gestito, Telefono non conserva gli accessi:
-   questo sparisce quando il componente aggiuntivo si ferma.
-3. **Voice**: avvii una chat vocale in ChatGPT e consenti il microfono.
-4. **Chiamata**: il telefono riproduce un tono breve e misura per dieci secondi
+2. **ChatGPT**: ChatGPT si apre in un browser dentro il componente aggiuntivo.
+   Sopra la finestra leggi cosa fare: accedere se te lo chiede, aprire la chat che
+   vuoi provare, avviare Voice e consentire il microfono. A differenza del browser
+   gestito, Telefono non conserva gli accessi: questo sparisce quando il componente
+   aggiuntivo si ferma.
+3. **Chiamata**: il telefono riproduce un tono breve e misura per dieci secondi
    ciò che torna. Vedi i livelli nelle due direzioni, il tempo rimasto e il numero
    di pacchetti audio, e puoi fermare la chiamata in ogni momento.
 
 Puoi nascondere la finestra di ChatGPT o chiudere la pagina; il browser e una
 chiamata di prova in corso continuano. Un risultato mostra che è tornato del
 suono, non che ChatGPT abbia capito il tono.
+
+Se la finestra resta vuota o non risponde più, premi **Riavvia ChatGPT** sopra di
+essa. Resti connesso. Telefono ha bisogno di fino a 2 GB di memoria per il browser.
 
 Una versione di Telefono precedente a questi comandi (0.0.1-beta.2 o più vecchia)
 mostra invece la propria schermata.

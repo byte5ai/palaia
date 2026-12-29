@@ -21,7 +21,29 @@ from fastapi import APIRouter, HTTPException
 from .apply import UndoRefused
 from .models import ConsolidationSettings, RunRecord
 from .service import ConsolidationRefused, ConsolidationService, UnknownRun
-from .texts import TEXTS
+from .texts import TEXTS, said_model
+
+
+def _run_out(run: RunRecord) -> dict[str, Any]:
+    out = run.model_dump()
+    if out.get("model"):
+        out["model"] = said_model(out["model"])
+    return out
+
+
+def _status_out(status: dict[str, Any]) -> dict[str, Any]:
+    """The status with the models named in the language of the request."""
+    last = status["last_run"]
+    return {
+        **status,
+        "model_label": said_model(status["model_label"]),
+        "runner_options": [
+            {**option, "label": said_model(option["label"])} for option in status["runner_options"]
+        ],
+        "last_run": {**last, "model": said_model(last["model"])}
+        if last and last.get("model")
+        else last,
+    }
 
 
 def build_consolidation_router(service: ConsolidationService) -> APIRouter:
@@ -34,7 +56,7 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
     @router.get("/api/vaults/{vault}/consolidation")
     async def get_status(vault: str) -> dict[str, Any]:
         _known(vault)
-        return service.status(vault)
+        return _status_out(service.status(vault))
 
     @router.put("/api/vaults/{vault}/consolidation")
     async def put_settings(vault: str, settings: ConsolidationSettings) -> dict[str, Any]:
@@ -43,7 +65,7 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
             service.update_settings(vault, settings)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return service.status(vault)
+        return _status_out(service.status(vault))
 
     @router.post("/api/vaults/{vault}/consolidation/run", status_code=202)
     async def run_now(vault: str) -> dict[str, Any]:
@@ -52,12 +74,12 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
             run = await service.start(vault, "manual")
         except ConsolidationRefused as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return run.model_dump()
+        return _run_out(run)
 
     @router.get("/api/vaults/{vault}/consolidation/runs")
     async def list_runs(vault: str, limit: int = 20) -> list[dict[str, Any]]:
         _known(vault)
-        return [run.model_dump() for run in service.runs(vault, limit=max(1, min(limit, 200)))]
+        return [_run_out(run) for run in service.runs(vault, limit=max(1, min(limit, 200)))]
 
     def _run(run_id: str) -> RunRecord:
         try:
@@ -67,13 +89,13 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
 
     @router.get("/api/consolidation/runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, Any]:
-        return _run(run_id).model_dump()
+        return _run_out(_run(run_id))
 
     @router.post("/api/consolidation/runs/{run_id}/undo")
     async def undo_run(run_id: str) -> dict[str, Any]:
         _run(run_id)
         try:
-            return (await service.undo_run(run_id)).model_dump()
+            return _run_out(await service.undo_run(run_id))
         except UndoRefused as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -81,7 +103,7 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
     async def undo_change(run_id: str, index: int) -> dict[str, Any]:
         _run(run_id)
         try:
-            return (await service.undo_change(run_id, index)).model_dump()
+            return _run_out(await service.undo_change(run_id, index))
         except UnknownRun as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except UndoRefused as exc:

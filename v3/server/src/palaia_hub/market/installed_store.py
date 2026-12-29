@@ -47,6 +47,8 @@ class ApprovedContainer:
     path: str
     network: bool
     writable_root: bool
+    #: The memory limit in MiB (#1351); ``None``: the supervisor's own.
+    memory_mb: int | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -55,6 +57,7 @@ class ApprovedContainer:
             "path": self.path,
             "network": self.network,
             "writable_root": self.writable_root,
+            "memory_mb": self.memory_mb,
         }
 
     @classmethod
@@ -63,12 +66,14 @@ class ApprovedContainer:
             return None
         try:
             web_port = data.get("web_port")
+            memory_mb = data.get("memory_mb")
             return cls(
                 port=int(data["port"]),
                 web_port=None if web_port is None else int(web_port),
                 path=str(data["path"]),
                 network=bool(data["network"]),
                 writable_root=bool(data["writable_root"]),
+                memory_mb=None if memory_mb is None else int(memory_mb),
             )
         except (KeyError, TypeError, ValueError):
             return None

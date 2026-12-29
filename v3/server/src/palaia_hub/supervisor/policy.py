@@ -65,6 +65,11 @@ EGRESS_NETWORK = "palaia-addons-egress"
 
 #: Fixed ceilings (the hub's own posture, issue #350).
 MEMORY_BYTES = 1024 * 1024 * 1024
+#: What an add-on may ask for instead, in MiB (issue #1351): a full browser
+#: needs more than :data:`MEMORY_BYTES`. The upper end keeps one add-on from
+#: taking a small server's whole memory.
+MIN_MEMORY_MB = 128
+MAX_MEMORY_MB = 4096
 PIDS_LIMIT = 512
 SHM_BYTES = 256 * 1024 * 1024
 TMPFS_OPTIONS = "rw,nosuid,nodev,size=512m"
@@ -165,6 +170,8 @@ class AddonSpec(BaseModel):
     network: bool = False
     #: The ``filesystem`` permission: a writable root filesystem.
     writable_root: bool = False
+    #: Its memory limit in MiB; ``None``: :data:`MEMORY_BYTES`.
+    memory_mb: int | None = Field(default=None, ge=MIN_MEMORY_MB, le=MAX_MEMORY_MB)
     #: The network route (SPEC-709); ``None``: the add-on's egress, if it
     #: has the ``network`` permission, is the shared egress network.
     route: AddonRoute | None = None
@@ -194,8 +201,15 @@ class AddonSpec(BaseModel):
         The route is left out: the fingerprint is what the hub approved and
         records, and a route change must not make an approved add-on look
         unapproved. The route has its own label (:data:`ROUTE_LABEL`).
+        A memory limit counts only when one is asked for: without it, the
+        hash is the one add-ons approved before #1351 carry.
         """
-        return _hash(self.model_dump(exclude={"route"}))
+        left_out = {"route"} if self.memory_mb is not None else {"route", "memory_mb"}
+        return _hash(self.model_dump(exclude=left_out))
+
+    def memory_bytes(self) -> int:
+        """The memory limit the container gets."""
+        return MEMORY_BYTES if self.memory_mb is None else self.memory_mb * 1024 * 1024
 
     def route_fingerprint(self) -> str | None:
         return None if self.route is None else self.route.fingerprint()
@@ -247,8 +261,8 @@ def container_create_body(key: str, spec: AddonSpec) -> dict[str, Any]:
             "ReadonlyRootfs": not spec.writable_root,
             "Tmpfs": {"/tmp": TMPFS_OPTIONS},
             "ShmSize": SHM_BYTES,
-            "Memory": MEMORY_BYTES,
-            "MemorySwap": MEMORY_BYTES,
+            "Memory": spec.memory_bytes(),
+            "MemorySwap": spec.memory_bytes(),
             "PidsLimit": PIDS_LIMIT,
             "Init": True,
             "NetworkMode": network,

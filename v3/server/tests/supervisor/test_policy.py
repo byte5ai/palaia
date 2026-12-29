@@ -18,6 +18,8 @@ from palaia_hub.supervisor.policy import (
 
 DIGEST = "sha256:" + "a" * 64
 IMAGE = f"ghcr.io/byte5ai/palaia-browser:0.1.0@{DIGEST}"
+#: The fingerprint of `_spec()`, computed with palaia 3.1.0-rc6.
+BEFORE_1351 = "28fc0b011da5b1e0e8574e1b118947f7"
 
 
 def _spec(**overrides: object) -> AddonSpec:
@@ -134,3 +136,21 @@ def test_only_its_own_labels_count_as_managed() -> None:
     assert not is_managed({"ai.palaia.managed-by": "someone-else", "ai.palaia.addon": "x"})
     assert not is_managed(labels("x"), "y")
     assert is_managed(labels("x"), "x")
+
+
+def test_an_add_on_may_ask_for_its_own_memory_limit() -> None:
+    """Issue #1351: within bounds, and never with swap on top."""
+    plain = container_create_body("phone", _spec())["HostConfig"]
+    assert plain["Memory"] == plain["MemorySwap"] == 1024**3
+    more = container_create_body("phone", _spec(memory_mb=2048))["HostConfig"]
+    assert more["Memory"] == more["MemorySwap"] == 2 * 1024**3
+    for refused in (0, 127, 4097):
+        with pytest.raises(ValidationError):
+            _spec(memory_mb=refused)
+
+
+def test_the_fingerprint_changes_only_with_a_limit_of_its_own() -> None:
+    """Add-ons approved before #1351 carry this very hash: another one would
+    make each of them look changed after the update."""
+    assert _spec().fingerprint() == BEFORE_1351
+    assert _spec(memory_mb=2048).fingerprint() != BEFORE_1351

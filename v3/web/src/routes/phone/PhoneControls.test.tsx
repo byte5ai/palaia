@@ -7,7 +7,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { api, type InstalledAddon } from "../../lib/api/client";
 import { LOCALES } from "../../lib/i18n";
@@ -134,10 +134,12 @@ const noButton = (name: string) =>
   expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
 
 let tickets: ReturnType<typeof vi.fn>;
+let memoryUse: MockInstance<typeof api.memoryUse>;
 
 beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "listInstalledAddons").mockResolvedValue([phone]);
+  memoryUse = vi.spyOn(api, "memoryUse").mockResolvedValue({ server: null, addons: null });
   let n = 0;
   tickets = vi
     .spyOn(api, "issueWebSocketTicket")
@@ -193,13 +195,18 @@ describe("a new Phone image", () => {
     await waitFor(() => expect(viewers).toHaveLength(1));
     expect(viewers[0]!.channel).toBe(second);
     expect(second.sent).toEqual([]);
-    expect(screen.getByText(en.signIn)).toBeInTheDocument();
-    // Nobody knows yet whether the person has signed in.
+    // What to do is said right above ChatGPT's window, in order.
+    const todo = screen.getByText(en.chatSteps[0]!).closest("ol")!;
+    expect(within(todo).getAllByRole("listitem").map((item) => item.textContent)).toEqual(
+      en.chatSteps,
+    );
     expect(screen.getAllByText(", done")).toHaveLength(1);
 
     control.is("ready", 7);
-    expect(screen.getAllByText(", done")).toHaveLength(3);
-    expect(screen.queryByText(en.signIn)).not.toBeInTheDocument();
+    expect(screen.getAllByText(", done")).toHaveLength(2);
+    expect(screen.queryByText(en.chatSteps[0]!)).not.toBeInTheDocument();
+    fireEvent.click(button(en.toCall));
+    expect(screen.getByRole("heading", { name: scenes.ready[0] })).toHaveFocus();
     fireEvent.click(button(en.call));
     expect(control.commands.at(-1)).toEqual({ action: "call", revision: 7 });
     control.is("starting", 8);
@@ -319,6 +326,48 @@ describe("ChatGPT's browser", () => {
     control.is("voice", 6);
     noButton(en.hideChat);
     expect(button(en.showChat)).toBeInTheDocument();
+  });
+});
+
+describe("a window that stays empty", () => {
+  const more = { actions: ["firefox"] };
+
+  it("restarts ChatGPT on request, and shows it again", async () => {
+    const { control } = await phoneIn("voice", 1, more);
+    fireEvent.click(button(en.showChat));
+    await waitFor(() => expect(viewers).toHaveLength(1));
+    expect(screen.getByText(en.restartHint)).toBeInTheDocument();
+    fireEvent.click(button(en.restartChat));
+    expect(control.commands).toEqual([{ action: "firefox", revision: 1 }]);
+    // The add-on ends the old browser first and takes no command meanwhile.
+    control.is("voice", 2, { actions: [] });
+    expect(button(en.restarting)).toHaveAttribute("aria-disabled", "true");
+    expect(button(en.hideChat)).toBeInTheDocument();
+    control.is("voice", 2, more);
+    expect(button(en.restartChat)).toBeEnabled();
+  });
+
+  it("offers no restart for an image that has none", async () => {
+    await phoneIn("voice", 1, { actions: [] });
+    fireEvent.click(button(en.showChat));
+    await waitFor(() => expect(viewers).toHaveLength(1));
+    noButton(en.restartChat);
+    noButton(en.restarting);
+    expect(screen.queryByText(en.restartHint)).not.toBeInTheDocument();
+  });
+
+  it("says when the add-on is short of memory", async () => {
+    const GB = 1024 ** 3;
+    const use = { upstream_key: "palaia-phone", name: "Phone (Beta)", used: 0.95 * GB, limit: GB };
+    memoryUse.mockResolvedValue({
+      server: null,
+      addons: [{ ...use, high: true, ran_out_at: null }],
+    });
+    await phoneIn("voice", 1);
+    expect(memoryUse).not.toHaveBeenCalled();
+    fireEvent.click(button(en.showChat));
+    expect(await screen.findByText(en.memoryTitle)).toBeInTheDocument();
+    expect(screen.getByText(en.memoryFull("973 MB", "1 GB"))).toBeInTheDocument();
   });
 });
 

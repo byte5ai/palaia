@@ -255,6 +255,29 @@ class DockerEngine:
         )
         return demux_logs(response.content)
 
+    async def container_stats(self, container_id: str) -> dict[str, Any] | None:
+        """One reading of a container's use; ``None`` once it is gone."""
+        return await self._maybe(
+            "GET",
+            f"/containers/{container_id}/stats",
+            params={"stream": "0", "one-shot": "1"},
+        )
+
+    async def oom_events(self, *, label: str, since: int, until: int) -> list[dict[str, Any]]:
+        """The times, from ``since`` to ``until`` (Unix seconds), at which the
+        kernel ended a process in a container labelled ``label`` because its
+        memory was used up. The daemon keeps only its latest events."""
+        response = await self._raw(
+            "GET",
+            "/events",
+            params={
+                "since": str(since),
+                "until": str(until),
+                "filters": json.dumps({"type": ["container"], "event": ["oom"], "label": [label]}),
+            },
+        )
+        return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+
     # ---------------------------------------------------------- networks
 
     async def inspect_network(self, name: str) -> dict[str, Any] | None:
