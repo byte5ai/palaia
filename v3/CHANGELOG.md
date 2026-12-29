@@ -10,6 +10,32 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc5 — 2026-12-29
+
+- **Importing is a sequence of pages, one step each:** choose the tool, connect or
+  bring the export, watch it read, check the preview, done. A tool's page shows
+  only what that tool needs. For a chat app you copy a question, ask it there and
+  paste the answer.
+- **The preview shows the folders your notes go into**, and you can still choose
+  another memory without reading everything again.
+- **An import you began is not lost.** The import page lists it, its notification
+  leads to it, and one left untouched for 14 days is cancelled. Closing a memory
+  cancels its open imports.
+- **Import is in the quick search and in an empty memory**, and after a direct
+  import palaia asks whether to keep the connection.
+- **Imported notes keep their titles and folders.** A date in a title is written
+  out ("Standup 8 December 2026") instead of the note being called "Imported …
+  entry"; a version is left out. Folders named after a date or version stay. The
+  original title stays with the note, and a search finds it.
+- **The import no longer refuses notes** because it took digits of an address it
+  had made itself for a date or version.
+- **A note whose header cannot be read comes in with its text** from Obsidian,
+  Joplin and other note apps, instead of being left out.
+- **An error of the service no longer passes for a missing note.** palaia tries
+  again; a note that keeps failing is listed and does not stop the others.
+- **An AI app can cancel an import it began**, and messages and notifications
+  about an import are in the language of your dashboard.
+
 ## 3.1.0-rc4 — 2026-12-29
 
 - **The direct import reads basic-memory behind another server.** Where a server
