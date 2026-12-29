@@ -459,11 +459,12 @@ function RunResult({ run }: { run: ConsolidationRun }) {
   if (done.length === 0 && kept.length === 0 && run.found === 0) {
     return run.error ? null : <p>{t.nothingFound}</p>;
   }
-  const none = run.mode === "auto" ? t.changesNone : t.suggestionsNone;
+  // Nothing was judged: "no changes needed" would be a claim nobody checked.
+  const none = kept.length === 0 ? null : run.mode === "auto" ? t.changesNone : t.suggestionsNone;
   const waiting = run.found - run.judged;
   return (
     <div className="stack stack--1">
-      <p className="t-strong">{done.length > 0 ? done.join(", ") : none}</p>
+      {done.length > 0 || none ? <p className="t-strong">{done.join(", ") || none}</p> : null}
       <p className="t-sm t-muted">
         {[
           run.judged > 0 ? t.judged(run.judged) : null,

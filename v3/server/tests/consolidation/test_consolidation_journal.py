@@ -120,6 +120,32 @@ async def test_new_instructions_judge_what_was_left_once_more(
     assert (await harness.service.run("work", "manual")).found == 0
 
 
+async def test_new_instructions_never_suggest_the_same_change_twice(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A note can be in a group with a suggestion and in one that was left."""
+    await engine.write_note("notes/a.md", body="- [fact] a\n", title="X")
+    await engine.write_note(
+        "notes/b.md", body="- [fact] b\n", title="X", frontmatter={"aliases": ["Y"]}
+    )
+    await engine.write_note("notes/c.md", body="- [fact] c\n", title="Y")
+
+    def decide(request: SessionRequest) -> dict[str, Any]:
+        if "path=notes/c.md" in request.prompt:
+            return LEAVE
+        merge = {"op": "merge", "source": "notes/a", "target": "notes/b", "reason": "same"}
+        return {"action": "plan", "operations": [merge]}
+
+    harness = _harness(engine, store, decide)
+    first = await harness.service.run("work", "manual")
+    assert first.counts.proposals == 1 and first.counts.left >= 1
+
+    monkeypatch.setattr(service_module, "PROMPT_VERSION", "next")
+    again = await harness.service.run("work", "manual")
+
+    assert again.counts.proposals == 0 and again.counts.left >= 1
+
+
 async def test_the_dashboard_reads_a_run_in_its_language(
     engine: VaultEngine, store: ConsolidationStore
 ) -> None:
@@ -164,8 +190,9 @@ async def test_the_model_gives_its_reasons_in_the_language_of_the_person(
     assert "Write every reason in German." in harness.runner.requests[0].prompt
 
 
+@pytest.mark.parametrize("undone", [False, True])
 async def test_an_earlier_palaia_still_reads_the_journal(
-    engine: VaultEngine, store: ConsolidationStore
+    engine: VaultEngine, store: ConsolidationStore, undone: bool
 ) -> None:
     """Its records refuse fields they do not know: what is new stays out of
     the JSON it reads."""
@@ -175,10 +202,14 @@ async def test_an_earlier_palaia_still_reads_the_journal(
         move = {"op": "move", "target": permalink_of(request, "N0"), "folder": "people"}
         return {"action": "plan", "operations": [{**move, "reason": "a person"}]}
 
-    await _harness(engine, store, decide, mode="auto").service.run("work", "manual")
+    harness = _harness(engine, store, decide, mode="auto")
+    run = await harness.service.run("work", "manual")
+    if undone:
+        await harness.service.undo_run(run.id)
 
     with sqlite3.connect(store.path) as db:
         (data,) = db.execute("SELECT data FROM changes").fetchone()
         (counts,) = db.execute("SELECT counts FROM runs").fetchone()
     assert "summary_text" not in data
+    assert store.changes(run.id)[0].summary_text is not None
     assert "judged" not in counts and "found" not in counts

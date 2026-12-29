@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -155,6 +155,11 @@ def _dumped(text: dict[str, Any] | None) -> str | None:
 
 def _loaded(stored: str | None) -> dict[str, Any] | None:
     return None if stored is None else json.loads(stored)
+
+
+def _change(row: sqlite3.Row) -> ChangeRecord:
+    beside = {"undone_at": row["undone_at"], "summary_text": _loaded(row["summary_text"])}
+    return ChangeRecord.model_validate_json(row["data"]).model_copy(update=beside)
 
 
 class ConsolidationStore:
@@ -389,7 +394,7 @@ class ConsolidationStore:
                     self._conn.execute(
                         "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
                         (
-                            record.model_dump_json(exclude={"undone_at"}),
+                            record.model_dump_json(exclude=_BESIDE),
                             int(value),
                             run_id,
                             index,
@@ -442,16 +447,14 @@ class ConsolidationStore:
         """``(vault, change)`` for every change a stop left half-done."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT r.vault, c.data, c.undone_at FROM changes c JOIN runs r "
+                "SELECT r.vault, c.data, c.undone_at, c.summary_text FROM changes c JOIN runs r "
                 "ON r.id = c.run_id WHERE c.pending = 1 AND c.undone_at IS NULL "
                 "ORDER BY c.run_id, c.idx DESC"
             ).fetchall()
         return [
             (
                 row["vault"],
-                ChangeRecord.model_validate_json(row["data"]).model_copy(
-                    update={"undone_at": row["undone_at"]}
-                ),
+                _change(row),
             )
             for row in rows
         ]
@@ -462,15 +465,7 @@ class ConsolidationStore:
                 "SELECT data, undone_at, summary_text FROM changes WHERE run_id = ? ORDER BY idx",
                 (run_id,),
             ).fetchall()
-        records: list[ChangeRecord] = []
-        for row in rows:
-            record = ChangeRecord.model_validate_json(row["data"])
-            beside = {
-                "undone_at": row["undone_at"],
-                "summary_text": _loaded(row["summary_text"]),
-            }
-            records.append(record.model_copy(update=beside))
-        return records
+        return [_change(row) for row in rows]
 
     def next_index(self, run_id: str) -> int:
         """The first journal number no change of ``run_id`` holds yet — also
@@ -542,16 +537,28 @@ class ConsolidationStore:
             )
             self._conn.commit()
 
-    def reopen_left(self, vault: str) -> None:
+    def proposed(self, vault: str) -> set[str]:
+        """The permalinks of every note a run suggested a change of."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT c.data, c.undone_at, c.summary_text FROM changes c JOIN runs r "
+                "ON r.id = c.run_id WHERE r.vault = ?",
+                (vault,),
+            ).fetchall()
+        changes = [_change(row) for row in rows]
+        return {ref for change in changes if change.op == "proposal" for ref in change.targets}
+
+    def reopen_left(self, vault: str, *, keep: Collection[str] = ()) -> None:
         """Forget what was left, and that its notes were seen: the next scan
-        finds those groups again. A signature names its notes' paths."""
+        finds those groups again. A signature names its notes' paths. Those
+        in ``keep`` stay seen."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT signature FROM left_groups WHERE vault = ?", (vault,)
             ).fetchall()
             paths = {
                 part.rpartition("@")[0] for row in rows for part in row["signature"].split("|")
-            }
+            }.difference(keep)
             self._conn.executemany(
                 "DELETE FROM seen WHERE vault = ? AND path = ?", [(vault, p) for p in paths]
             )

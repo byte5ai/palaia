@@ -373,6 +373,7 @@ class ConsolidationService:
             logger.exception("consolidation run %s of %r failed", run.id, run.vault)
             run.state = "failed"
             run.error = str(exc) or type(exc).__name__
+            run.error_text = None
         self._finish(run)
         return run
 
@@ -464,8 +465,10 @@ class ConsolidationService:
             logger.warning("consolidation %s: outside edits not recorded: %s", run.id, exc)
         if self.store.get_state(vault, "prompt") != PROMPT_VERSION:
             # What the model left alone, it left under other instructions:
-            # those groups are judged once more.
-            self.store.reopen_left(vault)
+            # those groups are judged once more. A note with a suggestion
+            # is not: it would get the same one twice.
+            paths = map(engine.path_for_permalink, self.store.proposed(vault))
+            self.store.reopen_left(vault, keep={path for path in paths if path})
             self.store.set_state(vault, "prompt", PROMPT_VERSION)
         scan = await find_candidates(
             engine,
@@ -534,6 +537,7 @@ class ConsolidationService:
                     run.stop("failed", _T.later("run_no_model", detail=detail))
                 break
             self.store.set_state(vault, "paused", None)
+            self.store.set_state(vault, "paused_text", None)
             if session.failed:
                 session_failures += 1
                 unprocessed.update(note.path for note in group.notes)

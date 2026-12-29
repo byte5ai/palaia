@@ -286,6 +286,17 @@ describe("Memories › Consolidation: the journal (SPEC-702)", () => {
     expect(within(row).getByRole("link", { name: "Notiz 9" })).toBeInTheDocument();
   });
 
+  it("never says that nothing needed a change when the model judged nothing", async () => {
+    const counts = { ...COUNTS, merged: 0, moved: 0, left: 0 };
+    hub({ runs: [run({ state: "failed", error: "no sign-in", counts, found: 3, judged: 0 })] });
+    mount();
+
+    const row = (await screen.findAllByRole("listitem"))[0]!;
+    expect(row).toHaveTextContent("This run failed: no sign-in");
+    expect(row).toHaveTextContent("3 more follow the next time.");
+    expect(row).not.toHaveTextContent("No changes needed");
+  });
+
   it("says plainly when nothing ran yet", async () => {
     hub({ runs: [] });
     mount();
