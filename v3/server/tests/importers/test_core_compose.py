@@ -74,9 +74,26 @@ def test_capture_permalink_lives_in_the_inbox() -> None:
 # ----------------------------------------------------------------- titles
 
 
+@pytest.mark.parametrize(
+    ("title", "spelled"),
+    [
+        ("Release 3.1.0-rc4 on 2026-12-29", "Release on 29 December 2026"),
+        ("2026-12-08: Standup", "8 December 2026: Standup"),
+        ("Log 2026-12-08T09:30:00Z start", "Log 8 December 2026 start"),
+        ("Plan 2026-11", "Plan November 2026"),
+        ("Part 2026-99-01 x", "Part x"),
+    ],
+)
+def test_a_date_inside_a_title_is_spelled_out(title: str, spelled: str) -> None:
+    assert safe_title(title, fallback="x") == (spelled, title)
+
+
 def test_safe_title_cuts_volatile_tokens_or_falls_back() -> None:
     assert safe_title("API Gateway", fallback="x") == ("API Gateway", None)
-    assert safe_title("Standup 2026-12-08", fallback="x") == ("Standup", "Standup 2026-12-08")
+    assert safe_title("Standup 2026-12-08", fallback="x") == (
+        "Standup 8 December 2026",
+        "Standup 2026-12-08",
+    )
     assert safe_title("1.5", fallback="Imported entry") == ("Imported entry", "1.5")
     assert safe_title("", fallback="Untitled") == ("Untitled", None)
 
@@ -103,7 +120,7 @@ def test_a_token_that_a_full_stop_hides_is_cut_too() -> None:
 
 
 def test_a_title_in_another_script_survives_the_cut() -> None:
-    assert safe_title("Встреча 2026-11-20", fallback="x")[0] == "Встреча"
+    assert safe_title("Встреча 2026-11-20", fallback="x")[0] == "Встреча 20 November 2026"
 
 
 @pytest.mark.parametrize(
@@ -111,8 +128,8 @@ def test_a_title_in_another_script_survives_the_cut() -> None:
     [
         ("Rent rose from 3.5% to 4.5% in Berlin", "Rent rose from … to … in Berlin"),
         ("192.168.0.1 is the router", "… is the router"),
-        ("Pays $19.99 since 2026-03-05T10:30:00Z", "Pays … since …"),
-        ("Away 2026-03-05 - 2026-03-09 in Rome", "Away … in Rome"),
+        ("Pays $19.99 since 2026-03-05T10:30:00Z", "Pays … since 5 March 2026"),
+        ("Away 2026-03-05 - 2026-03-09 in Rome", "Away 5 March 2026 - 9 March 2026 in Rome"),
         ("Runs 3.0.0-rc5 on 1.5GB", "Runs … on …"),
         ("1.5 - 2.5", "Imported X entry"),
     ],

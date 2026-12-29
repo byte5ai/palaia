@@ -119,6 +119,12 @@ _MONTHS = (
 _YEAR_FIRST_RE = re.compile(r"(\d{4})([-_.])(\d{2})(?:\2(\d{2}))?")
 _DAY_FIRST_RE = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
 
+#: A date inside a longer text, with a time of day written onto it.
+_DATE_IN_TEXT_RE = re.compile(
+    r"(?<![\d.-])(?P<date>\d{4}-\d{2}(?:-\d{2})?)(?![\d-])"
+    r"(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+)
+
 #: Volatility tokens as they read in a slug (§4.1), and how a folder name
 #: spells them so that it stays apart from its neighbours.
 _SLUG_VERSION_RE = re.compile(r"(?<![a-z0-9])v(\d+(?:-\d+)+)(?![a-z0-9])")
@@ -158,6 +164,16 @@ def spelled_date(text: str) -> str | None:
         return None
     year, month, day = found
     return f"{'' if day is None else f'{day} '}{_MONTHS[month - 1]} {year:04d}"
+
+
+def _spell_dates(text: str) -> str:
+    """``text`` with each date in it spelled out, its time of day left out:
+    ``Standup 2026-12-08`` → ``Standup 8 December 2026``."""
+
+    def spell(match: re.Match[str]) -> str:
+        return spelled_date(match.group("date")) or match.group()
+
+    return _DATE_IN_TEXT_RE.sub(spell, text)
 
 
 def folder_segments(name: str) -> list[str]:
@@ -264,11 +280,11 @@ _TITLE_EDGES = " -_.,:;"
 def safe_title(title: str, *, fallback: str, sentence: bool = False) -> tuple[str, str | None]:
     """A title the writer accepts, and the original when it had to change.
 
-    The writer rejects titles with a date or version token (§4.1). A title
-    that is a date and nothing else is spelled out (``2026-12-08`` →
-    ``8 December 2026``, a daily note). Any other token is cut out when that
-    leaves a usable title (``Standup 2026-12-08`` → ``Standup``); otherwise
-    ``fallback`` is used. In a ``sentence`` (a fact, a capture's subject) an
+    The writer rejects titles with a date or version token (§4.1). A
+    date is spelled out (``Standup 2026-12-08`` → ``Standup 8 December
+    2026``), so notes that differ only in it stay apart. Any other token is
+    cut out when that leaves a usable title (``Proj/v1.2`` → ``Proj``);
+    otherwise ``fallback`` is used. In a ``sentence`` (a fact, a capture's subject) an
     ``…`` marks each cut, so it does not read as a different statement
     (``Rent rose from … to … in Berlin``). The second value is the original
     title, to keep as an alias and an ``- [imported-title]`` line, or
@@ -281,7 +297,7 @@ def safe_title(title: str, *, fallback: str, sentence: bool = False) -> tuple[st
     if spelled is not None:
         return spelled, stripped
     # Again while a token is left: a final "." hides one ("to 16.1.").
-    cleaned = stripped
+    cleaned = _spell_dates(stripped)
     while pl.volatility_violations(cleaned):
         cut = _mark_tokens(cleaned) if sentence else _cut_tokens(cleaned)
         if cut == cleaned:

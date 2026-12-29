@@ -86,8 +86,9 @@ All importers:
   fixed key set;
 - give a title the writer rejects (format spec §4.1) one it accepts: a
   title that is only a date is spelled out (`2026-03-05` and `05.03.2026`
-  become `5 March 2026`, `2026-11` becomes `November 2026`); a date or
-  version next to other words is cut (`Standup 2026-12-08` → `Standup`);
+  become `5 March 2026`, `2026-11` becomes `November 2026`), and so is a date
+  next to other words (`Standup 2026-12-08` → `Standup 8 December 2026`); a
+  version next to other words is cut (`Release 3.1.0 notes` → `Release notes`);
   when nothing is left, the title is `Imported <source> entry <hash>`. The
   original stays in the note's `aliases`, so a link or a search by it still
   finds the note, and in an `- [imported-title] <text>` observation line —
