@@ -60,13 +60,13 @@ Auch hier: Ersetze `<paste-your-token>` durch deinen Schlüssel und die Adresse 
 
 ## Bring ihm bei, selbst nachzuschlagen und zu speichern {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die anderen); **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als ZIPs, und sie liegen im palaia-Repository unter [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die Gedächtnis-Verbindung von palaia, als Prompt `palaia-memory`.
+Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die anderen). **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als ZIPs, und sie liegen im palaia-Repository unter [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die Gedächtnis-Verbindung von palaia, als Prompt `palaia-memory`.
 
 Installier das Plugin von palaia: Es bringt alle palaia-Skills in einem Schritt.
 
 1. Füg in Claude Code den Marketplace von palaia hinzu: /plugin marketplace add byte5ai/palaia
 2. Installier das Plugin: /plugin install palaia@palaia — oder führ den Befehl unten in einem Terminal aus.
-3. Starte eine neue Sitzung; die Skills laden sich selbst, wenn eine Aufgabe sie braucht. Nach einem palaia-Release holt /plugin marketplace update palaia die neuen Versionen.
+3. Starte eine neue Sitzung. Die Skills laden sich selbst, wenn eine Aufgabe sie braucht. Nach einem palaia-Release holt /plugin marketplace update palaia die neuen Versionen.
 4. Ohne das Plugin: Leg ~/.claude/skills/<name>/ an und speichere SKILL.md darin, ein Ordner pro Skill. Oder tipp /mcp__<server>__palaia-memory, um den wichtigsten für eine Sitzung aus der Gedächtnis-Verbindung von palaia zu laden.
 
 ```bash

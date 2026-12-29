@@ -11,8 +11,8 @@ Im selben privaten Netzwerk wie dein Hub nimm [ChatGPT Desktop / Codex](/connect
 
 ## Was vorher stimmen muss {#what-has-to-be-true-first}
 
-- **Wenn dein palaia im Modus Privat läuft:** ChatGPT verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein; dein Dashboard bleibt in deinem privaten Netzwerk.
-- **Wenn dein palaia im Modus Cloud oder Öffentlich läuft:** ChatGPT meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder es dir erlauben. Mit einem persönlichen Tarif nimm Codex in der Desktop-App (OpenAI-Hilfe, Stand 2026-12-21).
+- **Wenn dein palaia im Modus Privat läuft:** ChatGPT verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein. Dein Dashboard bleibt in deinem privaten Netzwerk.
+- **Wenn dein palaia im Modus Cloud oder Öffentlich läuft:** ChatGPT meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, Enterprise- oder Edu-Workspace. Dort muss vielleicht ein Admin palaia hinzufügen oder es dir erlauben. Mit einem persönlichen Tarif nimm Codex in der Desktop-App (OpenAI-Hilfe, Stand 2026-12-21).
 
 ## Sobald die Anmeldung an ist {#once-sign-in-is-on}
 
@@ -26,7 +26,7 @@ https://palaia.example.com/mcp/default
 
 ## Bring ihm bei, selbst nachzuschlagen und zu speichern {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die anderen); **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als ZIPs, und sie liegen im palaia-Repository unter [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die Gedächtnis-Verbindung von palaia, als Prompt `palaia-memory`.
+Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die anderen). **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als ZIPs, und sie liegen im palaia-Repository unter [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die Gedächtnis-Verbindung von palaia, als Prompt `palaia-memory`.
 
 Skills und Connectors liegen in einem Plugin-Verzeichnis, das ChatGPT und Codex sich teilen.
 

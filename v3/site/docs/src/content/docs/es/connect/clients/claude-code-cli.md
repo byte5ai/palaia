@@ -60,13 +60,13 @@ Aquí igual: sustituye `<paste-your-token>` por tu clave y la dirección por la 
 
 ## Enséñale a consultar y a guardar cosas por sí sola {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga (**Descargar ZIP** para las apps de Claude, **Descargar SKILL.md** para las demás); **Más skills** tiene las otras. Cada versión las trae también como ZIP, y están en el repositorio de palaia, en [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Una app que muestra prompts MCP también encuentra la principal en la conexión de memoria de palaia, como el prompt `palaia-memory`.
+Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga (**Descargar ZIP** para las apps de Claude, **Descargar SKILL.md** para las demás). **Más skills** tiene las otras. Cada versión las trae también como ZIP, y están en el repositorio de palaia, en [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Una app que muestra prompts MCP también encuentra la principal en la conexión de memoria de palaia, como el prompt `palaia-memory`.
 
 Instala el plugin de palaia: trae todas las skills de palaia en un solo paso.
 
 1. En Claude Code, añade el marketplace de palaia: /plugin marketplace add byte5ai/palaia
 2. Instala el plugin: /plugin install palaia@palaia — o ejecuta el comando de abajo en una terminal.
-3. Empieza una sesión nueva; las skills se cargan solas cuando una tarea las necesita. Tras una nueva versión de palaia, /plugin marketplace update palaia trae las versiones nuevas.
+3. Empieza una sesión nueva. Las skills se cargan solas cuando una tarea las necesita. Tras una nueva versión de palaia, /plugin marketplace update palaia trae las versiones nuevas.
 4. Sin el plugin: crea ~/.claude/skills/<nombre>/ y guarda SKILL.md dentro, una carpeta por skill. O escribe /mcp__<server>__palaia-memory para cargar la principal desde la conexión de memoria de palaia durante una sesión.
 
 ```bash
