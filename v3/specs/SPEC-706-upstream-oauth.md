@@ -225,7 +225,11 @@ list that shows it.
    revealed. The first answer counts; a later one changes nothing. The
    dashboard that started the sign-in asks `POST …/sign-in/finish` (owner
    session) every two seconds and on focus; that call takes the flow out,
-   checks the answer and exchanges the code. An answer nobody picks up ends
+   checks the answer and exchanges the code. A dashboard waiting for the
+   HTTPS callback asks the same way. It names the sign-in it waits for (its
+   `expires_at`), so one completed meanwhile, also by a later start or for
+   another dashboard, counts as complete, and one the service or the owner
+   refused, or that ran out of time, ends the waiting with the reason. An answer nobody picks up ends
    with the flow after 10 minutes.
    The HTTPS callback passes the session gate without a session (only
    `GET`, `HEAD` and `OPTIONS`, `SESSION_OPTIONAL_PATHS`), so that page also
@@ -251,6 +255,10 @@ removing the upstream end every pending flow of that upstream, also one
 whose code exchange is running: its tokens are not stored. `PUT
 …/sign-in/client` carries the issuer and resource shown, like Start, and
 answers `409` the same way.
+With `paste` the client is kept for the loopback address instead of the
+first one the hub has, for a service that takes no other.
+A client registered for a flow that is not complete is kept in memory, while
+an earlier sign-in is in use, and used again by the next start.
 
 Both returns answer with a page that closes its own tab (one inline script,
 allowed by its hash in the page's own policy): the dashboard gives up its
@@ -312,8 +320,11 @@ the install.
   through palaia acts as you"** notice, the scopes a step-up asked for, and
   under **Advanced** (open for a step-up) the scopes as checkboxes
   (preselected as above, nothing else), a field for more scope names and the
-  own-client form (with the return address to register); that form is shown
-  directly when the server needs it. When **Sign in** or saving a client
+  own-client form (with the return address to register, or the loopback
+  one if the service refuses that); that form is shown directly when the
+  server needs it. For a client the owner registered, the dialog names the
+  return address the service must know, and says so when the dashboard is
+  open at another one. When **Sign in** or saving a client
   meets a `409`, the dialog shows the message and the issuer the server
   names now; **Sign in** then confirms that one.
 - **Sign in** opens the service's page in a new tab with that one click: the

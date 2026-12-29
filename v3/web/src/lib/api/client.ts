@@ -1311,6 +1311,9 @@ export interface UpstreamSignInOptions {
   default_scopes: string[];
   registration: "pre-registered" | "dynamic" | "needs-client";
   redirect_uri: string;
+  /** The address to register a client with when the service does not take
+   * `redirect_uri`. */
+  paste_redirect_uri: string;
   return_via: UpstreamSignInReturn;
 }
 
@@ -3127,17 +3130,22 @@ export const api = {
     postJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/complete`, {
       address,
     }),
-  finishUpstreamSignIn: (key: string) =>
-    postJson<UpstreamSignInFinish>(`/api/gateway/upstreams/${seg(key)}/sign-in/finish`, {}),
+  /** `expiresAt`, from the start, says which sign-in the dashboard waits for. */
+  finishUpstreamSignIn: (key: string, expiresAt: number) =>
+    postJson<UpstreamSignInFinish>(`/api/gateway/upstreams/${seg(key)}/sign-in/finish`, {
+      expires_at: expiresAt,
+    }),
   setUpstreamSignInClient: (
     key: string,
     clientId: string,
     clientSecret: string | null,
     seen: UpstreamSignInSeen,
+    paste = false,
   ) =>
     putJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/client`, {
       client_id: clientId,
       client_secret: clientSecret,
+      paste,
       issuer: seen.issuer,
       resource: seen.resource,
     }),

@@ -119,13 +119,16 @@ function changedSinceShown(err: unknown): boolean {
 }
 
 function ClientForm({
+  intro,
   upstreamKey,
-  seen,
+  options,
   onSaved,
   onChanged,
 }: {
+  /** What to do with the return address shown after it. */
+  intro: string;
   upstreamKey: string;
-  seen: UpstreamSignInSeen;
+  options: UpstreamSignInOptions;
   onSaved: () => void;
   /** The dialog shows `message` with where the server signs in now. */
   onChanged: (message: string) => void;
@@ -133,6 +136,8 @@ function ClientForm({
   const t = useMessages(addonSignInMessages);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  // Some services take no address on the internet, or none of a private network.
+  const [paste, setPaste] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,7 +145,9 @@ function ClientForm({
     setSaving(true);
     setError(null);
     try {
-      await api.setUpstreamSignInClient(upstreamKey, clientId.trim(), clientSecret || null, seen);
+      const seen: UpstreamSignInSeen = { issuer: options.issuer, resource: options.resource };
+      const id = clientId.trim();
+      await api.setUpstreamSignInClient(upstreamKey, id, clientSecret || null, seen, paste);
       setClientSecret("");
       onSaved();
     } catch (err) {
@@ -153,6 +160,22 @@ function ClientForm({
 
   return (
     <div className="stack stack--2">
+      <p className="t-sm">
+        {intro}{" "}
+        <code data-testid="redirect-uri">
+          {paste ? options.paste_redirect_uri : options.redirect_uri}
+        </code>
+      </p>
+      {options.redirect_uri === options.paste_redirect_uri ? null : (
+        <label className="checkrow">
+          <input
+            type="checkbox"
+            checked={paste}
+            onChange={(event) => setPaste(event.target.checked)}
+          />
+          {t.addressRefused}
+        </label>
+      )}
       <LabeledInput
         label={t.clientId}
         value={clientId}
@@ -256,9 +279,10 @@ export function SignInDialog({
   const done = useCallback(() => {
     closeTab();
     window.focus();
-    toast.show(t.signedInToast(name));
+    // An import goes on right here; no AI app got tools to tell about.
+    if (shared) toast.show(t.signedInToast(name));
     onSignedIn();
-  }, [closeTab, toast, t, name, onSignedIn]);
+  }, [closeTab, toast, t, name, shared, onSignedIn]);
 
   // The page around the dialog may render again while the hub finishes the
   // sign-in; its answer must still reach the callback of the moment.
@@ -275,16 +299,14 @@ export function SignInDialog({
   const asking = useRef(false);
   useEffect(() => {
     if (!started || started.return_via === "paste") return;
-    const publicReturn = started.return_via === "public";
+    const expiresAt = started.expires_at;
     let over = false;
     async function ask() {
       if (asking.current) return;
       asking.current = true;
       try {
-        const signedIn = publicReturn
-          ? !(await api.finishUpstreamSignIn(key)).waiting
-          : (await api.getUpstreamSignIn(key)).state === "signed_in";
-        if (signedIn && !over) {
+        const { waiting } = await api.finishUpstreamSignIn(key, expiresAt);
+        if (!waiting && !over) {
           over = true;
           latestDone.current();
         }
@@ -336,8 +358,9 @@ export function SignInDialog({
 
   async function start(pasteInstead = false) {
     if (!seen) return;
-    // Before anything is awaited: later the browser would block the tab.
-    tab.current ??= openServiceTab(t.starting);
+    // Before anything is awaited: later the browser would block the tab. With
+    // a pasted address the owner first reads what to do, then opens the page.
+    if (!pasteInstead) tab.current ??= openServiceTab(t.starting);
     setBusy("start");
     setError(null);
     try {
@@ -515,17 +538,13 @@ export function SignInDialog({
 
             {needsClient ? (
               <Callout tone="info" title={t.clientTitle}>
-                <div className="stack stack--2">
-                  <p>
-                    {t.clientText} <code data-testid="redirect-uri">{options.redirect_uri}</code>
-                  </p>
-                  <ClientForm
-                    upstreamKey={key}
-                    seen={{ issuer: options.issuer, resource: options.resource }}
-                    onSaved={load}
-                    onChanged={changed}
-                  />
-                </div>
+                <ClientForm
+                  intro={t.clientText}
+                  upstreamKey={key}
+                  options={options}
+                  onSaved={load}
+                  onChanged={changed}
+                />
               </Callout>
             ) : (
               <Disclosure summary={t.advanced} defaultOpen={stepUp.length > 0}>
@@ -560,42 +579,47 @@ export function SignInDialog({
                     onChange={(event) => setExtra(event.target.value)}
                   />
                   {options.registration === "pre-registered" ? (
-                    <p className="t-sm t-muted">
-                      {t.usesOwnClient}{" "}
-                      <IconButton
-                        title={t.removeClient}
-                        className="iconbtn--danger"
-                        onClick={() => void forgetClient()}
-                        disabled={busy === "client"}
-                      >
-                        <TrashIcon className="icon" />
-                      </IconButton>
-                    </p>
+                    <div className="stack stack--2 t-sm t-muted">
+                      <p>
+                        {t.usesOwnClient}{" "}
+                        <IconButton
+                          title={t.removeClient}
+                          className="iconbtn--danger"
+                          onClick={() => void forgetClient()}
+                          disabled={busy === "client"}
+                        >
+                          <TrashIcon className="icon" />
+                        </IconButton>
+                      </p>
+                      <p>
+                        {t.returnsTo} <code>{options.redirect_uri}</code>
+                      </p>
+                      {options.return_via === "dashboard" &&
+                      !options.redirect_uri.startsWith(`${window.location.origin}/`) ? (
+                        <p>{t.returnsElsewhere}</p>
+                      ) : null}
+                    </div>
                   ) : (
                     <Disclosure summary={t.ownClient}>
-                      <div className="stack stack--2">
-                        <p className="t-sm">
-                          {t.ownClientText} <code>{options.redirect_uri}</code>
-                        </p>
-                        <ClientForm
-                          upstreamKey={key}
-                          seen={{ issuer: options.issuer, resource: options.resource }}
-                          onSaved={load}
-                          onChanged={changed}
-                        />
-                      </div>
+                      <ClientForm
+                        intro={t.ownClientText}
+                        upstreamKey={key}
+                        options={options}
+                        onSaved={load}
+                        onChanged={changed}
+                      />
                     </Disclosure>
                   )}
                 </div>
               </Disclosure>
             )}
-            {error ? (
-              <p className="field__error" role="alert">
-                {error}
-              </p>
-            ) : null}
           </>
         )}
+        {error ? (
+          <p className="field__error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
     </Dialog>
   );

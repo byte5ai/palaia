@@ -716,7 +716,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         redirect_uri: "https://hub.example.com/cb",
         return_via: "dashboard",
       } as never);
-      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "sign_in_needed" } as never);
+      vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true } as never);
       // The browser blocks the tab here: the dialog has the link instead.
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       await choose();
@@ -840,7 +840,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         redirect_uri: "https://hub.example.com/cb",
         return_via: "dashboard",
       } as never);
-      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "signed_in" } as never);
+      vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: false } as never);
       const probe = vi.spyOn(api, "probeGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
       if (madeHere) enter();

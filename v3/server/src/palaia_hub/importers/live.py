@@ -41,6 +41,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..i18n import Text
+from .live_messages import LIVE_MESSAGES as _T
+
 if TYPE_CHECKING:
     from .api_live import ApiReader
 
@@ -59,7 +62,15 @@ MAX_ROUNDS = 5
 
 
 class LiveImportError(ValueError):
-    """A live import that cannot go on, with what to do, for the user."""
+    """A live import that cannot go on, with what to do, for the user.
+
+    palaia's own words are a :class:`~palaia_hub.i18n.Text`, put into the
+    language current when it is shown (a job keeps it, :mod:`.jobs`); a
+    ``str`` is what the service said.
+    """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(message)
 
 
 class ToolAnswerError(LiveImportError):
@@ -112,9 +123,7 @@ class LiveServer:
             except Exception as exc:  # noqa: BLE001 - any transport failure
                 if attempt + 1 == CALL_ATTEMPTS:
                     raise LiveImportError(
-                        f"The connection to {self.name} failed while palaia was reading from "
-                        f"it ({type(exc).__name__}). Nothing was imported. Check that it is "
-                        f"running, then check again."
+                        _T.later("connection_failed", name=self.name, reason=type(exc).__name__)
                     ) from exc
                 logger.warning("live import: %s failed (%s), trying again", tool, type(exc))
                 await asyncio.sleep(RETRY_DELAYS[attempt])
@@ -163,10 +172,7 @@ def api_readers() -> dict[str, ApiReader]:
 def get_reader(source: str) -> LiveReader:
     reader = readers().get(source)
     if reader is None:
-        raise LiveImportError(
-            f"palaia cannot read {source!r} directly from a running service. "
-            f"Import its export file instead."
-        )
+        raise LiveImportError(_T.later("no_reader", source=source))
     return reader
 
 
@@ -184,8 +190,7 @@ def open_reader(source: str, server: LiveServer) -> LiveReader:
     if tools is None:
         missing = sorted(reader.tool_sets[0] - set(server.offered))
         raise LiveImportError(
-            f"{server.name} does not offer what palaia needs to read it ({', '.join(missing)}). "
-            f"Check that the address belongs to the tool you chose and that the tool is up to date."
+            _T.later("tools_missing", name=server.name, missing=", ".join(missing))
         )
     server.allowed = tools
     return reader
@@ -315,11 +320,7 @@ async def whole_listing(
                 repeats += 1
                 steady = False
                 if repeats > 1 or (not moved and (keys == before or not page.last)):
-                    raise LiveImportError(
-                        f"{name} gives the same entries again instead of the next ones, so "
-                        f"palaia cannot read it to its end and imported nothing rather than a "
-                        f"part. Update it, then check again."
-                    )
+                    raise LiveImportError(_T.later("repeats", name=name))
             else:
                 repeats = 0
             before = keys
@@ -338,18 +339,12 @@ async def whole_listing(
             short = (len(listed), totals[-1])
         elif filled <= 1 or (number_of_pass and not fresh):
             return
-    raise LiveImportError(
-        f"{name} kept changing while palaia was reading it, so palaia imported nothing rather "
-        f"than a part. Check again when nothing is being written there."
-    )
+    raise LiveImportError(_T.later("kept_changing", name=name))
 
 
 def too_few(name: str, read: int, total: int) -> LiveImportError:
     """The service gave fewer entries than it counts."""
-    return LiveImportError(
-        f"{name} counts {total} entries but gave palaia only {read}, so palaia imported nothing "
-        f"rather than a part. If something was deleted there meanwhile, check again."
-    )
+    return LiveImportError(_T.later("too_few", name=name, total=total, read=read))
 
 
 __all__ = [

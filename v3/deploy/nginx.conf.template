@@ -277,6 +277,11 @@ http {
             client_max_body_size 1024m;
         }
 
+        # palaia's icon, for AI apps that show the one of a connector's
+        # address (issue #837). Two files of the build, nothing else of it.
+        location = /favicon.ico { root /opt/palaia/dashboard; }
+        location = /favicon.svg { root /opt/palaia/dashboard; }
+
         location / {
             default_type text/plain;
             return 404 "Not found. This address serves palaia's AI connection only.\n";

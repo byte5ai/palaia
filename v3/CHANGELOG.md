@@ -10,6 +10,29 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc4 — 2026-12-29
+
+- **The direct import reads basic-memory behind another server.** Where a server
+  in front passes answers on in its own wrapping, every try ended with "could
+  not read its list of projects completely".
+- **Signing in takes one click.** "Connect" on the import page and "Sign in" at an
+  add-on open the service's page in a new tab right away; the tab closes itself
+  afterwards, and the import reads on without another click. Choosing the access
+  and using your own client moved under "Advanced".
+- **The sign-in dialog no longer waits for nothing or starts over by mistake.** It
+  says so when you declined or the time ran out, sees a sign-in completed from
+  another open dashboard, and names the reason when pasting the address is
+  refused, too.
+- **More services accept palaia:** if a service refuses the return address, palaia
+  tries the next one whatever error it answers with. A client you registered
+  yourself can use the pasted address, and the dialog shows the return address
+  the service must know.
+- **Why a direct import failed** is said in the language of your dashboard.
+- **An open dashboard follows an update of palaia:** it says that a new version is
+  there and loads it when you go to the next page.
+- **palaia's icon is available at its public address**, for AI apps that show the
+  icon of a connector's address.
+
 ## 3.1.0-rc3 — 2026-12-29
 
 - **Signing in to an outside service finishes by itself.** Where palaia can be

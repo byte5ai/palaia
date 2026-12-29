@@ -1361,10 +1361,9 @@ async def register_client(
     document = _json_object(response)
     if response.status_code not in (200, 201) or document is None:
         code = known_error(document.get("error")) if document else None
-        refused = (
-            RegistrationRefusedError if response.status_code in (400, 403, 422) else OAuthError
-        )
-        raise refused(
+        # Whatever the status: some services answer an address they do not
+        # take with a 401, a 409 or a 500.
+        raise RegistrationRefusedError(
             _T.later(
                 "registration_refused",
                 issuer=server.issuer,

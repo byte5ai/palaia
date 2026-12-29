@@ -71,6 +71,8 @@ class OAuthFixture:
     dcr: bool = True
     #: Whether ``/register`` takes only loopback redirect addresses.
     loopback_only: bool = False
+    #: The status it refuses another one with.
+    refuses_with: int = 400
     #: Whether authorization responses carry ``iss``.
     send_iss: bool = True
     #: ``expires_in`` of every access token issued.
@@ -163,7 +165,7 @@ class OAuthFixture:
         body = await request.json()
         self.registrations.append(body)
         if self.loopback_only and not body["redirect_uris"][0].startswith("http://127.0.0.1"):
-            return JSONResponse({"error": "invalid_redirect_uri"}, status_code=400)
+            return JSONResponse({"error": "invalid_redirect_uri"}, status_code=self.refuses_with)
         client_id = f"client-{secrets.token_hex(4)}"
         self.clients[client_id] = list(body["redirect_uris"])
         return JSONResponse(

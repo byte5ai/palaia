@@ -27,10 +27,12 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
+from ..i18n import Text
 from ..netroute.transport import routed_client
 from ..upstream.service import is_header_text, one_line
 from . import live
 from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress, too_few, total_of
+from .live_messages import LIVE_MESSAGES as _T
 
 logger = logging.getLogger("palaia_hub.importers.api_live")
 
@@ -138,10 +140,7 @@ class ApiService:
                 failed += 1
                 if failed == CALL_ATTEMPTS:
                     raise LiveImportError(
-                        f"palaia could not reach {self.name} ({one_line(exc)}). "
-                        f"Nothing was "
-                        f"imported. Check the address and that the service is running, then "
-                        f"check again."
+                        _T.later("service_unreachable", name=self.name, reason=one_line(exc))
                     ) from exc
                 logger.warning("live import: %s failed (%s), trying again", path, type(exc))
                 await asyncio.sleep(live.RETRY_DELAYS[failed - 1])
@@ -182,9 +181,11 @@ class ApiService:
                     data += piece
                     if len(data) > MAX_ANSWER_BYTES:
                         raise LiveImportError(
-                            f"{self.name} sent more than palaia takes in one answer "
-                            f"({MAX_ANSWER_BYTES // (1024 * 1024)} MB). Import its export "
-                            f"files instead."
+                            _T.later(
+                                "answer_too_big",
+                                name=self.name,
+                                mb=MAX_ANSWER_BYTES // (1024 * 1024),
+                            )
                         )
                 return response.status_code, response.headers, bytes(data)
         raise self.unexpected()
@@ -206,50 +207,24 @@ class ApiService:
         if target.path.rstrip("/").endswith(path.rstrip("/")):
             place = target.path.rstrip("/").removesuffix(path.rstrip("/")).rstrip("/")
             if at + place != base:
-                known = place in ("", urlsplit(base).path.rstrip("/"))
-                where, new = (
-                    (at + place, "the new address,")
-                    if known
-                    else (f"another path on {at}", "it, look up the new address,")
-                )
-                return LiveImportError(
-                    f"{self.name} has moved: it sends palaia on to {where} ({status}). palaia "
-                    f"does not follow, so that your key goes only to an address you entered. "
-                    f"Nothing was imported. If you trust {new} start a new import and enter it."
-                )
-        return LiveImportError(
-            f"{self.name} sends palaia on to {at} ({status}) instead of answering, "
-            f"as a sign-in page or another website does. Nothing was imported. Enter the "
-            f"address of the tool's API in a new import."
-        )
+                if place in ("", urlsplit(base).path.rstrip("/")):
+                    moved = _T.later("moved", name=self.name, address=at + place, status=status)
+                else:
+                    moved = _T.later("moved_elsewhere", name=self.name, address=at, status=status)
+                return LiveImportError(moved)
+        return LiveImportError(_T.later("sent_on", name=self.name, address=at, status=status))
 
     def _refusal(self, status: int) -> LiveImportError:
         if status in (401, 403):
-            return LiveImportError(
-                f"{self.name} refused the access key ({status}). Check that the key is complete, "
-                f"still valid and may read everything, then check again."
-            )
+            return LiveImportError(_T.later("key_refused", name=self.name, status=status))
         if status == 404:
-            return _NotFoundError(
-                f"{self.name} does not know what palaia asked for (404). Check that the address "
-                f"belongs to the tool you chose and that the tool is up to date."
-            )
+            return _NotFoundError(_T.later("not_found", name=self.name))
         if status == 429:
-            return LiveImportError(
-                f"{self.name} takes no more requests at the moment (429). Nothing was imported. "
-                f"Check again later."
-            )
-        return LiveImportError(
-            f"{self.name} answered with an error ({status}). Nothing was imported. Check again "
-            f"later, or import its export file instead."
-        )
+            return LiveImportError(_T.later("too_many_requests", name=self.name))
+        return LiveImportError(_T.later("service_error", name=self.name, status=status))
 
     def unexpected(self) -> LiveImportError:
-        return LiveImportError(
-            f"{self.name} answered differently than palaia expects, so palaia imported nothing "
-            f"rather than a part. Check that the address belongs to the tool you chose, or "
-            f"import its export file instead."
-        )
+        return LiveImportError(_T.later("unexpected", name=self.name))
 
     def records(self, answer: Any, key: str) -> list[Any]:
         """The list under ``key`` of a page, or the refusal to guess."""
@@ -333,7 +308,7 @@ def plain_base(address: str) -> str:
     return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
 
 
-def address_problem(address: str) -> str | None:
+def address_problem(address: str) -> Text | None:
     """Why ``address`` is none palaia can ask, or ``None``."""
     try:
         parts = urlsplit(address.strip())
@@ -342,9 +317,9 @@ def address_problem(address: str) -> str | None:
     except ValueError:
         usable = False
     if not usable:
-        return "This is not a web address. Enter one that starts with https:// or http://."
+        return _T.later("no_web_address")
     if parts.username is not None or parts.password is not None:
-        return "Leave the user name and password out of the address; enter the key in its field."
+        return _T.later("address_with_login")
     return None
 
 
@@ -360,9 +335,7 @@ async def open_service(
     hub's network route."""
     if key and not is_header_text(key):
         # The HTTP client would refuse it with an error that quotes it.
-        raise LiveImportError(
-            "The access key holds characters no key has. Copy it again and start a new import."
-        )
+        raise LiveImportError(_T.later("key_unusable"))
     client = routed_client(
         headers={"User-Agent": "palaia-import", **(reader.headers(key) if key else {})},
         timeout=TIMEOUT,

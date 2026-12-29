@@ -214,6 +214,7 @@ class ImportJobOut(BaseModel):
     @classmethod
     def of(cls, job: ImportJob) -> ImportJobOut:
         data = job.to_json()
+        data["error"] = job.error_shown()
         modified = job.upload_modified
         data["upload_last_modified"] = round(modified * 1000) if modified is not None else None
         return cls.model_validate(data)
