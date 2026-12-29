@@ -6,7 +6,7 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "a02b800757"
-  four-ways-in: "4b04fabc49"
+  four-ways-in: "188667febc"
   every-source: "82fd4c14db"
 ---
 
