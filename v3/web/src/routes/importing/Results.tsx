@@ -363,16 +363,20 @@ function KeepConnection({ server, tool }: { server: string; tool: Tool | null })
 export function Trouble({
   title,
   text,
+  when,
   children,
 }: {
   title: string;
   text: ReactNode;
+  /** When it went wrong: an old trouble must not read like a new one. */
+  when?: string;
   children: ReactNode;
 }) {
   return (
     <div className="card import-stage" role="alert">
       <h2 className="import-stage__title">{title}</h2>
       <p className="t-muted import-stage__text">{text}</p>
+      {when ? <p className="t-meta">{when}</p> : null}
       <div className="row row--wrap import-stage__actions">{children}</div>
     </div>
   );

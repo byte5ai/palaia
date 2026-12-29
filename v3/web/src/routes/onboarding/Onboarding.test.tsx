@@ -478,7 +478,7 @@ describe("first-run setup", () => {
         latency_ms: null,
         error:
           `${host} does not lead anywhere yet (its name does not resolve). A new public ` +
-          "address can take a few minutes; check again shortly.",
+          "address can take a few minutes. Check again shortly.",
         error_code: "not_resolving",
         error_params: { host },
         checks: [],
@@ -492,7 +492,7 @@ describe("first-run setup", () => {
       expect(
         screen.getByText(
           `${host} doesn't lead anywhere yet (its name is not known yet). A new public ` +
-            "address can take a few minutes; check again shortly.",
+            "address can take a few minutes. Check again shortly.",
         ),
       ).toBeInTheDocument();
     } finally {
@@ -1412,7 +1412,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
         `${PUBLIC}/ hat mit HTTP 302 (eine Weiterleitung auf https://login.example.com/) ` +
           "geantwortet, statt abzulehnen. palaia kann also nicht bestätigen, dass das Dashboard " +
           "privat bleibt. Richte den Tunnel auf palaias Cloud-Eingang (Port 8422 auf dem " +
-          "Server); der lehnt das ab.",
+          "Server). Der lehnt das ab.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/could not confirm|answered HTTP/i)).not.toBeInTheDocument();

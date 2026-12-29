@@ -43,6 +43,17 @@ import { type SignInTarget } from "./addonSignInState";
 const RETURN_POLL_MS = 2000;
 
 /** The sign-in state pill and the Sign in / Sign out buttons of one row. */
+/** The state of a sign-in the service still waits for; nothing when it is fine. */
+export function SignInState({ signIn }: { signIn: SignInTarget["signIn"] }) {
+  const t = useMessages(addonSignInMessages);
+  if (!signIn || signIn.state === "signed_in") return null;
+  return (
+    <StatusPill tone="warn" title={signIn.detail}>
+      {signIn.state === "step_up_needed" ? t.moreAccess : t.signInNeeded}
+    </StatusPill>
+  );
+}
+
 export function SignInControls({
   target,
   onSignIn,
@@ -76,14 +87,9 @@ export function SignInControls({
   return (
     <>
       {signIn.state === "signed_in" ? null : (
-        <>
-          <StatusPill tone="warn" title={signIn.detail}>
-            {signIn.state === "step_up_needed" ? t.moreAccess : t.signInNeeded}
-          </StatusPill>
-          <Button size="sm" variant="primary" onClick={() => onSignIn(target)}>
-            {t.signIn}
-          </Button>
-        </>
+        <Button size="sm" variant="primary" onClick={() => onSignIn(target)}>
+          {t.signIn}
+        </Button>
       )}
       {/* A server that asks for more access still holds a sign-in: the
           owner can end it without first granting what it asks for. */}

@@ -57,6 +57,7 @@ function job(overrides: Partial<ImportJob> = {}): ImportJob {
     candidates: null,
     resumed: 0,
     created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T10:00:00Z",
     finished_at: null,
     ...overrides,
   };
@@ -941,6 +942,8 @@ describe("Memories › Import (issue 739, 782)", () => {
         await screen.findByText("The connection to My notes failed", {}, { timeout: 3000 }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+      // An old trouble must not read like a new one.
+      expect(screen.getByText(/^Last tried: .*\d/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Read again" }));
       await waitFor(() => expect(calls.preview).toHaveBeenCalledTimes(2));
     });

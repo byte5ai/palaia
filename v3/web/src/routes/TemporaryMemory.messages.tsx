@@ -20,7 +20,7 @@ export const temporaryMemoryMessages = defineMessages("temporaryMemory", {
     purposePlaceholder: "Research for the Lisbon trip",
     purposeHint: "AI apps use this to choose the right memory.",
     daysLabel: "Due in days",
-    daysHint: "palaia only marks it as overdue; nothing closes by itself.",
+    daysHint: "palaia only marks it as overdue. Nothing closes by itself.",
 
     copied: (n: number, target: string) =>
       `Copied ${n} ${n === 1 ? "note" : "notes"} into ${target}.`,
@@ -65,12 +65,12 @@ export const temporaryMemoryMessages = defineMessages("temporaryMemory", {
     namePlaceholder: "trip-lisbon",
     nameHint: "Kleinbuchstaben, Ziffern und Bindestriche, z. B. trip-lisbon.",
     nameError:
-      "Nimm Kleinbuchstaben, Ziffern und Bindestriche; am Anfang steht ein Buchstabe oder eine Ziffer.",
+      "Nimm Kleinbuchstaben, Ziffern und Bindestriche. Am Anfang steht ein Buchstabe oder eine Ziffer.",
     purposeLabel: "Wofür es ist",
     purposePlaceholder: "Recherche für die Lissabon-Reise",
     purposeHint: "KI-Apps wählen damit das passende Gedächtnis.",
     daysLabel: "Fällig in Tagen",
-    daysHint: "palaia markiert es nur als überfällig; nichts schließt sich von selbst.",
+    daysHint: "palaia markiert es nur als überfällig. Nichts schließt sich von selbst.",
 
     copied: (n: number, target: string) =>
       `${n} ${n === 1 ? "Notiz" : "Notizen"} nach ${target} kopiert.`,
@@ -120,7 +120,7 @@ export const temporaryMemoryMessages = defineMessages("temporaryMemory", {
     purposePlaceholder: "Investigación para el viaje a Lisboa",
     purposeHint: "Las apps de IA lo usan para elegir la memoria adecuada.",
     daysLabel: "Vence en días",
-    daysHint: "palaia solo la marca como vencida; nada se cierra solo.",
+    daysHint: "palaia solo la marca como vencida. Nada se cierra solo.",
 
     copied: (n: number, target: string) =>
       `${n} ${n === 1 ? "nota copiada" : "notas copiadas"} a ${target}.`,
@@ -170,7 +170,7 @@ export const temporaryMemoryMessages = defineMessages("temporaryMemory", {
     purposePlaceholder: "Recherches pour le voyage à Lisbonne",
     purposeHint: "Les apps d'IA s'en servent pour choisir la bonne mémoire.",
     daysLabel: "Échéance en jours",
-    daysHint: "palaia la marque seulement comme en retard ; rien ne se ferme tout seul.",
+    daysHint: "palaia la marque seulement comme en retard. Rien ne se ferme tout seul.",
 
     copied: (n: number, target: string) =>
       `${n} ${n <= 1 ? "note copiée" : "notes copiées"} dans ${target}.`,
@@ -219,7 +219,7 @@ export const temporaryMemoryMessages = defineMessages("temporaryMemory", {
     purposePlaceholder: "Ricerche per il viaggio a Lisbona",
     purposeHint: "Le app di AI lo usano per scegliere la memoria giusta.",
     daysLabel: "Scade tra (giorni)",
-    daysHint: "palaia la segna solo come scaduta; niente si chiude da solo.",
+    daysHint: "palaia la segna solo come scaduta. Niente si chiude da solo.",
 
     copied: (n: number, target: string) =>
       `${n} ${n === 1 ? "nota copiata" : "note copiate"} in ${target}.`,

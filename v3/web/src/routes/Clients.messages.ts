@@ -41,7 +41,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     desktopDescription: "Download the Claude Desktop extension, then open it.",
     desktopStepsUnknown:
       "Claude Desktop shows palaia’s address. Click Install. Without palaia’s sign-in the " +
-      "file brings a new access key; with sign-in on, a browser window opens the first " +
+      "file brings a new access key. With sign-in on, a browser window opens the first " +
       "time Claude Desktop uses palaia: sign in with your palaia account and choose Allow.",
     desktopStepsSignIn:
       "Claude Desktop shows palaia’s address. Click Install. The first time Claude " +
@@ -69,7 +69,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     needsCloudTitle: (app: string) => `${app} needs Cloud mode`,
     setUpCloudMode: "Set up Cloud mode",
     needsCloudBody: (app: string) =>
-      `${app} connects from the internet. Set up Cloud mode to give it a public address; your dashboard stays private.`,
+      `${app} connects from the internet. Set up Cloud mode to give it a public address. Your dashboard stays private.`,
     connectsFromInternetTitle: (app: string) => `${app} connects from the internet`,
     needsSignInTitle: (app: string) => `${app} needs sign-in for AI apps`,
     openAccess: "Open Access & sign-in",
@@ -128,7 +128,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     desktopDescription: "Lade die Erweiterung für Claude Desktop herunter und öffne sie.",
     desktopStepsUnknown:
       "Claude Desktop zeigt die Adresse von palaia. Klick auf „Installieren“. Ohne die " +
-      "Anmeldung von palaia enthält die Datei einen neuen Zugangsschlüssel; ist die Anmeldung " +
+      "Anmeldung von palaia enthält die Datei einen neuen Zugangsschlüssel. Ist die Anmeldung " +
       "an, öffnet sich beim ersten Mal, wenn Claude Desktop palaia nutzt, ein Browserfenster: " +
       "Melde dich mit deinem palaia-Konto an und wähle „Erlauben“.",
     desktopStepsSignIn:
@@ -157,7 +157,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     needsCloudTitle: (app: string) => `${app} braucht den Cloud-Modus`,
     setUpCloudMode: "Cloud-Modus einrichten",
     needsCloudBody: (app: string) =>
-      `${app} verbindet sich über das Internet. Richte den Cloud-Modus ein, damit es eine öffentliche Adresse bekommt; dein Dashboard bleibt privat.`,
+      `${app} verbindet sich über das Internet. Richte den Cloud-Modus ein, damit es eine öffentliche Adresse bekommt. Dein Dashboard bleibt privat.`,
     connectsFromInternetTitle: (app: string) => `${app} verbindet sich über das Internet`,
     needsSignInTitle: (app: string) => `${app} braucht die Anmeldung für KI-Apps`,
     openAccess: "Zugang & Anmeldung öffnen",
@@ -216,7 +216,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     desktopDescription: "Descarga la extensión de Claude Desktop y ábrela.",
     desktopStepsUnknown:
       "Claude Desktop muestra la dirección de palaia. Haz clic en Instalar. Sin el inicio de " +
-      "sesión de palaia, el archivo trae una clave de acceso nueva; con el inicio de sesión " +
+      "sesión de palaia, el archivo trae una clave de acceso nueva. Con el inicio de sesión " +
       "activado, la primera vez que Claude Desktop use palaia se abre una ventana del " +
       "navegador: inicia sesión con tu cuenta de palaia y elige Permitir.",
     desktopStepsSignIn:
@@ -245,7 +245,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     needsCloudTitle: (app: string) => `${app} necesita el modo Nube`,
     setUpCloudMode: "Configurar el modo Nube",
     needsCloudBody: (app: string) =>
-      `${app} se conecta desde internet. Configura el modo Nube para darle una dirección pública; tu panel sigue siendo privado.`,
+      `${app} se conecta desde internet. Configura el modo Nube para darle una dirección pública. Tu panel sigue siendo privado.`,
     connectsFromInternetTitle: (app: string) => `${app} se conecta desde internet`,
     needsSignInTitle: (app: string) => `${app} necesita el inicio de sesión para apps de IA`,
     openAccess: "Abrir Acceso e inicio de sesión",
@@ -304,7 +304,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     desktopDescription: "Télécharge l'extension de Claude Desktop, puis ouvre-la.",
     desktopStepsUnknown:
       "Claude Desktop affiche l'adresse de palaia. Clique sur Installer. Sans la connexion " +
-      "de palaia, le fichier apporte une nouvelle clé d'accès ; avec la connexion activée, " +
+      "de palaia, le fichier apporte une nouvelle clé d'accès. Avec la connexion activée, " +
       "une fenêtre de navigateur s'ouvre la première fois que Claude Desktop utilise palaia : " +
       "connecte-toi avec ton compte palaia et choisis Autoriser.",
     desktopStepsSignIn:
@@ -333,7 +333,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     needsCloudTitle: (app: string) => `${app} demande le mode Cloud`,
     setUpCloudMode: "Configurer le mode Cloud",
     needsCloudBody: (app: string) =>
-      `${app} se connecte depuis internet. Configure le mode Cloud pour lui donner une adresse publique ; ton tableau de bord reste privé.`,
+      `${app} se connecte depuis internet. Configure le mode Cloud pour lui donner une adresse publique. Ton tableau de bord reste privé.`,
     connectsFromInternetTitle: (app: string) => `${app} se connecte depuis internet`,
     needsSignInTitle: (app: string) => `${app} demande la connexion pour les apps d'IA`,
     openAccess: "Ouvrir Accès et connexion",
@@ -392,7 +392,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     desktopDescription: "Scarica l'estensione di Claude Desktop, poi aprila.",
     desktopStepsUnknown:
       "Claude Desktop mostra l'indirizzo di palaia. Clicca su Installa. Senza l'accesso di " +
-      "palaia il file porta con sé una nuova chiave di accesso; con l'accesso attivo, la " +
+      "palaia il file porta con sé una nuova chiave di accesso. Con l'accesso attivo, la " +
       "prima volta che Claude Desktop usa palaia si apre una finestra del browser: accedi " +
       "con il tuo account palaia e scegli Consenti.",
     desktopStepsSignIn:
@@ -421,7 +421,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     needsCloudTitle: (app: string) => `${app} richiede la modalità Cloud`,
     setUpCloudMode: "Configura la modalità Cloud",
     needsCloudBody: (app: string) =>
-      `${app} si collega da internet. Configura la modalità Cloud per dargli un indirizzo pubblico; la tua dashboard resta privata.`,
+      `${app} si collega da internet. Configura la modalità Cloud per dargli un indirizzo pubblico. La tua dashboard resta privata.`,
     connectsFromInternetTitle: (app: string) => `${app} si collega da internet`,
     needsSignInTitle: (app: string) => `${app} richiede l'accesso per le app di AI`,
     openAccess: "Apri Accesso e login",

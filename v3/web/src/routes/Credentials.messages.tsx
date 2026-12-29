@@ -124,7 +124,7 @@ export const credentialsMessages = defineMessages("credentials", {
       "The name the service expects the key under in the address, as its documentation names it, like api_key in ?api_key=…",
     envVars: "Environment variables",
     envHint:
-      "Where programs on your devices look for this key. They get a stand-in value; palaia puts the real key in on the way out.",
+      "Where programs on your devices look for this key. They get a stand-in value. palaia puts the real key in on the way out.",
 
     // The key
     keyTitle: "The key",
@@ -132,9 +132,9 @@ export const credentialsMessages = defineMessages("credentials", {
     newValueSaved: "New value saved.",
     valueSaved: "Value saved.",
     enteredAgo: (when: string) =>
-      `Entered ${when}. It is never shown again; to change it, enter a new one.`,
+      `Entered ${when}. It is never shown again. To change it, enter a new one.`,
     notEntered:
-      "Not entered yet. Paste it from the service's settings page; it is stored encrypted and never shown again.",
+      "Not entered yet. Paste it from the service's settings page. It is stored encrypted and never shown again.",
     replaceValue: "Replace value",
     saveValue: "Save value",
 
@@ -192,7 +192,7 @@ export const credentialsMessages = defineMessages("credentials", {
     removed: (name: string) => `Removed ${name}.`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeText:
-      "Everything that uses it stops working. The key is deleted from palaia; it stays valid at the service until you revoke it there.",
+      "Everything that uses it stops working. The key is deleted from palaia. It stays valid at the service until you revoke it there.",
 
     // The journal
     colWhen: "When",
@@ -259,16 +259,16 @@ export const credentialsMessages = defineMessages("credentials", {
       "Der Name, unter dem der Dienst den Schlüssel in der Adresse erwartet, so wie ihn seine Doku nennt, etwa api_key in ?api_key=…",
     envVars: "Umgebungsvariablen",
     envHint:
-      "Wo Programme auf deinen Geräten nach diesem Schlüssel suchen. Sie bekommen einen Platzhalter; palaia setzt den echten Schlüssel erst auf dem Weg nach draußen ein.",
+      "Wo Programme auf deinen Geräten nach diesem Schlüssel suchen. Sie bekommen einen Platzhalter. palaia setzt den echten Schlüssel erst auf dem Weg nach draußen ein.",
 
     keyTitle: "Der Schlüssel",
     keyDescription: "Nur schreibbar: Du kannst ihn ersetzen, aber nie lesen.",
     newValueSaved: "Neuer Wert gespeichert.",
     valueSaved: "Wert gespeichert.",
     enteredAgo: (when: string) =>
-      `${fullStop(`Eingegeben ${when}`)} Er wird nie wieder angezeigt; um ihn zu ändern, gib einen neuen ein.`,
+      `${fullStop(`Eingegeben ${when}`)} Er wird nie wieder angezeigt. Um ihn zu ändern, gib einen neuen ein.`,
     notEntered:
-      "Noch nicht eingegeben. Füge ihn von der Einstellungsseite des Dienstes ein; er wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "Noch nicht eingegeben. Füge ihn von der Einstellungsseite des Dienstes ein. Er wird verschlüsselt gespeichert und nie wieder angezeigt.",
     replaceValue: "Wert ersetzen",
     saveValue: "Wert speichern",
 
@@ -325,7 +325,7 @@ export const credentialsMessages = defineMessages("credentials", {
     removed: (name: string) => `${name} entfernt.`,
     removeTitle: (name: string) => `${name} entfernen?`,
     removeText:
-      "Alles, was sie nutzt, funktioniert nicht mehr. Der Schlüssel wird aus palaia gelöscht; beim Dienst bleibt er gültig, bis du ihn dort widerrufst.",
+      "Alles, was sie nutzt, funktioniert nicht mehr. Der Schlüssel wird aus palaia gelöscht. Beim Dienst bleibt er gültig, bis du ihn dort widerrufst.",
 
     colWhen: "Wann",
     colCredential: "Zugangsdaten",
@@ -390,16 +390,16 @@ export const credentialsMessages = defineMessages("credentials", {
       "El nombre con el que el servicio espera la clave en la dirección, tal como lo llama su documentación, como api_key en ?api_key=…",
     envVars: "Variables de entorno",
     envHint:
-      "Dónde buscan esta clave los programas de tus dispositivos. Reciben un valor de relleno; palaia pone la clave real al enviarla.",
+      "Dónde buscan esta clave los programas de tus dispositivos. Reciben un valor de relleno. palaia pone la clave real al enviarla.",
 
     keyTitle: "La clave",
     keyDescription: "Solo escritura: puedes reemplazarla, nunca leerla.",
     newValueSaved: "Nuevo valor guardado.",
     valueSaved: "Valor guardado.",
     enteredAgo: (when: string) =>
-      `Introducida ${when}. No se vuelve a mostrar; para cambiarla, introduce una nueva.`,
+      `Introducida ${when}. No se vuelve a mostrar. Para cambiarla, introduce una nueva.`,
     notEntered:
-      "Aún no introducida. Pégala desde la página de ajustes del servicio; se guarda cifrada y no se vuelve a mostrar.",
+      "Aún no introducida. Pégala desde la página de ajustes del servicio. Se guarda cifrada y no se vuelve a mostrar.",
     replaceValue: "Reemplazar valor",
     saveValue: "Guardar valor",
 
@@ -456,7 +456,7 @@ export const credentialsMessages = defineMessages("credentials", {
     removed: (name: string) => `${name} quitada.`,
     removeTitle: (name: string) => `¿Quitar ${name}?`,
     removeText:
-      "Todo lo que la usa deja de funcionar. La clave se borra de palaia; sigue siendo válida en el servicio hasta que la revoques allí.",
+      "Todo lo que la usa deja de funcionar. La clave se borra de palaia. Sigue siendo válida en el servicio hasta que la revoques allí.",
 
     colWhen: "Cuándo",
     colCredential: "Credencial",
@@ -521,16 +521,16 @@ export const credentialsMessages = defineMessages("credentials", {
       "Le nom sous lequel le service attend la clé dans l'adresse, tel que sa documentation le nomme, comme api_key dans ?api_key=…",
     envVars: "Variables d'environnement",
     envHint:
-      "Où les programmes de tes appareils cherchent cette clé. Ils reçoivent une valeur de remplacement ; palaia met la vraie clé au moment de l'envoi.",
+      "Où les programmes de tes appareils cherchent cette clé. Ils reçoivent une valeur de remplacement. palaia met la vraie clé au moment de l'envoi.",
 
     keyTitle: "La clé",
     keyDescription: "En écriture seule : tu peux la remplacer, jamais la lire.",
     newValueSaved: "Nouvelle valeur enregistrée.",
     valueSaved: "Valeur enregistrée.",
     enteredAgo: (when: string) =>
-      `Saisie ${when}. Elle n'est plus jamais affichée ; pour la changer, saisis-en une nouvelle.`,
+      `Saisie ${when}. Elle n'est plus jamais affichée. Pour la changer, saisis-en une nouvelle.`,
     notEntered:
-      "Pas encore saisie. Colle-la depuis la page de réglages du service ; elle est stockée chiffrée et n'est plus jamais affichée.",
+      "Pas encore saisie. Colle-la depuis la page de réglages du service. Elle est stockée chiffrée et n'est plus jamais affichée.",
     replaceValue: "Remplacer la valeur",
     saveValue: "Enregistrer la valeur",
 
@@ -587,7 +587,7 @@ export const credentialsMessages = defineMessages("credentials", {
     removed: (name: string) => `${name} retiré.`,
     removeTitle: (name: string) => `Retirer ${name} ?`,
     removeText:
-      "Tout ce qui l'utilise cesse de fonctionner. La clé est supprimée de palaia ; elle reste valable chez le service jusqu'à ce que tu la révoques là-bas.",
+      "Tout ce qui l'utilise cesse de fonctionner. La clé est supprimée de palaia. Elle reste valable chez le service jusqu'à ce que tu la révoques là-bas.",
 
     colWhen: "Quand",
     colCredential: "Identifiant",
@@ -652,16 +652,16 @@ export const credentialsMessages = defineMessages("credentials", {
       "Il nome con cui il servizio si aspetta la chiave nell'indirizzo, come lo chiama la sua documentazione, per esempio api_key in ?api_key=…",
     envVars: "Variabili d'ambiente",
     envHint:
-      "Dove i programmi sui tuoi dispositivi cercano questa chiave. Ricevono un valore segnaposto; palaia inserisce la chiave vera all'invio.",
+      "Dove i programmi sui tuoi dispositivi cercano questa chiave. Ricevono un valore segnaposto. palaia inserisce la chiave vera all'invio.",
 
     keyTitle: "La chiave",
     keyDescription: "Solo scrittura: puoi sostituirla, mai leggerla.",
     newValueSaved: "Nuovo valore salvato.",
     valueSaved: "Valore salvato.",
     enteredAgo: (when: string) =>
-      `Inserita ${when}. Non viene più mostrata; per cambiarla, inseriscine una nuova.`,
+      `Inserita ${when}. Non viene più mostrata. Per cambiarla, inseriscine una nuova.`,
     notEntered:
-      "Non ancora inserita. Incollala dalla pagina delle impostazioni del servizio; viene salvata cifrata e non viene più mostrata.",
+      "Non ancora inserita. Incollala dalla pagina delle impostazioni del servizio. Viene salvata cifrata e non viene più mostrata.",
     replaceValue: "Sostituisci il valore",
     saveValue: "Salva il valore",
 
@@ -718,7 +718,7 @@ export const credentialsMessages = defineMessages("credentials", {
     removed: (name: string) => `${name} rimossa.`,
     removeTitle: (name: string) => `Rimuovere ${name}?`,
     removeText:
-      "Tutto ciò che la usa smette di funzionare. La chiave viene eliminata da palaia; resta valida presso il servizio finché non la revochi lì.",
+      "Tutto ciò che la usa smette di funzionare. La chiave viene eliminata da palaia. Resta valida presso il servizio finché non la revochi lì.",
 
     colWhen: "Quando",
     colCredential: "Credenziale",

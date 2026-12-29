@@ -336,6 +336,7 @@ describe("Settings › Updates", () => {
     check.mockResolvedValue({ ...UP_TO_DATE, current_version: "9.0.0", latest_version: "9.0.0" });
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     expect(await screen.findByText("Updated to 9.0.0.")).toBeInTheDocument();
+    expect(screen.queryByText("palaia 9.0.0 is running.")).toBeNull();
     // The dashboard in this tab is still the old one.
     expect(screen.getByText("A new version is running")).toBeInTheDocument();
     await waitFor(() => expect(check).toHaveBeenCalledTimes(2));

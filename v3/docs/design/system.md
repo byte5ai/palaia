@@ -413,7 +413,7 @@ limits, never cheerful about nothing. The binding rule above all others is
    and **Details**.
 8. **Name a client exactly** (`principles.md` §0.2): "Claude Code CLI", never
    a bare "Claude Code".
-9. Sentence case, no exclamation marks, no "Oops", no emoji.
+9. Sentence case, no exclamation marks, no semicolons (write two sentences, `catalogStyle.test.ts` checks it), no "Oops", no emoji.
 
 ### Glossary — one term per concept
 
@@ -462,15 +462,15 @@ here first.
 
 | Job | Pattern |
 |---|---|
-| **A list of things of one kind with three or more attributes** a person compares across rows (AI apps, tool sets, live sessions, how apps use their memory) | A table in a card: name first, each attribute its own column under a header that names it, state as a column, one action per row. Not a stack of cards and not rows with several pills pushed to the right. |
-| **A list of things with a name, one line and a state or a control** (bots, automations, installed add-ons, backup folders) | `ListRow`s in a card: title, one line of description, then one pill, one switch or one compact button. |
+| **A list of things of one kind with three or more attributes** a person compares across rows (AI apps, installed add-ons, tool sets, live sessions, how apps use their memory) | A table in a card: name first, each attribute its own column under a header that names it, state as a column, one action per row. Where a row needs more (Add-ons: its screen, settings, removal), every control keeps its own place, so the same control stands under itself in every row; an update stands beside the version it replaces. Not a stack of cards and not rows with several pills pushed to the right. |
+| **A list of things with a name, one line and a state or a control** (bots, automations, backup folders) | `ListRow`s in a card: title, one line of description, then one pill, one switch or one compact button. |
 | **A list to move through** (Settings › General, the Overview's memories) | `ListRow`s in a card, a chevron on the right. |
 | **An attribute of an item** (what a tool set includes) | Plain words in its row or column. A pill is for a state that can change by itself or needs attention. |
 | **The details of one item** in a table | A side panel (`Dialog size="side"`) with its own address. The table stays visible behind it. |
 | **Getting somewhere, or finding a note, without the mouse** | The command palette. A new page or Settings area is listed under **Go to** when it gets its route; an action goes under **Actions** only when it is done the moment it is chosen, or opens exactly the place where it is done ("Connect Codex" opens that app's panel). A note opens in Memories under its own address (`/memories?memory=work&note=projects/api`). |
 | **Several areas of one place** | Tabs when they are views of the same thing (Memories: Browse, Needs review); a navigation beside the area when they are separate subjects (Settings). |
 | **A choice between a few exclusive options with consequences** | Choice cards (`.radiocards`): name, one line saying what follows, the current one marked. An option still being looked for or checked holds its place as a dashed card with a spinner (`.radiocard--wait`), so the list never reads as complete too early. |
-| **A choice between a few short options** | `Segmented`. |
+| **A choice between a few short options** | `Segmented`. The chosen option has the action colour as text and outline, on the info tint. What is chosen is never marked by a shade of grey alone. |
 | **On or off** | `Switch` in a setting row, the label on the left. A switch acts at once; a setting that needs a restart says so in a `RestartCallout`. |
 | **Creating or editing one thing** | A `Dialog` with the form; the primary button names the result ("Create automation"). A long or multi-step form is a page of its own. |
 | **Something destructive** | A `destructive` button, then a `ConfirmDialog` that names the object; only its confirm button is filled red. |

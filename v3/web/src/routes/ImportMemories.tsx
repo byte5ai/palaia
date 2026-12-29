@@ -38,6 +38,7 @@ import type {
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
+import { shortDateTime } from "../lib/format";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { Choose } from "./importing/Choose";
 import { FromTool } from "./importing/FromTool";
@@ -514,7 +515,11 @@ export function ImportMemories() {
 
     if (of.state === "failed") {
       return (
-        <Trouble title={t.failedTitle} text={t.failedText(of.error ?? "")}>
+        <Trouble
+          title={t.failedTitle}
+          text={t.failedText(of.error ?? "")}
+          when={t.lastTried(shortDateTime(of.updated_at, undefined, locale))}
+        >
           <Button variant="primary" disabled={busy} onClick={() => void start(of)}>
             {t.goOn}
           </Button>
@@ -564,6 +569,7 @@ export function ImportMemories() {
         <Trouble
           title={live && !of.staged ? t.notReadTitle(name) : t.notCheckedTitle}
           text={of.error ?? t.interrupted}
+          when={t.lastTried(shortDateTime(of.updated_at, undefined, locale))}
         >
           {!live && of.staged_all && of.error ? (
             <select

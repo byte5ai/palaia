@@ -41,7 +41,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     runs: "Runs",
     runStarted: (name: string) => `${name} is running.`,
     runQueued: (name: string) =>
-      `${name} is running already; this run follows when it is done.`,
+      `${name} is running already. This run follows when it is done.`,
     toggled: (name: string, on: boolean) => `${name} is ${on ? "on" : "off"}.`,
 
     runsEmpty: "No runs yet.",
@@ -155,7 +155,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     runs: "Läufe",
     runStarted: (name: string) => `${name} läuft.`,
     runQueued: (name: string) =>
-      `${name} läuft schon; dieser Lauf folgt, sobald er fertig ist.`,
+      `${name} läuft schon. Dieser Lauf folgt, sobald er fertig ist.`,
     toggled: (name: string, on: boolean) => `${name} ist ${on ? "an" : "aus"}.`,
 
     runsEmpty: "Noch keine Läufe.",
@@ -269,7 +269,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     runs: "Ejecuciones",
     runStarted: (name: string) => `${name} está en marcha.`,
     runQueued: (name: string) =>
-      `${name} ya está en marcha; esta ejecución sigue cuando termine.`,
+      `${name} ya está en marcha. Esta ejecución sigue cuando termine.`,
     toggled: (name: string, on: boolean) => `${name} está ${on ? "activado" : "desactivado"}.`,
 
     runsEmpty: "Aún no hay ejecuciones.",
@@ -383,7 +383,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     runs: "Exécutions",
     runStarted: (name: string) => `${name} est en cours.`,
     runQueued: (name: string) =>
-      `${name} est déjà en cours ; cette exécution suivra quand il aura fini.`,
+      `${name} est déjà en cours. Cette exécution suivra quand il aura fini.`,
     toggled: (name: string, on: boolean) => `${name} est ${on ? "activé" : "désactivé"}.`,
 
     runsEmpty: "Pas encore d'exécution.",
@@ -497,7 +497,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     runs: "Esecuzioni",
     runStarted: (name: string) => `${name} è in esecuzione.`,
     runQueued: (name: string) =>
-      `${name} è già in esecuzione; questa esecuzione segue quando ha finito.`,
+      `${name} è già in esecuzione. Questa esecuzione segue quando ha finito.`,
     toggled: (name: string, on: boolean) => `${name} è ${on ? "attivo" : "disattivato"}.`,
 
     runsEmpty: "Ancora nessuna esecuzione.",

@@ -231,7 +231,7 @@ describe("UpdateBanner", () => {
 
       const button = await screen.findByRole("button", { name: "Update now" });
       expect(screen.getByText(/→ 9\.0\.0-rc1 \(a test version\)/)).toBeInTheDocument();
-      expect(screen.getByText(/your memories, settings and connections stay/)).toBeInTheDocument();
+      expect(screen.getByText(/Your memories, settings and connections stay/)).toBeInTheDocument();
       // No detour and no command: the button does it.
       expect(screen.queryByRole("link", { name: "Details" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /copy/i })).not.toBeInTheDocument();

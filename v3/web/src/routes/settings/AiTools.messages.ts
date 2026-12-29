@@ -44,7 +44,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     hintAgy:
       "Open the link, sign in with Google, then paste the authorization code. Signing out works only inside agy itself.",
     hintGrok:
-      "Choose \"Sign in with Grok\" with the arrow keys and Enter, then open the link (it may go through Cursor) and sign in. palaia keeps its own Grok sign-in on this server; a grok sign-in you made yourself is not reused.",
+      "Choose \"Sign in with Grok\" with the arrow keys and Enter, then open the link (it may go through Cursor) and sign in. palaia keeps its own Grok sign-in on this server. A grok sign-in you made yourself is not reused.",
     plan: (plan: string) => `Plan: ${plan}`,
     cannotConfine: (reason: string) =>
       `Found, but palaia can't keep it from running other programs or changing files: ${reason}`,
@@ -52,7 +52,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Found, but palaia can't keep it from running other programs or changing files, so it isn't offered.",
     routeUnavailable: (reason: string) =>
       `Its network route can't be used right now, so palaia doesn't start it: ${reason}`,
-    routeEnforced: "Goes online only through its network route; palaia blocks every other way.",
+    routeEnforced: "Goes online only through its network route. palaia blocks every other way.",
     routeNotEnforced: (reason: string) =>
       `Uses its network route, but palaia can't block other ways online: ${reason}`,
     routeNotEnforcedNoReason: "Uses its network route, but palaia can't block other ways online.",
@@ -62,7 +62,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     signIn: "Sign in",
     signOut: "Sign out",
     ramWarning: (label: string, gb: string) =>
-      `${label} asks for at least 4 GB of memory; this server has ${gb} GB. It may run slowly or not start.`,
+      `${label} asks for at least 4 GB of memory. This server has ${gb} GB. It may run slowly or not start.`,
     ramWarningUnknown: (label: string) =>
       `${label} asks for at least 4 GB of memory, and this server has less. It may run slowly or not start.`,
     installing: (label: string) => `Installing ${label}…`,
@@ -124,7 +124,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     hintAgy:
       "Öffne den Link, melde dich mit Google an und füge dann den Autorisierungscode ein. Abmelden geht nur in agy selbst.",
     hintGrok:
-      "Wähle mit den Pfeiltasten und Enter „Sign in with Grok“, öffne dann den Link (er kann über Cursor führen) und melde dich an. palaia hat auf diesem Server eine eigene Grok-Anmeldung; eine Grok-Anmeldung, die du selbst gemacht hast, wird nicht übernommen.",
+      "Wähle mit den Pfeiltasten und Enter „Sign in with Grok“, öffne dann den Link (er kann über Cursor führen) und melde dich an. palaia hat auf diesem Server eine eigene Grok-Anmeldung. Eine Grok-Anmeldung, die du selbst gemacht hast, wird nicht übernommen.",
     plan: (plan: string) => `Tarif: ${plan}`,
     cannotConfine: (reason: string) =>
       `Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern: ${reason}`,
@@ -132,7 +132,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern, deshalb wird es nicht angeboten.",
     routeUnavailable: (reason: string) =>
       `Seine Netzwerkroute ist gerade nicht nutzbar, deshalb startet palaia es nicht: ${reason}`,
-    routeEnforced: "Geht nur über seine Netzwerkroute ins Netz; palaia sperrt jeden anderen Weg.",
+    routeEnforced: "Geht nur über seine Netzwerkroute ins Netz. palaia sperrt jeden anderen Weg.",
     routeNotEnforced: (reason: string) =>
       `Nutzt seine Netzwerkroute, aber palaia kann andere Wege ins Netz nicht sperren: ${reason}`,
     routeNotEnforcedNoReason:
@@ -143,7 +143,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     signIn: "Anmelden",
     signOut: "Abmelden",
     ramWarning: (label: string, gb: string) =>
-      `${label} verlangt mindestens 4 GB Arbeitsspeicher; dieser Server hat ${gb} GB. Es läuft dann vielleicht langsam oder startet nicht.`,
+      `${label} verlangt mindestens 4 GB Arbeitsspeicher. Dieser Server hat ${gb} GB. Es läuft dann vielleicht langsam oder startet nicht.`,
     ramWarningUnknown: (label: string) =>
       `${label} verlangt mindestens 4 GB Arbeitsspeicher, und dieser Server hat weniger. Es läuft dann vielleicht langsam oder startet nicht.`,
     installing: (label: string) => `${label} wird installiert …`,
@@ -206,7 +206,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     hintAgy:
       "Abre el enlace, inicia sesión con Google y pega el código de autorización. Solo puedes cerrar sesión dentro de agy.",
     hintGrok:
-      "Elige \"Sign in with Grok\" con las flechas y Enter, abre el enlace (puede pasar por Cursor) e inicia sesión. palaia tiene su propio inicio de sesión de Grok en este servidor; no se reutiliza uno que hayas hecho tú.",
+      "Elige \"Sign in with Grok\" con las flechas y Enter, abre el enlace (puede pasar por Cursor) e inicia sesión. palaia tiene su propio inicio de sesión de Grok en este servidor. No se reutiliza uno que hayas hecho tú.",
     plan: (plan: string) => `Plan: ${plan}`,
     cannotConfine: (reason: string) =>
       `Encontrada, pero palaia no puede impedir que ejecute otros programas o cambie archivos: ${reason}`,
@@ -214,7 +214,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Encontrada, pero palaia no puede impedir que ejecute otros programas o cambie archivos, así que no se ofrece.",
     routeUnavailable: (reason: string) =>
       `Su ruta de red no se puede usar ahora, así que palaia no la inicia: ${reason}`,
-    routeEnforced: "Solo sale a la red por su ruta de red; palaia bloquea cualquier otro camino.",
+    routeEnforced: "Solo sale a la red por su ruta de red. palaia bloquea cualquier otro camino.",
     routeNotEnforced: (reason: string) =>
       `Usa su ruta de red, pero palaia no puede bloquear otros caminos a la red: ${reason}`,
     routeNotEnforcedNoReason:
@@ -225,7 +225,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     signIn: "Iniciar sesión",
     signOut: "Cerrar sesión",
     ramWarning: (label: string, gb: string) =>
-      `${label} pide al menos 4 GB de memoria; este servidor tiene ${gb} GB. Puede ir lenta o no arrancar.`,
+      `${label} pide al menos 4 GB de memoria. Este servidor tiene ${gb} GB. Puede ir lenta o no arrancar.`,
     ramWarningUnknown: (label: string) =>
       `${label} pide al menos 4 GB de memoria, y este servidor tiene menos. Puede ir lenta o no arrancar.`,
     installing: (label: string) => `Instalando ${label}…`,
@@ -287,7 +287,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     hintAgy:
       "Ouvre le lien, connecte-toi avec Google, puis colle le code d'autorisation. La déconnexion ne fonctionne que dans agy.",
     hintGrok:
-      "Choisis « Sign in with Grok » avec les flèches et Entrée, puis ouvre le lien (il peut passer par Cursor) et connecte-toi. palaia garde sa propre connexion Grok sur ce serveur ; une connexion Grok que tu as faite toi-même n'est pas reprise.",
+      "Choisis « Sign in with Grok » avec les flèches et Entrée, puis ouvre le lien (il peut passer par Cursor) et connecte-toi. palaia garde sa propre connexion Grok sur ce serveur. Une connexion Grok que tu as faite toi-même n'est pas reprise.",
     plan: (plan: string) => `Forfait : ${plan}`,
     cannotConfine: (reason: string) =>
       `Trouvé, mais palaia ne peut pas l'empêcher de lancer d'autres programmes ou de modifier des fichiers : ${reason}`,
@@ -295,7 +295,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Trouvé, mais palaia ne peut pas l'empêcher de lancer d'autres programmes ou de modifier des fichiers, donc il n'est pas proposé.",
     routeUnavailable: (reason: string) =>
       `Sa route réseau est inutilisable pour le moment, donc palaia ne le lance pas : ${reason}`,
-    routeEnforced: "N'accède au réseau que par sa route réseau ; palaia bloque toute autre voie.",
+    routeEnforced: "N'accède au réseau que par sa route réseau. palaia bloque toute autre voie.",
     routeNotEnforced: (reason: string) =>
       `Utilise sa route réseau, mais palaia ne peut pas bloquer les autres accès au réseau : ${reason}`,
     routeNotEnforcedNoReason:
@@ -306,7 +306,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     signIn: "Se connecter",
     signOut: "Se déconnecter",
     ramWarning: (label: string, gb: string) =>
-      `${label} demande au moins 4 Go de mémoire ; ce serveur en a ${gb} Go. Il peut tourner lentement ou ne pas démarrer.`,
+      `${label} demande au moins 4 Go de mémoire. Ce serveur en a ${gb} Go. Il peut tourner lentement ou ne pas démarrer.`,
     ramWarningUnknown: (label: string) =>
       `${label} demande au moins 4 Go de mémoire, et ce serveur en a moins. Il peut tourner lentement ou ne pas démarrer.`,
     installing: (label: string) => `Installation de ${label}…`,
@@ -368,7 +368,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     hintAgy:
       "Apri il link, accedi con Google, poi incolla il codice di autorizzazione. La disconnessione funziona solo dentro agy.",
     hintGrok:
-      "Scegli \"Sign in with Grok\" con le frecce e Invio, poi apri il link (può passare da Cursor) e accedi. palaia ha un proprio accesso a Grok su questo server; un accesso a Grok fatto da te non viene riutilizzato.",
+      "Scegli \"Sign in with Grok\" con le frecce e Invio, poi apri il link (può passare da Cursor) e accedi. palaia ha un proprio accesso a Grok su questo server. Un accesso a Grok fatto da te non viene riutilizzato.",
     plan: (plan: string) => `Piano: ${plan}`,
     cannotConfine: (reason: string) =>
       `Trovato, ma palaia non può impedirgli di eseguire altri programmi o modificare file: ${reason}`,
@@ -376,7 +376,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Trovato, ma palaia non può impedirgli di eseguire altri programmi o modificare file, quindi non viene proposto.",
     routeUnavailable: (reason: string) =>
       `Il suo percorso di rete non è utilizzabile ora, quindi palaia non lo avvia: ${reason}`,
-    routeEnforced: "Va in rete solo dal suo percorso di rete; palaia blocca ogni altra via.",
+    routeEnforced: "Va in rete solo dal suo percorso di rete. palaia blocca ogni altra via.",
     routeNotEnforced: (reason: string) =>
       `Usa il suo percorso di rete, ma palaia non può bloccare le altre vie verso la rete: ${reason}`,
     routeNotEnforcedNoReason:
@@ -387,7 +387,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     signIn: "Accedi",
     signOut: "Esci",
     ramWarning: (label: string, gb: string) =>
-      `${label} richiede almeno 4 GB di memoria; questo server ne ha ${gb} GB. Potrebbe andare lento o non avviarsi.`,
+      `${label} richiede almeno 4 GB di memoria. Questo server ne ha ${gb} GB. Potrebbe andare lento o non avviarsi.`,
     ramWarningUnknown: (label: string) =>
       `${label} richiede almeno 4 GB di memoria, e questo server ne ha meno. Potrebbe andare lento o non avviarsi.`,
     installing: (label: string) => `Installazione di ${label}…`,
@@ -535,7 +535,7 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
       "palaia could not make sure this tool only reaches your memory, so it is not used.",
     busy: "palaia is already installing or signing in to this tool. Wait until that finishes.",
     not_found: "This tool is not installed on the server.",
-    unsupported: "This tool has no sign-out command; sign out inside the tool itself.",
+    unsupported: "This tool has no sign-out command. Sign out inside the tool itself.",
     start_failed: "The tool could not be started on the server.",
     output_limit:
       "The sign-in printed far more than a sign-in does, so palaia stopped it. Start the sign-in again.",
@@ -552,7 +552,7 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
     busy: "palaia installiert dieses Werkzeug schon oder meldet es gerade an. Warte, bis das fertig ist.",
     not_found: "Dieses Werkzeug ist auf dem Server nicht installiert.",
     unsupported:
-      "Dieses Werkzeug hat keinen Befehl zum Abmelden; melde dich im Werkzeug selbst ab.",
+      "Dieses Werkzeug hat keinen Befehl zum Abmelden. Melde dich im Werkzeug selbst ab.",
     start_failed: "Das Werkzeug konnte auf dem Server nicht gestartet werden.",
     output_limit:
       "Die Anmeldung hat weit mehr ausgegeben, als eine Anmeldung braucht, deshalb hat palaia sie gestoppt. Starte die Anmeldung noch einmal.",
@@ -570,7 +570,7 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
       "palaia no pudo asegurar que esta herramienta solo accede a tu memoria, así que no se usa.",
     busy: "palaia ya está instalando esta herramienta o iniciando sesión en ella. Espera a que termine.",
     not_found: "Esta herramienta no está instalada en el servidor.",
-    unsupported: "Esta herramienta no tiene comando para cerrar sesión; ciérrala en la propia herramienta.",
+    unsupported: "Esta herramienta no tiene comando para cerrar sesión. Ciérrala en la propia herramienta.",
     start_failed: "No se pudo iniciar la herramienta en el servidor.",
     output_limit:
       "El inicio de sesión mostró mucho más de lo normal, así que palaia lo detuvo. Vuelve a iniciar el inicio de sesión.",
@@ -587,7 +587,7 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
       "palaia n'a pas pu s'assurer que cet outil n'atteint que ta mémoire, donc il n'est pas utilisé.",
     busy: "palaia est déjà en train d'installer cet outil ou de s'y connecter. Attends que ce soit terminé.",
     not_found: "Cet outil n'est pas installé sur le serveur.",
-    unsupported: "Cet outil n'a pas de commande de déconnexion ; déconnecte-toi dans l'outil lui-même.",
+    unsupported: "Cet outil n'a pas de commande de déconnexion. Déconnecte-toi dans l'outil lui-même.",
     start_failed: "L'outil n'a pas pu être démarré sur le serveur.",
     output_limit:
       "La connexion a affiché bien plus que ce qu'une connexion affiche normalement, donc palaia l'a arrêtée. Relance la connexion.",
@@ -604,7 +604,7 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
       "palaia non ha potuto assicurarsi che questo strumento raggiunga solo la tua memoria, quindi non viene usato.",
     busy: "palaia sta già installando questo strumento o accedendovi. Aspetta che finisca.",
     not_found: "Questo strumento non è installato sul server.",
-    unsupported: "Questo strumento non ha un comando per uscire; esci dallo strumento stesso.",
+    unsupported: "Questo strumento non ha un comando per uscire. Esci dallo strumento stesso.",
     start_failed: "Non è stato possibile avviare lo strumento sul server.",
     output_limit:
       "L'accesso ha stampato molto più di quanto faccia normalmente, quindi palaia lo ha fermato. Avvia di nuovo l'accesso.",

@@ -36,14 +36,14 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     noAddressYet: "I don't have an address yet",
     runOnce: (suffix: ReactNode) => (
       <>
-        Run this once on the server. Tailscale then shows the address (it ends in {suffix}); if
+        Run this once on the server. Tailscale then shows the address (it ends in {suffix}). If
         it prints a link first, open it and allow Funnel.
       </>
     ),
     noTerminal:
       "No terminal on the server? If palaia was set up with its installer or setup file, " +
       "paste this line into your provider’s web console instead. It keeps your data, opens " +
-      "only the AI connection and restarts palaia; reload this page afterwards and the " +
+      "only the AI connection and restarts palaia. Reload this page afterwards and the " +
       "address is filled in.",
     cantOpenLink: (host: ReactNode) => (
       <>
@@ -133,7 +133,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     badPort: (address: string) => `${address} has no valid port.`,
     notResolving: (host: string) =>
       `${host} doesn't lead anywhere yet (its name is not known yet). A new public address ` +
-      "can take a few minutes; check again shortly.",
+      "can take a few minutes. Check again shortly.",
     notPublic: (host: string, addresses: string) =>
       `${host} leads to ${addresses}, which is not a public address. Enter the public https ` +
       "address your tunnel gives palaia.",
@@ -161,7 +161,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     runOnce: (suffix: ReactNode) => (
       <>
         Führ das einmal auf dem Server aus. Tailscale zeigt dann die Adresse an (sie endet auf{" "}
-        {suffix}); gibt es zuerst einen Link aus, öffne ihn und erlaube Funnel.
+        {suffix}). Gibt es zuerst einen Link aus, öffne ihn und erlaube Funnel.
       </>
     ),
     noTerminal:
@@ -243,7 +243,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     notRefused: (url: string, answer: string, what: string) =>
       `${url} hat mit ${answer} geantwortet, statt abzulehnen. palaia kann also nicht ` +
       `bestätigen, dass ${what} privat bleibt. Richte den Tunnel auf palaias Cloud-Eingang ` +
-      "(Port 8422 auf dem Server); der lehnt das ab.",
+      "(Port 8422 auf dem Server). Der lehnt das ab.",
     unconfirmed: (what: string, reason: string) =>
       `palaia kann nicht bestätigen, dass ${what} privat bleibt: ${reason}`,
     noAnswer: (url: string, seconds: string) =>
@@ -257,7 +257,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     badPort: (address: string) => `${address} hat keinen gültigen Port.`,
     notResolving: (host: string) =>
       `${host} führt noch nirgendwohin (der Name ist noch nicht bekannt). Eine neue ` +
-      "öffentliche Adresse kann ein paar Minuten brauchen; prüf gleich noch einmal.",
+      "öffentliche Adresse kann ein paar Minuten brauchen. Prüf gleich noch einmal.",
     notPublic: (host: string, addresses: string) =>
       `${host} führt zu ${addresses}, und das ist keine öffentliche Adresse. Trag die ` +
       "öffentliche https-Adresse ein, die dein Tunnel palaia gibt.",
@@ -285,13 +285,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     runOnce: (suffix: ReactNode) => (
       <>
         Ejecuta esto una vez en el servidor. Tailscale muestra entonces la dirección (termina en{" "}
-        {suffix}); si antes imprime un enlace, ábrelo y permite Funnel.
+        {suffix}). Si antes imprime un enlace, ábrelo y permite Funnel.
       </>
     ),
     noTerminal:
       "¿No tienes terminal en el servidor? Si palaia se configuró con su instalador o su " +
       "archivo de configuración, pega esta línea en la consola web de tu proveedor. Conserva " +
-      "tus datos, abre solo la conexión de IA y reinicia palaia; vuelve a cargar esta página " +
+      "tus datos, abre solo la conexión de IA y reinicia palaia. Vuelve a cargar esta página " +
       "después y la dirección ya estará rellena.",
     cantOpenLink: (host: ReactNode) => (
       <>
@@ -380,7 +380,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     badPort: (address: string) => `${address} no tiene un puerto válido.`,
     notResolving: (host: string) =>
       `${host} todavía no lleva a ningún sitio (su nombre aún no se conoce). Una dirección ` +
-      "pública nueva puede tardar unos minutos; vuelve a comprobar en un momento.",
+      "pública nueva puede tardar unos minutos. Vuelve a comprobar en un momento.",
     notPublic: (host: string, addresses: string) =>
       `${host} lleva a ${addresses}, que no es una dirección pública. Introduce la dirección ` +
       "https pública que tu túnel da a palaia.",
@@ -408,14 +408,14 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     runOnce: (suffix: ReactNode) => (
       <>
         Exécute ceci une fois sur le serveur. Tailscale affiche ensuite l'adresse (elle se
-        termine par {suffix}) ; s'il affiche d'abord un lien, ouvre-le et autorise Funnel.
+        termine par {suffix}). S'il affiche d'abord un lien, ouvre-le et autorise Funnel.
       </>
     ),
     noTerminal:
       "Pas de terminal sur le serveur ? Si palaia a été configuré avec son installateur ou son " +
       "fichier de configuration, colle plutôt cette ligne dans la console web de ton " +
       "fournisseur. Elle conserve tes données, n'ouvre que la connexion d'IA et redémarre " +
-      "palaia ; recharge ensuite cette page et l'adresse sera déjà remplie.",
+      "palaia. Recharge ensuite cette page et l'adresse sera déjà remplie.",
     cantOpenLink: (host: ReactNode) => (
       <>
         S'il affiche un lien {host} que tu ne peux pas ouvrir : dans la console d'administration
@@ -503,7 +503,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     badPort: (address: string) => `${address} n'a pas de port valide.`,
     notResolving: (host: string) =>
       `${host} ne mène encore nulle part (son nom n'est pas encore connu). Une nouvelle ` +
-      "adresse publique peut mettre quelques minutes ; revérifie dans un instant.",
+      "adresse publique peut mettre quelques minutes. Revérifie dans un instant.",
     notPublic: (host: string, addresses: string) =>
       `${host} mène à ${addresses}, qui n'est pas une adresse publique. Saisis l'adresse https ` +
       "publique que ton tunnel donne à palaia.",
@@ -531,13 +531,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     runOnce: (suffix: ReactNode) => (
       <>
         Esegui questo una volta sul server. Tailscale mostra poi l'indirizzo (finisce con{" "}
-        {suffix}); se prima stampa un link, aprilo e consenti Funnel.
+        {suffix}). Se prima stampa un link, aprilo e consenti Funnel.
       </>
     ),
     noTerminal:
       "Nessun terminale sul server? Se palaia è stato configurato con il suo installer o il " +
       "suo file di configurazione, incolla invece questa riga nella console web del tuo " +
-      "provider. Mantiene i tuoi dati, apre solo la connessione AI e riavvia palaia; ricarica " +
+      "provider. Mantiene i tuoi dati, apre solo la connessione AI e riavvia palaia. Ricarica " +
       "poi questa pagina e l'indirizzo sarà già compilato.",
     cantOpenLink: (host: ReactNode) => (
       <>
@@ -625,7 +625,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     badPort: (address: string) => `${address} non ha una porta valida.`,
     notResolving: (host: string) =>
       `${host} non porta ancora da nessuna parte (il suo nome non è ancora noto). Un nuovo ` +
-      "indirizzo pubblico può impiegare qualche minuto; ricontrolla tra poco.",
+      "indirizzo pubblico può impiegare qualche minuto. Ricontrolla tra poco.",
     notPublic: (host: string, addresses: string) =>
       `${host} porta a ${addresses}, che non è un indirizzo pubblico. Inserisci l'indirizzo ` +
       "https pubblico che il tuo tunnel dà a palaia.",

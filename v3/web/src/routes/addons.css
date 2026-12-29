@@ -26,13 +26,29 @@
 
 /* Issue 1204: the add-on's route, on its own line under its status (only
    while it is not the server's own connection). */
-.addons-row__route, .addons-row__line, .addons-row__warn { display: block; }
+.addons-row__route, .addons-row__line, .addons-row__warn { display: block; font-weight: 400;
+  font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); color: var(--text-2); }
 .addons-row__warn { color: var(--warn); }
 
 /* An add-on's name with its two-letter mark. */
 .addons-title { display: inline-flex; align-items: center; gap: var(--space-3); }
 .addons-code { overflow-wrap: anywhere; }
 .addons-kept { margin-top: var(--space-4); }
+
+/* The installed add-ons: fixed columns, so states, versions and buttons stand
+   under each other whatever a row offers. */
+.addons-table { table-layout: fixed; }
+.table-wrap:has(> .addons-table) { border-radius: inherit; container: addons / inline-size; }
+.addons-table thead th:nth-child(2) { width: 14%; }
+.addons-table thead th:nth-child(3) { width: 23%; }
+.addons-table thead th:nth-child(4) { width: 9%; }
+.addons-table thead th:nth-child(5) { width: 29%; }
+.table .addons-table__tools { text-align: right; }
+.addons-table__name { min-width: 0; overflow-wrap: anywhere; }
+.addons-table__value { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  font-variant-numeric: tabular-nums; }
+.addons-table__updates { float: right; color: var(--action); }
+.addons-row__slot { display: inline-flex; flex: none; width: var(--control-height); justify-content: center; }
 
 .addons-row__actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
   justify-content: flex-end; }
@@ -43,11 +59,30 @@
   .addons-entry .card__head > .grow { flex: 1 1 200px; }
   .addons-entry .card__head-end { margin-left: auto; }
   .addons-entry .addons-meta { padding-left: var(--space-4); padding-right: var(--space-4); }
-  .addons-installed .listrow { flex-wrap: wrap; row-gap: var(--space-2); }
-.addons-installed .listrow__main { flex: 1 1 220px; }
-.addons-installed .listrow__trail { margin-left: auto; }
+  /* Beside its update button the version needs no label. */
+  .addons-table .addons-table__version:has(.btn)::before { content: none; }
+}
 
-.addons-row__actions { justify-content: flex-start; }
+@container addons (max-width: 767px) {
+  /* The installed table without room for five columns: name and state, then
+     version and tools, then the buttons. */
+  .addons-table, .addons-table tbody { display: block; }
+  .addons-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .addons-table .table__group { display: block; }
+  .addons-table .table__group th { display: block; width: auto; }
+  .addons-table tbody tr:not(.table__group) { display: grid; grid-template-columns: auto 1fr auto;
+    gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border); }
+  .addons-table tbody:last-child tr:last-child { border-bottom: 0; }
+  .table.addons-table tbody tr:not(.table__group) > * { width: auto; height: auto; padding: 0; border: 0; text-align: left; }
+  .addons-table [data-label]::before { content: attr(data-label); color: var(--text-3); }
+  .addons-table tbody tr:not(.table__group) > th { grid-column: 1 / 3; }
+  .addons-table .addons-table__state { justify-self: end; }
+  .addons-table td[data-label] { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .addons-table tr:has(.addons-table__actions .btn) > .addons-table__tools { grid-column: 2 / -1; }
+  .addons-table__actions:has(.btn) { grid-column: 1 / -1; }
+  .addons-table .addons-row__actions { display: flex; }
+  .addons-table .addons-table__value { flex-wrap: nowrap; }
 }
 
 /* The add-on screen (issue 493): noVNC draws into this box and scales the

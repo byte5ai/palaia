@@ -371,7 +371,10 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .segmented__item { height: var(--control-height-sm); padding: 0 var(--space-3); border-radius: var(--radius-inner);
   font-size: var(--type-secondary-size); font-weight: 600; color: var(--text-2); cursor: pointer; border: none; background: none; }
 .segmented__item:hover { color: var(--text); }
-.segmented__item--on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); }
+/* The chosen option carries the action colour, as chosen navigation does: a
+   shade of grey alone is hardly seen in the dark theme. */
+.segmented__item--on, .segmented__item--on:hover { background: var(--info-bg); color: var(--action);
+  box-shadow: inset 0 0 0 1px var(--action); }
 
 .checkrow { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
 .checkrow input { margin-top: 3px; }

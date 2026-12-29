@@ -47,13 +47,13 @@ export const backupsMessages = defineMessages("backups", {
       "Every memory in palaia's data folder with its history, palaia's settings, your owner " +
       "account, every AI app's access key, keys saved for add-ons and connected tools, and your " +
       "automations and webhooks. Not included: a memory you created in another folder, and what an " +
-      "add-on saved for itself, for example a watchlist; on a new server that add-on starts " +
-      "without it. The search index is left out; palaia rebuilds it from your notes after a " +
+      "add-on saved for itself, for example a watchlist. On a new server that add-on starts " +
+      "without it. The search index is left out. palaia rebuilds it from your notes after a " +
       "restore.",
 
     // Server-side help
     storeHelp: (store: string) =>
-      `${store} runs palaia in its own container. Open a terminal for the palaia app there and run this; it writes the file into the folder you are in:`,
+      `${store} runs palaia in its own container. Open a terminal for the palaia app there and run this. It writes the file into the folder you are in:`,
     installerHelp: "Installed with the palaia installer or Docker Compose, run this on the server:",
     plainHelp: "Installed without Docker, run this instead:",
     eitherWay: "Either way you get one file in the folder you ran it in. Store it like a password.",
@@ -86,7 +86,7 @@ export const backupsMessages = defineMessages("backups", {
     preparing: "Preparing the file…",
     download: "Download backup",
     encryptedStrong: "Encrypted with your backup password.",
-    encryptedText: "The file holds private data and access keys; only that password opens it.",
+    encryptedText: "The file holds private data and access keys. Only that password opens it.",
     plainStrong: "Includes private data and access keys.",
     plainText: "Anyone with the file can use them, so store it like a password.",
     whatsIncludedTitle: "What's included?",
@@ -120,7 +120,7 @@ export const backupsMessages = defineMessages("backups", {
     changeNote: "Backups made before the change still need the old password.",
     forgotTitle: "Backups made so far still need the old password",
     forgotText:
-      "palaia makes a new key for the new password. It protects new backups only; it cannot open the ones made before.",
+      "palaia makes a new key for the new password. It protects new backups only. It cannot open the ones made before.",
 
     // Automatic backups
     autoTitle: "Automatic backups",
@@ -237,12 +237,12 @@ export const backupsMessages = defineMessages("backups", {
       "dein Inhaber-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel für " +
       "Add-ons und verbundene Tools sowie deine Automationen und Webhooks. Nicht dabei sind " +
       "ein Gedächtnis, das du in einem anderen Ordner angelegt hast, und was ein Add-on selbst " +
-      "gespeichert hat, zum Beispiel eine Beobachtungsliste; auf einem neuen Server startet das " +
-      "Add-on ohne diese Daten. Der Suchindex fehlt; palaia baut ihn nach einer " +
+      "gespeichert hat, zum Beispiel eine Beobachtungsliste. Auf einem neuen Server startet das " +
+      "Add-on ohne diese Daten. Der Suchindex fehlt. palaia baut ihn nach einer " +
       "Wiederherstellung aus deinen Notizen neu auf.",
 
     storeHelp: (store: string) =>
-      `${store} führt palaia in einem eigenen Container aus. Öffne dort ein Terminal für die palaia-App und führe das hier aus; die Datei landet im Ordner, in dem du gerade bist:`,
+      `${store} führt palaia in einem eigenen Container aus. Öffne dort ein Terminal für die palaia-App und führe das hier aus. Die Datei landet im Ordner, in dem du gerade bist:`,
     installerHelp:
       "Mit dem palaia-Installer oder Docker Compose installiert? Führe das auf dem Server aus:",
     plainHelp: "Ohne Docker installiert? Führe stattdessen das hier aus:",
@@ -276,7 +276,7 @@ export const backupsMessages = defineMessages("backups", {
     download: "Backup herunterladen",
     encryptedStrong: "Mit deinem Backup-Passwort verschlüsselt.",
     encryptedText:
-      "Die Datei enthält private Daten und Zugangsschlüssel; nur dieses Passwort öffnet sie.",
+      "Die Datei enthält private Daten und Zugangsschlüssel. Nur dieses Passwort öffnet sie.",
     plainStrong: "Enthält private Daten und Zugangsschlüssel.",
     plainText: "Wer die Datei hat, kann sie nutzen. Bewahre sie deshalb wie ein Passwort auf.",
     whatsIncludedTitle: "Was ist enthalten?",
@@ -310,7 +310,7 @@ export const backupsMessages = defineMessages("backups", {
     changeNote: "Backups, die vor der Änderung entstanden sind, brauchen weiter das alte Passwort.",
     forgotTitle: "Bisherige Backups brauchen weiter das alte Passwort",
     forgotText:
-      "palaia erzeugt einen neuen Schlüssel für das neue Passwort. Er schützt nur neue Backups; die früheren kann er nicht öffnen.",
+      "palaia erzeugt einen neuen Schlüssel für das neue Passwort. Er schützt nur neue Backups. Die früheren kann er nicht öffnen.",
 
     autoTitle: "Automatische Backups",
     autoDescription:
@@ -428,12 +428,12 @@ export const backupsMessages = defineMessages("backups", {
       "palaia, tu cuenta de propietario, la clave de acceso de cada app de IA, las claves " +
       "guardadas para complementos y herramientas conectadas, y tus automatizaciones y " +
       "webhooks. No se incluyen una memoria que creaste en otra carpeta ni lo que un complemento " +
-      "guardó él mismo, por ejemplo una lista de seguimiento; en un servidor nuevo, ese " +
-      "complemento empieza sin esos datos. El índice de búsqueda se deja fuera; palaia lo " +
+      "guardó él mismo, por ejemplo una lista de seguimiento. En un servidor nuevo, ese " +
+      "complemento empieza sin esos datos. El índice de búsqueda se deja fuera. palaia lo " +
       "reconstruye a partir de tus notas después de restaurar.",
 
     storeHelp: (store: string) =>
-      `${store} ejecuta palaia en su propio contenedor. Abre allí un terminal de la app palaia y ejecuta esto; escribe el archivo en la carpeta en la que estás:`,
+      `${store} ejecuta palaia en su propio contenedor. Abre allí un terminal de la app palaia y ejecuta esto. Escribe el archivo en la carpeta en la que estás:`,
     installerHelp:
       "Si lo instalaste con el instalador de palaia o con Docker Compose, ejecuta esto en el servidor:",
     plainHelp: "Si lo instalaste sin Docker, ejecuta esto en su lugar:",
@@ -467,7 +467,7 @@ export const backupsMessages = defineMessages("backups", {
     download: "Descargar copia de seguridad",
     encryptedStrong: "Cifrada con tu contraseña de copia de seguridad.",
     encryptedText:
-      "El archivo contiene datos privados y claves de acceso; solo esa contraseña lo abre.",
+      "El archivo contiene datos privados y claves de acceso. Solo esa contraseña lo abre.",
     plainStrong: "Incluye datos privados y claves de acceso.",
     plainText: "Cualquiera que tenga el archivo puede usarlos, así que guárdalo como una contraseña.",
     whatsIncludedTitle: "¿Qué incluye?",
@@ -502,7 +502,7 @@ export const backupsMessages = defineMessages("backups", {
     changeNote: "Las copias hechas antes del cambio siguen necesitando la contraseña anterior.",
     forgotTitle: "Las copias hechas hasta ahora siguen necesitando la contraseña anterior",
     forgotText:
-      "palaia crea una clave nueva para la nueva contraseña. Solo protege las copias nuevas; no puede abrir las anteriores.",
+      "palaia crea una clave nueva para la nueva contraseña. Solo protege las copias nuevas. No puede abrir las anteriores.",
 
     autoTitle: "Copias de seguridad automáticas",
     autoDescription:
@@ -619,12 +619,12 @@ export const backupsMessages = defineMessages("backups", {
       "de palaia, ton compte propriétaire, la clé d'accès de chaque app d'IA, les clés " +
       "enregistrées pour les modules et les outils connectés, ainsi que tes automatisations et " +
       "webhooks. Ne sont pas inclus une mémoire créée dans un autre dossier et ce qu'un module a " +
-      "enregistré lui-même, par exemple une liste de suivi ; sur un nouveau serveur, ce module " +
-      "démarre sans ces données. L'index de recherche est laissé de côté ; palaia le " +
+      "enregistré lui-même, par exemple une liste de suivi. Sur un nouveau serveur, ce module " +
+      "démarre sans ces données. L'index de recherche est laissé de côté. palaia le " +
       "reconstruit à partir de tes notes après une restauration.",
 
     storeHelp: (store: string) =>
-      `${store} fait tourner palaia dans son propre conteneur. Ouvre-y un terminal pour l'app palaia et lance ceci ; le fichier est écrit dans le dossier où tu te trouves :`,
+      `${store} fait tourner palaia dans son propre conteneur. Ouvre-y un terminal pour l'app palaia et lance ceci. Le fichier est écrit dans le dossier où tu te trouves :`,
     installerHelp:
       "Installé avec l'installateur de palaia ou avec Docker Compose ? Lance ceci sur le serveur :",
     plainHelp: "Installé sans Docker ? Lance plutôt ceci :",
@@ -658,7 +658,7 @@ export const backupsMessages = defineMessages("backups", {
     download: "Télécharger la sauvegarde",
     encryptedStrong: "Chiffrée avec ton mot de passe de sauvegarde.",
     encryptedText:
-      "Le fichier contient des données privées et des clés d'accès ; seul ce mot de passe l'ouvre.",
+      "Le fichier contient des données privées et des clés d'accès. Seul ce mot de passe l'ouvre.",
     plainStrong: "Contient des données privées et des clés d'accès.",
     plainText: "Quiconque a le fichier peut s'en servir, donc garde-le comme un mot de passe.",
     whatsIncludedTitle: "Qu'est-ce qui est inclus ?",
@@ -693,7 +693,7 @@ export const backupsMessages = defineMessages("backups", {
     changeNote: "Les sauvegardes faites avant le changement ont toujours besoin de l'ancien mot de passe.",
     forgotTitle: "Les sauvegardes faites jusqu'ici ont toujours besoin de l'ancien mot de passe",
     forgotText:
-      "palaia crée une nouvelle clé pour le nouveau mot de passe. Elle protège uniquement les nouvelles sauvegardes ; elle ne peut pas ouvrir les précédentes.",
+      "palaia crée une nouvelle clé pour le nouveau mot de passe. Elle protège uniquement les nouvelles sauvegardes. Elle ne peut pas ouvrir les précédentes.",
 
     autoTitle: "Sauvegardes automatiques",
     autoDescription:
@@ -811,12 +811,12 @@ export const backupsMessages = defineMessages("backups", {
       "palaia, l'account del proprietario, la chiave di accesso di ogni app di AI, le chiavi " +
       "salvate per i componenti aggiuntivi e gli strumenti collegati, e le tue automazioni e i " +
       "tuoi webhook. Non sono inclusi una memoria che hai creato in un'altra cartella e ciò che " +
-      "un componente aggiuntivo ha salvato da sé, per esempio una lista di titoli da seguire; su " +
-      "un nuovo server quel componente parte senza quei dati. L'indice di ricerca resta fuori; " +
+      "un componente aggiuntivo ha salvato da sé, per esempio una lista di titoli da seguire. Su " +
+      "un nuovo server quel componente parte senza quei dati. L'indice di ricerca resta fuori. " +
       "palaia lo ricostruisce dalle tue note dopo un ripristino.",
 
     storeHelp: (store: string) =>
-      `${store} esegue palaia nel suo container. Apri lì un terminale per l'app palaia ed esegui questo; il file viene scritto nella cartella in cui ti trovi:`,
+      `${store} esegue palaia nel suo container. Apri lì un terminale per l'app palaia ed esegui questo. Il file viene scritto nella cartella in cui ti trovi:`,
     installerHelp:
       "Se l'hai installato con l'installer di palaia o con Docker Compose, esegui questo sul server:",
     plainHelp: "Se l'hai installato senza Docker, esegui invece questo:",
@@ -849,7 +849,7 @@ export const backupsMessages = defineMessages("backups", {
     preparing: "Preparazione del file…",
     download: "Scarica il backup",
     encryptedStrong: "Cifrato con la tua password del backup.",
-    encryptedText: "Il file contiene dati privati e chiavi di accesso; solo quella password lo apre.",
+    encryptedText: "Il file contiene dati privati e chiavi di accesso. Solo quella password lo apre.",
     plainStrong: "Include dati privati e chiavi di accesso.",
     plainText: "Chiunque abbia il file può usarli, quindi conservalo come una password.",
     whatsIncludedTitle: "Cosa è incluso?",
@@ -883,7 +883,7 @@ export const backupsMessages = defineMessages("backups", {
     changeNote: "I backup fatti prima della modifica richiedono ancora la vecchia password.",
     forgotTitle: "I backup fatti finora richiedono ancora la vecchia password",
     forgotText:
-      "palaia crea una nuova chiave per la nuova password. Protegge solo i nuovi backup; non può aprire quelli fatti prima.",
+      "palaia crea una nuova chiave per la nuova password. Protegge solo i nuovi backup. Non può aprire quelli fatti prima.",
 
     autoTitle: "Backup automatici",
     autoDescription:

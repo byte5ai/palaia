@@ -24,7 +24,7 @@
  * "Settings" action opens the same form, filled with its plain values; a
  * secret shows only that a value is saved, and is replaced or removed.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import {
@@ -84,7 +84,7 @@ import {
   SettingsIcon,
   TrashIcon,
 } from "../shell/icons";
-import { SignInControls, SignInDialog } from "./AddonSignIn";
+import { SignInControls, SignInDialog, SignInState } from "./AddonSignIn";
 import { needsSignIn, type SignInTarget } from "./addonSignInState";
 import { marketplaceMessages } from "./Marketplace.messages";
 import "./addons.css";
@@ -661,12 +661,12 @@ function UpdateSummary({
           {t.updateNewSource(now, before)}
         </p>
       ) : null}
-      <p data-testid="update-permissions">
-        {update.permissions.length === 0
-          ? t.needsNothing
-          : t.needsAccess(permissionWords(update.permissions, t))}
-      </p>
       <Disclosure summary={t.technicalDetails} defaultOpen={showImage}>
+        <p data-testid="update-permissions">
+          {update.permissions.length === 0
+            ? t.needsNothing
+            : t.needsAccess(permissionWords(update.permissions, t))}
+        </p>
         <p>
           {t.exactVersion} <code>{update.image}</code>
         </p>
@@ -962,16 +962,67 @@ interface PendingUpdate {
   schema: MarketConfigSchema | null;
 }
 
-/** The plain line under an installed add-on: its tools and version while it
- * runs, the hub's reason while it does not. No latency, no route jargon. */
-function rowSummary(addon: InstalledAddon, t: Messages): string {
-  const version = addon.kind === "container" ? imageVersion(addon.installed_ref) : null;
-  if (!addon.up) return addon.status;
-  const parts = [
-    typeof addon.tool_count === "number" ? t.toolCount(addon.tool_count) : null,
-    version ? t.version(version) : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : addon.status;
+/** One row of the installed table: every row fills the same columns, so
+ * states, versions and buttons stand under each other. What only some rows
+ * have (a reason, a route, tool sets) goes under the name. */
+function InstalledTableRow({
+  mark,
+  name,
+  nameId,
+  selected = false,
+  notes,
+  state,
+  version,
+  tools,
+  buttons,
+  settings,
+  remove,
+}: {
+  mark: ReactNode;
+  name: string;
+  nameId?: string;
+  selected?: boolean;
+  notes?: ReactNode;
+  state: ReactNode;
+  version?: ReactNode;
+  tools?: number | null;
+  /** Buttons with a label. */
+  buttons?: ReactNode;
+  /** The gear and the bin keep their place when a row has none. */
+  settings?: ReactNode;
+  remove?: ReactNode;
+}) {
+  const t = useMessages(marketplaceMessages);
+  return (
+    <tr
+      className={selected ? "table__row--selected" : undefined}
+      aria-current={selected ? "true" : undefined}
+    >
+      <th scope="row">
+        <span className="addons-title">
+          {mark}
+          <span className="addons-table__name">
+            <span id={nameId}>{name}</span>
+            {notes}
+          </span>
+        </span>
+      </th>
+      <td className="addons-table__state">{state}</td>
+      <td className="addons-table__version" data-label={t.colVersion}>
+        <span className="addons-table__value">{version ?? "–"}</span>
+      </td>
+      <td className="addons-table__tools" data-label={t.colTools}>
+        <span className="addons-table__value">{typeof tools === "number" ? tools : "–"}</span>
+      </td>
+      <td className="table__action addons-table__actions">
+        <span className="addons-row__actions">
+          {buttons}
+          <span className="addons-row__slot">{settings}</span>
+          <span className="addons-row__slot">{remove}</span>
+        </span>
+      </td>
+    </tr>
+  );
 }
 
 function InstalledRow({
@@ -991,7 +1042,7 @@ function InstalledRow({
   const titleId = `addon-${addon.upstream_key}`;
   useEffect(() => {
     if (focused) {
-      document.getElementById(titleId)?.closest(".listrow")?.scrollIntoView?.({ block: "center" });
+      document.getElementById(titleId)?.closest("tr")?.scrollIntoView?.({ block: "center" });
     }
   }, [focused, titleId]);
   const toast = useToast();
@@ -1123,14 +1174,18 @@ function InstalledRow({
 
   return (
     <>
-      <ListRow
-        icon={<AddonMark name={addon.name} />}
-        title={addon.name}
-        labelId={titleId}
+      <InstalledTableRow
+        mark={<AddonMark name={addon.name} />}
+        name={addon.name}
+        nameId={titleId}
         selected={focused}
-        description={
+        notes={
           <>
-            <span data-testid="addon-summary">{rowSummary(addon, t)}</span>
+            {addon.up || needsSignIn(addon.sign_in) ? null : (
+              <span className="addons-row__line" data-testid="addon-reason">
+                {addon.status}
+              </span>
+            )}
             {route && route.route !== "direct" ? <RouteLine route={route} /> : null}
             {addon.profiles.length === 0 ? (
               <span className="addons-row__warn" data-testid="addon-no-tool-set">
@@ -1143,13 +1198,33 @@ function InstalledRow({
             ) : null}
           </>
         }
-        trailing={
-          <span className="addons-row__actions">
-            {needsSignIn(addon.sign_in) ? null : (
-              <StatusPill tone={addon.up ? "ok" : "error"}>
-                {addon.up ? t.running : t.notRunning}
-              </StatusPill>
-            )}
+        state={
+          needsSignIn(addon.sign_in) ? (
+            <SignInState signIn={addon.sign_in ?? null} />
+          ) : (
+            <StatusPill tone={addon.up ? "ok" : "error"}>
+              {addon.up ? t.running : t.notRunning}
+            </StatusPill>
+          )
+        }
+        version={
+          <>
+            {(addon.kind === "container" ? imageVersion(addon.installed_ref) : null) ?? "–"}
+            {addon.update_available ? (
+              <Button
+                size="sm"
+                onClick={() => void reviewUpdate()}
+                loading={busy === "update" && !pendingUpdate}
+                disabled={busy !== null}
+              >
+                {t.update}
+              </Button>
+            ) : null}
+          </>
+        }
+        tools={addon.up ? addon.tool_count : null}
+        buttons={
+          <>
             <SignInControls
               target={{
                 upstreamKey: addon.upstream_key,
@@ -1164,37 +1239,31 @@ function InstalledRow({
                 {t.openScreen}
               </LinkButton>
             ) : null}
-            {addon.update_available ? (
-              <Button
-                size="sm"
-                onClick={() => void reviewUpdate()}
-                loading={busy === "update" && !pendingUpdate}
-                disabled={busy !== null}
-              >
-                {t.update}
-              </Button>
-            ) : null}
-            {hasSettings ? (
-              <IconButton
-                title={t.settingsTitle(addon.name)}
-                onClick={() => setEditing(true)}
-                disabled={busy !== null}
-              >
-                <SettingsIcon className="icon" />
-              </IconButton>
-            ) : null}
+          </>
+        }
+        settings={
+          hasSettings ? (
             <IconButton
-              title={t.removeOf(addon.name)}
-              className="iconbtn--danger"
-              onClick={() => {
-                setDeleteData(false);
-                setRemoving(addon);
-              }}
+              title={t.settingsTitle(addon.name)}
+              onClick={() => setEditing(true)}
               disabled={busy !== null}
             >
-              <TrashIcon className="icon" />
+              <SettingsIcon className="icon" />
             </IconButton>
-          </span>
+          ) : null
+        }
+        remove={
+          <IconButton
+            title={t.removeOf(addon.name)}
+            className="iconbtn--danger"
+            onClick={() => {
+              setDeleteData(false);
+              setRemoving(addon);
+            }}
+            disabled={busy !== null}
+          >
+            <TrashIcon className="icon" />
+          </IconButton>
         }
       />
       <ConfirmDialog
@@ -1444,27 +1513,34 @@ function OtherSignInRow({
 }) {
   const t = useMessages(marketplaceMessages);
   return (
-    <ListRow
-      icon={<MarketplaceIcon className="icon" />}
-      title={upstream.display_name}
-      description={upstream.sign_in?.detail}
-      trailing={
-        <span className="addons-row__actions">
-          {needsSignIn(upstream.sign_in) ? null : (
-            <StatusPill tone={upstream.up ? "ok" : "error"}>
-              {upstream.up ? t.running : t.notRunning}
-            </StatusPill>
-          )}
-          <SignInControls
-            target={{
-              upstreamKey: upstream.key,
-              name: upstream.display_name,
-              signIn: upstream.sign_in ?? null,
-            }}
-            onSignIn={onSignIn}
-            onChanged={onChanged}
-          />
-        </span>
+    <InstalledTableRow
+      mark={<AddonMark name={upstream.display_name} />}
+      name={upstream.display_name}
+      notes={
+        needsSignIn(upstream.sign_in) && upstream.sign_in?.detail ? (
+          <span className="addons-row__line">{upstream.sign_in.detail}</span>
+        ) : null
+      }
+      state={
+        needsSignIn(upstream.sign_in) ? (
+          <SignInState signIn={upstream.sign_in ?? null} />
+        ) : (
+          <StatusPill tone={upstream.up ? "ok" : "error"}>
+            {upstream.up ? t.running : t.notRunning}
+          </StatusPill>
+        )
+      }
+      tools={upstream.up ? upstream.tools?.length : null}
+      buttons={
+        <SignInControls
+          target={{
+            upstreamKey: upstream.key,
+            name: upstream.display_name,
+            signIn: upstream.sign_in ?? null,
+          }}
+          onSignIn={onSignIn}
+          onChanged={onChanged}
+        />
       }
     />
   );
@@ -1557,33 +1633,65 @@ function InstalledView({
           <p>{t.refreshFailedText}</p>
         </Callout>
       ) : null}
-      {updates > 0 ? <p className="t-muted">{t.updatesSummary(updates)}</p> : null}
-      {installed.length > 0 ? (
-        <Card className="addons-installed">
-          {installed.map((addon) => (
-            <InstalledRow
-              key={addon.upstream_key}
-              addon={addon}
-              profiles={profiles}
-              onChanged={onChanged}
-              onSignIn={onSignIn}
-              focused={addon.upstream_key === focusKey}
-            />
-          ))}
-        </Card>
-      ) : null}
-      {others.length > 0 ? (
-        <Card className="addons-installed" data-testid="other-sign-ins">
-          {others.map((upstream) => (
-            <OtherSignInRow
-              key={upstream.key}
-              upstream={upstream}
-              onChanged={onChanged}
-              onSignIn={onSignIn}
-            />
-          ))}
-        </Card>
-      ) : null}
+      <Card>
+        <div className="table-wrap">
+          <table className="table table--flush addons-table">
+            <caption className="sr-only">{t.tabInstalled}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t.colAddon}</th>
+                <th scope="col">{t.colStatus}</th>
+                <th scope="col">{t.colVersion}</th>
+                <th scope="col" className="addons-table__tools">
+                  {t.colTools}
+                </th>
+                <th scope="col">
+                  <span className="sr-only">{t.colActions}</span>
+                </th>
+              </tr>
+            </thead>
+            {installed.length > 0 ? (
+              <tbody>
+                <tr className="table__group">
+                  <th colSpan={5} scope="rowgroup">
+                    {t.groupAddons} · {installed.length}
+                    {updates > 0 ? (
+                      <span className="addons-table__updates">{t.updatesSummary(updates)}</span>
+                    ) : null}
+                  </th>
+                </tr>
+                {installed.map((addon) => (
+                  <InstalledRow
+                    key={addon.upstream_key}
+                    addon={addon}
+                    profiles={profiles}
+                    onChanged={onChanged}
+                    onSignIn={onSignIn}
+                    focused={addon.upstream_key === focusKey}
+                  />
+                ))}
+              </tbody>
+            ) : null}
+            {others.length > 0 ? (
+              <tbody data-testid="other-sign-ins">
+                <tr className="table__group">
+                  <th colSpan={5} scope="rowgroup">
+                    {t.groupOthers} · {others.length}
+                  </th>
+                </tr>
+                {others.map((upstream) => (
+                  <OtherSignInRow
+                    key={upstream.key}
+                    upstream={upstream}
+                    onChanged={onChanged}
+                    onSignIn={onSignIn}
+                  />
+                ))}
+              </tbody>
+            ) : null}
+          </table>
+        </div>
+      </Card>
       {keptData}
     </div>
   );
@@ -2129,7 +2237,10 @@ export function Marketplace() {
     };
   }, [starting]);
 
-  const updates = (installed ?? []).filter((addon) => addon.update_available).length;
+  // On Installed the table itself says which add-ons have an update; beside
+  // the open tab's name the number would read as how many are installed.
+  const updates =
+    view === "browse" ? (installed ?? []).filter((addon) => addon.update_available).length : 0;
 
   return (
     <div className="stack">

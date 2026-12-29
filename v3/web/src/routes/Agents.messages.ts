@@ -51,7 +51,7 @@ export const agentsMessages = defineMessages("agents", {
 
     fillIn: "Fill in who this is for and a subject.",
     overLimitError: (bytes: number, max: number) =>
-      `The message is ${bytes} bytes; the limit is ${max}. Link a note instead of pasting the rest in.`,
+      `The message is ${bytes} bytes. The limit is ${max}. Link a note instead of pasting the rest in.`,
     sent: "Message sent.",
     composeTitle: "Send a message",
     composeDescription: "You send it as yourself, to one session or to all of them.",
@@ -136,7 +136,7 @@ export const agentsMessages = defineMessages("agents", {
 
     fillIn: "Gib an, für wen die Nachricht ist, und einen Betreff.",
     overLimitError: (bytes: number, max: number) =>
-      `Die Nachricht hat ${bytes} Byte; erlaubt sind ${max}. Verknüpfe lieber eine Notiz, statt den Rest einzufügen.`,
+      `Die Nachricht hat ${bytes} Byte. Erlaubt sind ${max}. Verknüpfe lieber eine Notiz, statt den Rest einzufügen.`,
     sent: "Nachricht gesendet.",
     composeTitle: "Nachricht senden",
     composeDescription: "Du sendest sie als du selbst, an eine Sitzung oder an alle.",
@@ -221,7 +221,7 @@ export const agentsMessages = defineMessages("agents", {
 
     fillIn: "Indica para quién es y un asunto.",
     overLimitError: (bytes: number, max: number) =>
-      `El mensaje ocupa ${bytes} bytes; el límite es ${max}. Vincula una nota en lugar de pegar el resto.`,
+      `El mensaje ocupa ${bytes} bytes. El límite es ${max}. Vincula una nota en lugar de pegar el resto.`,
     sent: "Mensaje enviado.",
     composeTitle: "Enviar un mensaje",
     composeDescription: "Lo envías como tú mismo, a una sesión o a todas.",
@@ -306,7 +306,7 @@ export const agentsMessages = defineMessages("agents", {
 
     fillIn: "Indique à qui s'adresse le message, et un objet.",
     overLimitError: (bytes: number, max: number) =>
-      `Le message fait ${bytes} octets ; la limite est de ${max}. Lie une note plutôt que de coller le reste.`,
+      `Le message fait ${bytes} octets. La limite est de ${max}. Lie une note plutôt que de coller le reste.`,
     sent: "Message envoyé.",
     composeTitle: "Envoyer un message",
     composeDescription: "Tu l'envoies en ton nom, à une session ou à toutes.",
@@ -391,7 +391,7 @@ export const agentsMessages = defineMessages("agents", {
 
     fillIn: "Indica a chi è destinato e un oggetto.",
     overLimitError: (bytes: number, max: number) =>
-      `Il messaggio è di ${bytes} byte; il limite è ${max}. Collega una nota invece di incollare il resto.`,
+      `Il messaggio è di ${bytes} byte. Il limite è ${max}. Collega una nota invece di incollare il resto.`,
     sent: "Messaggio inviato.",
     composeTitle: "Invia un messaggio",
     composeDescription: "Lo invii come te stesso, a una sessione o a tutte.",

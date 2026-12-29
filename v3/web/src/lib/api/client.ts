@@ -223,6 +223,7 @@ export interface ImportJob {
   candidates: { name: string; label: string }[] | null;
   resumed: number;
   created_at: string;
+  updated_at: string;
   finished_at: string | null;
   /** SPEC-702: what the person answered for "after this import" (`null`:
    * not answered, e.g. a job older than the question). */
