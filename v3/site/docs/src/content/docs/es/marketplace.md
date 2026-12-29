@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "e44525139d"
+  tools-you-sign-in-to: "a89fbf689f"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -147,11 +147,15 @@ panel te pregunta qué acceso permitir (viene marcado lo que pide el servicio;
 puedes permitir menos) y abre la página de inicio de sesión del servicio en
 una pestaña nueva.
 
-- Si tu panel tiene su propia dirección HTTPS, esa pestaña vuelve sola a
-  palaia y ya está.
+- Si se puede llegar a palaia desde internet, o abriste el panel por HTTPS
+  (basta una dirección que solo funcione en tu red), palaia continúa por sí
+  sola en cuanto permites el acceso.
 - Si no, después de permitir el acceso tu navegador acaba en una página de
-  error. Es lo esperado: copia la dirección completa de la barra de
-  direcciones y pégala en el cuadro de diálogo.
+  error. Es lo esperado: copia la dirección de esa página y pégala en el
+  cuadro de diálogo.
+
+Si la página del servicio rechaza la dirección de retorno de palaia, elige
+**Pegar la dirección en su lugar** en el cuadro de diálogo.
 
 palaia guarda el inicio de sesión cifrado en tu servidor, lo renueva solo y
 nunca lo muestra. Si el servicio lo cierra, la herramienta muestra **Hace

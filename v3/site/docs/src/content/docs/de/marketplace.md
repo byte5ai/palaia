@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "e44525139d"
+  tools-you-sign-in-to: "a89fbf689f"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -150,11 +150,15 @@ Installation fragt das Dashboard, welchen Zugriff du erlaubst (vorausgewählt
 ist, was der Dienst verlangt; du kannst weniger erlauben), und öffnet die
 Anmeldeseite des Dienstes in einem neuen Tab.
 
-- Hat dein Dashboard eine eigene HTTPS-Adresse, kehrt dieser Tab von selbst
-  zu palaia zurück, und du bist fertig.
+- Ist palaia aus dem Internet erreichbar oder hast du das Dashboard über
+  HTTPS geöffnet (eine Adresse, die nur in deinem Netzwerk gilt, reicht),
+  macht palaia von selbst weiter, sobald du den Zugriff erlaubt hast.
 - Sonst landet dein Browser, nachdem du den Zugriff erlaubt hast, auf einer
-  Fehlerseite. Das ist so gewollt: Kopier die vollständige Adresse aus der
-  Adresszeile und füg sie in den Dialog ein.
+  Fehlerseite. Das ist normal: Kopier die Adresse dieser Seite und füg sie
+  in den Dialog ein.
+
+Lehnt die Seite des Dienstes die Rücksprungadresse von palaia ab, wähl im
+Dialog **Adresse stattdessen einfügen**.
 
 palaia bewahrt die Anmeldung verschlüsselt auf deinem Server auf, erneuert
 sie von selbst und zeigt sie nie an. Beendet der Dienst sie, zeigt das Tool

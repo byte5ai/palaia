@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "e44525139d"
+  tools-you-sign-in-to: "a89fbf689f"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -154,11 +154,15 @@ l'installation, le tableau de bord demande quel accès autoriser (ce que le
 service demande est déjà coché ; tu peux en autoriser moins) et ouvre la
 page de connexion du service dans un nouvel onglet.
 
-- Si ton tableau de bord a sa propre adresse HTTPS, cet onglet revient de
-  lui-même vers palaia et c'est terminé.
+- Si palaia est accessible depuis internet, ou si tu as ouvert le tableau de
+  bord en HTTPS (une adresse qui ne marche que sur ton réseau suffit), palaia
+  continue toute seule dès que tu as autorisé l'accès.
 - Sinon, ton navigateur finit sur une page d'erreur après que tu as
-  autorisé l'accès. C'est normal : copie l'adresse complète dans la barre
-  d'adresse et colle-la dans la boîte de dialogue.
+  autorisé l'accès. C'est normal : copie l'adresse de cette page et colle-la
+  dans la boîte de dialogue.
+
+Si la page du service refuse l'adresse de retour de palaia, choisis **Coller
+l'adresse à la place** dans la boîte de dialogue.
 
 palaia garde la connexion chiffrée sur ton serveur, la renouvelle tout seul
 et ne l'affiche jamais. Si le service y met fin, l'outil affiche

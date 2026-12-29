@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "e44525139d"
+  tools-you-sign-in-to: "a89fbf689f"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -135,11 +135,15 @@ seguirà un accesso. Subito dopo l'installazione, la dashboard ti chiede quale a
 consentire (è preselezionato quello che chiede il servizio; puoi consentire di meno) e
 apre la pagina di accesso del servizio in una nuova scheda.
 
-- Se la tua dashboard ha un proprio indirizzo HTTPS, quella scheda torna da sola a
-  palaia e hai finito.
+- Se palaia è raggiungibile da internet, oppure hai aperto la dashboard in HTTPS
+  (basta un indirizzo che funziona solo nella tua rete), palaia continua da sola
+  appena hai consentito l'accesso.
 - Altrimenti, dopo che hai consentito l'accesso, il browser finisce su una pagina di
-  errore. È previsto: copia l'indirizzo completo dalla barra degli indirizzi e incollalo
-  nella finestra di dialogo.
+  errore. È previsto: copia l'indirizzo di quella pagina e incollalo nella finestra di
+  dialogo.
+
+Se la pagina del servizio rifiuta l'indirizzo di ritorno di palaia, scegli **Incolla
+invece l'indirizzo** nella finestra di dialogo.
 
 palaia conserva l'accesso cifrato sul tuo server, lo rinnova da solo e non lo mostra
 mai. Se il servizio lo termina, lo strumento mostra **Accesso necessario** nella scheda
