@@ -28,7 +28,9 @@ How a module adopts it:
    language of the request being served (:class:`LocaleMiddleware` sets it).
    Code that runs outside a request (start-up, a background job) and keeps a
    text to show later stores ``_T.later("key", ...)`` — a :class:`Text` that
-   is put into words when it is shown, in the language of that request.
+   is put into words when it is shown, in the language of that request. A
+   text that must outlive a restart of the hub is stored as
+   :meth:`Text.to_json` and read back with :func:`text_from_json`.
 
 What stays English: logs, the CLI, MCP tool results (agents read those; an
 MCP client sends no ``Accept-Language``), and the words of other programs the
@@ -42,7 +44,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Final, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -162,8 +164,43 @@ class Text:
     def __str__(self) -> str:
         return self.render(current_locale())
 
+    def to_json(self) -> dict[str, Any]:
+        """The text by its key, to be stored (:func:`text_from_json`)."""
+        return {
+            "catalog": self.messages.namespace,
+            "key": self.key,
+            "params": {
+                name: value.to_json()
+                if isinstance(value, Text)
+                else value
+                if isinstance(value, str | int | float)
+                else str(value)
+                for name, value in self.params
+            },
+        }
+
 
 _registry: dict[str, Messages] = {}
+
+
+def text_from_json(stored: object) -> Text | None:
+    """The text :meth:`Text.to_json` stored. ``None`` when this palaia cannot
+    say it: it is none, or its catalog, key or placeholders changed since."""
+    if not isinstance(stored, dict):
+        return None
+    messages, key = _registry.get(str(stored.get("catalog"))), stored.get("key")
+    params = stored.get("params")
+    if messages is None or not isinstance(key, str) or not isinstance(params, dict):
+        return None
+    template = messages.by_locale[DEFAULT_LOCALE].get(key)
+    if template is None or not _placeholders(template) <= set(params):
+        return None
+    said: dict[str, object] = {}
+    for name, value in params.items():
+        said[name] = text_from_json(value) if isinstance(value, dict) else value
+        if said[name] is None:
+            return None
+    return messages.later(key, **said)
 
 
 def define_messages(namespace: str, translations: Mapping[str, Mapping[str, str]]) -> Messages:
@@ -258,5 +295,6 @@ __all__ = [
     "define_messages",
     "pick_locale",
     "registered_messages",
+    "text_from_json",
     "use_locale",
 ]

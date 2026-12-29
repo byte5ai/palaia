@@ -1361,8 +1361,10 @@ async def register_client(
     document = _json_object(response)
     if response.status_code not in (200, 201) or document is None:
         code = known_error(document.get("error")) if document else None
+        # Some services answer an address they do not take with a 401, a 409
+        # or a 500; only what says "not now" is no answer to the address.
         refused = (
-            RegistrationRefusedError if response.status_code in (400, 403, 422) else OAuthError
+            OAuthError if response.status_code in (429, 502, 503, 504) else RegistrationRefusedError
         )
         raise refused(
             _T.later(

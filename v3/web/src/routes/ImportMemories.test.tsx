@@ -716,7 +716,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         redirect_uri: "https://hub.example.com/cb",
         return_via: "dashboard",
       } as never);
-      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "sign_in_needed" } as never);
+      vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true } as never);
       // The browser blocks the tab here: the dialog has the link instead.
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       await choose();
@@ -785,6 +785,32 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(calls.create).not.toHaveBeenCalled();
     });
 
+    it("lets the owner sign in after entering a client of their own", async () => {
+      setLanguages(["en-US"]);
+      live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: true }], [NEEDS_SIGN_IN]);
+      vi.spyOn(api, "getUpstreamSignInOptions")
+        .mockResolvedValueOnce({ ...SIGN_IN_OPTIONS, registration: "needs-client" })
+        .mockResolvedValue({ ...SIGN_IN_OPTIONS, registration: "pre-registered" });
+      vi.spyOn(api, "setUpstreamSignInClient").mockResolvedValue({} as never);
+      const start = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+        authorization_url: "https://login.example.com/authorize",
+        redirect_uri: "https://hub.example.com/cb",
+        return_via: "dashboard",
+        expires_at: 1,
+      });
+      vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true } as never);
+      await choose();
+      fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(await within(dialog).findByLabelText("Client ID"), {
+        target: { value: "mine" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
+      fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    });
+
     it("does not stay connected to a server that wants a sign-in but offers none", async () => {
       setLanguages(["en-US"]);
       const calls = live();
@@ -840,7 +866,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         redirect_uri: "https://hub.example.com/cb",
         return_via: "dashboard",
       } as never);
-      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "signed_in" } as never);
+      vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: false } as never);
       const probe = vi.spyOn(api, "probeGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
       if (madeHere) enter();

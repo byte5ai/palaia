@@ -19,6 +19,7 @@ from .live import (
     total_of,
     whole_listing,
 )
+from .live_messages import LIVE_MESSAGES as _T
 from .mempalace_source import NAME, TIMELINE_TOOL
 
 #: The most facts a page holds.
@@ -39,11 +40,7 @@ class MemPalaceReader:
             # facts have no id that tells a repeated one apart. MemPalace
             # always names the place.
             if not isinstance(facts, list) or total is None or page.get("offset") != offset:
-                raise LiveImportError(
-                    f"palaia could not read the facts of {server.name} completely, so it "
-                    f"imported nothing rather than a part. Update MemPalace, or let your AI app "
-                    f"bring the facts over."
-                )
+                raise LiveImportError(_T.later("facts_unreadable", name=server.name))
             return Page(facts, total, last=not facts or offset + len(facts) >= total)
 
         done = 0
@@ -62,7 +59,7 @@ class MemPalaceReader:
                 done += len(group)
             await progress(done, max(done, total))
         if not done:
-            raise LiveImportError(f"There are no facts in {server.name}.")
+            raise LiveImportError(_T.later("no_facts", name=server.name))
 
 
 __all__ = ["MemPalaceReader"]

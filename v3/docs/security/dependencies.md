@@ -279,6 +279,15 @@ in: `npm update vite semver --package-lock-only --before=2026-11-15` gave
 vulnerabilities; lint, typecheck, the full test suite, the build and the
 Ladle build pass.
 
+### Open: parse5 GHSA-wp8c-jm64-5g84 (high) and koa GHSA-hmmp-q352-cg4j (low) — Ladle
+
+On 2026-12-29 (issue #1331) `npm update parse5` moved jsdom's copy to 8.1.1,
+the first fixed release. Two findings stay, both under `@ladle/react` 5.1.1,
+the newest release: `hast-util-raw` 9 declares `parse5` ^7, which has no fixed
+release, and Ladle's `koa` 2.16.4 is fixed only in 3.3.1, outside the range it declares. Ladle is the
+component workbench: development only, not in the dashboard's build and not in
+the image. **Recheck** when Ladle or `hast-util-raw` moves.
+
 ### Open: zod, GHSA-mrhx-c7xc-m3w5 (high) — extension tooling
 
 Memory exhaustion when an unbounded array schema validates a large

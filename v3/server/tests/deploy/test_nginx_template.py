@@ -250,6 +250,14 @@ def test_the_cloud_entry_never_forwards_the_dashboard_or_admin_api(path: str) ->
     assert 'return 404 "Not found.' in _cloud_block()
 
 
+def test_of_the_dashboard_the_cloud_entry_serves_only_the_icon() -> None:
+    """AI apps show the icon of a connector's address (issue #837)."""
+    served = re.findall(r"location (.+?) \{[^}]*\broot\b", _cloud_block())
+    assert served == ["= /favicon.ico", "= /favicon.svg"]
+    public = Path(__file__).parents[3] / "web" / "public"
+    assert {p.removeprefix("= /") for p in served} <= {p.name for p in public.iterdir()}
+
+
 def test_the_cloud_entry_marks_its_requests_and_the_private_door_clears_the_mark() -> None:
     cloud = _cloud_block()
     assert "proxy_set_header X-Palaia-Entry cloud;" in cloud

@@ -147,7 +147,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
-from ..i18n import Text, define_messages
+from ..i18n import Text, define_messages, text_from_json, use_locale
 from ..startup import report_problem
 from ..state import StateDamaged, StateError, read_bytes, write_file
 from ..state import fs as state_fs
@@ -173,6 +173,7 @@ from .live import (
     get_reader,
     open_reader,
 )
+from .live_messages import LIVE_MESSAGES
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
 from .runner import BATCH_SIZE, DISK_CHECK_BYTES
@@ -664,7 +665,12 @@ class ImportJob:
     #: Counts of the last preview and of the apply.
     preview_counts: dict[str, int] | None = None
     counts: dict[str, int] | None = None
+    #: Why it stopped, in English (logs, agents, notifications). Set with
+    #: :meth:`fail`.
     error: str | None = None
+    #: The same as a :class:`~palaia_hub.i18n.Text` in its stored form, for
+    #: the dashboard's language; ``None``: there are only the English words.
+    error_text: dict[str, Any] | None = None
     #: When the files match several sources equally well: ``{name, label}``
     #: of each, for the user to pick one (then preview again with it).
     candidates: list[dict[str, str]] | None = None
@@ -679,6 +685,16 @@ class ImportJob:
     applied: float = 0.0
     started_at: str | None = None
     finished_at: str | None = None
+
+    def fail(self, error: str | None, text: Text | None = None) -> None:
+        """Keep why the job stopped (``None``: nothing did)."""
+        self.error = error
+        self.error_text = text.to_json() if text is not None else None
+
+    def error_shown(self) -> str | None:
+        """:attr:`error` in the language of the request being served."""
+        text = text_from_json(self.error_text)
+        return str(text) if text is not None else self.error
 
     def to_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -915,7 +931,7 @@ class ImportJobManager:
                 if job.state in ("previewing", "queued", "running") and job.id not in self._tasks:
                     # No worker runs for it: at rest, for the user to start again.
                     job.state = "open" if job.state == "previewing" else "failed"
-                    job.error = (
+                    job.fail(
                         f"palaia could not take this import up again when it started: "
                         f"{exc}. Fix: start it again in Memories › Import; it continues "
                         f"where it stopped."
@@ -967,7 +983,7 @@ class ImportJobManager:
             job.stalled_restarts + 1,
         )
         job.state = "failed"
-        job.error = (
+        job.fail(
             f"palaia stopped {job.stalled_restarts + 1} times in a row at the same point of "
             f"this import (for example because the server ran out of memory), so it did not "
             f"start the import again by itself."
@@ -1350,15 +1366,12 @@ class ImportJobManager:
             get_reader(source)  # a source without a live reader fails here
             return
         if access_key and self.access_keys is None:
-            raise ImportJobError(_T("no_live"))
+            raise ImportJobError(_T.later("no_live"))
         problem = address_problem(server)
         if problem is not None:
             raise LiveImportError(problem)
         if reader.key_required and not access_key:
-            raise LiveImportError(
-                f"{get_source(source).label} gives nothing out without an access key. Enter "
-                f"the key, then check again."
-            )
+            raise LiveImportError(LIVE_MESSAGES.later("key_missing", tool=get_source(source).label))
 
     def _forget_key(self, job: ImportJob) -> None:
         """Remove the job's access key: it is needed for reading only. One
@@ -1382,12 +1395,12 @@ class ImportJobManager:
             key = store.get(_key_name(job)) if store is not None else None
             if job.keyed and not key:
                 # The hub stopped before it was stored.
-                raise ImportJobError(_T("key_gone"))
+                raise ImportJobError(_T.later("key_gone"))
             async with open_service(api, job.server, key or "", name=job.origin) as service:
                 yield api.read(service, progress)
             return
         if self.connect is None:
-            raise ImportJobError(_T("no_live"))
+            raise ImportJobError(_T.later("no_live"))
         async with self.connect(job.server) as server:
             yield open_reader(job.source, server).read(server, progress)
 
@@ -1431,9 +1444,7 @@ class ImportJobManager:
                 if isinstance(item, SkippedItem):
                     if live.required:
                         raise LiveImportError(
-                            f"palaia cannot take what {job.origin} holds ({item.reason}), so it "
-                            f"imported nothing rather than a part. Import its export files "
-                            f"instead."
+                            LIVE_MESSAGES.later("cannot_take", name=job.origin, reason=item.reason)
                         )
                     skipped.append(item)
                     continue
@@ -1443,7 +1454,7 @@ class ImportJobManager:
                 total += item.size
                 if len(sizes) >= self.limits.max_items or total > self.limits.max_total_bytes:
                     raise ImportLimitError(
-                        _T(
+                        _T.later(
                             "live_too_big",
                             count=self.limits.max_items,
                             limit=_size(self.limits.max_total_bytes),
@@ -1483,7 +1494,7 @@ class ImportJobManager:
             self._set_source(job, source)
             self._require_files(job)
             job.state = "previewing"
-            job.error = None
+            job.fail(None)
             job.candidates = None
             job.done = job.total = 0
             self._save(job)
@@ -1516,7 +1527,7 @@ class ImportJobManager:
             if consolidation is not None:
                 job.consolidation = consolidation
             job.state = "queued"
-            job.error = None
+            job.fail(None)
             self._save(job)
         self._claim(job.id, need)
         self._spawn(job, dry_run=False)
@@ -1715,9 +1726,15 @@ class ImportJobManager:
             self._rest(job)
             raise
         except Exception as exc:  # noqa: BLE001 - every failure ends up in the job
-            logger.exception("import job %s into %r failed", job.id, job.vault)
+            reason = exc.args[0] if exc.args else None
+            with use_locale("en"):
+                # The task runs in the language of the request that started it.
+                logger.exception("import job %s into %r failed", job.id, job.vault)
+                job.fail(
+                    str(exc) or type(exc).__name__,
+                    reason if isinstance(reason, Text) else None,
+                )
             job.state = "open" if dry_run else "failed"
-            job.error = str(exc) or type(exc).__name__
             if isinstance(exc, AmbiguousSourceError):
                 job.candidates = [
                     {"name": candidate.name, "label": candidate.label}
@@ -1805,9 +1822,14 @@ class ImportJobManager:
         others = self._claimed_by_others(job)
         if free - others >= needed + DISK_MARGIN_BYTES:
             return
-        held = _T("disk_held", others=_size(others)) if others else ""
+        held = _T.later("disk_held", others=_size(others)) if others else ""
         raise InsufficientDiskError(
-            _T("disk_short", needed=_size(needed + DISK_MARGIN_BYTES), free=_size(free), held=held)
+            _T.later(
+                "disk_short",
+                needed=_size(needed + DISK_MARGIN_BYTES),
+                free=_size(free),
+                held=held,
+            )
         )
 
     def _folder(self, job: ImportJob) -> Path:

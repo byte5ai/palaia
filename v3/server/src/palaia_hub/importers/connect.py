@@ -23,6 +23,7 @@ from ..upstream.service import (
     refuses_sign_in,
 )
 from .live import Connect, LiveImportError, LiveServer, ToolAnswerError, plain_result
+from .live_messages import LIVE_MESSAGES as _T
 
 #: Seconds one call may take (a large note, a busy server).
 READ_TIMEOUT = 60.0
@@ -48,29 +49,24 @@ def upstream_connector(upstreams: UpstreamService) -> Connect:
         try:
             config = upstreams.config(key)
         except UpstreamNotConfiguredError as exc:
-            raise LiveImportError(
-                f"palaia is no longer connected to {key!r}. Connect it again, then check again."
-            ) from exc
+            raise LiveImportError(_T.later("not_connected", server=key)) from exc
         name = config.display_name
         if not config.enabled or upstreams.is_held(key):
-            raise LiveImportError(
-                f"{name} is switched off. Switch it on under Add-ons, then check again."
-            )
-        sign_in = LiveImportError(
-            f"{name} needs you to sign in (again). Sign in on this page, then check again."
-        )
+            raise LiveImportError(_T.later("switched_off", name=name))
+        sign_in = LiveImportError(_T.later("sign_in", name=name))
         if upstreams.needs_sign_in(key):
             raise sign_in
         try:
             client = await upstreams.open_client(key, timeout=READ_TIMEOUT)
-        except (SecretStoreError, UpstreamCredentialError) as exc:
-            raise LiveImportError(str(exc)) from exc
+        except SecretStoreError as exc:
+            raise LiveImportError(exc.message) from exc
+        except UpstreamCredentialError as exc:
+            raise LiveImportError(exc.text) from exc
         except Exception as exc:
             if refuses_sign_in(exc):
                 raise sign_in from exc
             raise LiveImportError(
-                f"palaia could not reach {name}: {one_line(exc)}. Check that it is running and "
-                f"that its address is right, then check again."
+                _T.later("server_unreachable", name=name, reason=one_line(exc))
             ) from exc
         reconnecting = asyncio.Lock()
 

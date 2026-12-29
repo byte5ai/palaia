@@ -78,6 +78,7 @@ import json
 import logging
 import secrets
 import time
+from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
@@ -141,6 +142,8 @@ LOOPBACK_REDIRECT_URI = f"http://{LOOPBACK_HOST}:{LOOPBACK_PORT}{LOOPBACK_PATH}"
 
 #: How long a started sign-in waits for its answer.
 FLOW_TTL_SECONDS = 600.0
+#: How long a client registered for a sign-in nobody finished is used again.
+UNUSED_CLIENT_SECONDS = 6 * FLOW_TTL_SECONDS
 #: The most sign-ins pending at once on one hub (one per server is kept).
 MAX_PENDING_FLOWS = 32
 #: An access token this close to its expiry is refreshed before it is used.
@@ -636,6 +639,19 @@ class UpstreamOAuth:
         #: removed server move it on: a sign-in started before, even one
         #: whose code exchange is under way, keeps nothing.
         self._flow_epochs: dict[str, int] = {}
+        #: Per server, how many answers are being checked right now: such a
+        #: sign-in has left :attr:`_flows` but is neither done nor refused.
+        self._finishing: Counter[str] = Counter()
+        #: Per server, the sign-in completed last and the one refused last
+        #: (with why), each by its ``expires_at``: what a dashboard that asks
+        #: after the event is told (:meth:`complete_returned`).
+        self._completed: dict[str, float] = {}
+        self._refused: dict[str, tuple[float, str | Text]] = {}
+        #: Clients registered for a sign-in that is not complete, by server,
+        #: issuer and return address: a start after it uses them again
+        #: instead of registering one more. Each with when it was made: the
+        #: service may drop a client nobody uses.
+        self._unused_clients: dict[tuple[str, str, str], tuple[ClientRegistration, float]] = {}
         self._step_up: dict[str, tuple[str, ...]] = {}
         self._reasons: dict[str, str | Text] = {}
         #: Per server, which sign-in is current. A new sign-in, a sign-out,
@@ -910,10 +926,12 @@ class UpstreamOAuth:
         client_secret: str | None,
         confirmed: Confirmed | None = None,
         dashboard: str | None = None,
+        paste: bool = False,
     ) -> str:
         """Keep a client the owner registered at the server's authorization
         server, for the issuer discovered now — which must be the one the
-        owner ``confirmed``. Returns that issuer. Pending sign-ins of
+        owner ``confirmed``. With ``paste`` it is registered there with the
+        address the owner pastes. Returns that issuer. Pending sign-ins of
         ``key`` end: they were started with the client this replaces."""
         if not client_id.strip():
             raise OAuthError(_T("empty_client_id"))
@@ -925,7 +943,7 @@ class UpstreamOAuth:
             client_id=client_id.strip(),
             client_secret=client_secret or None,
             auth_method=secret_auth_method(server) if client_secret else "none",
-            redirect_uri=self.return_addresses(dashboard)[0].uri,
+            redirect_uri=(PASTE_RETURN if paste else self.return_addresses(dashboard)[0]).uri,
             source="pre-registered",
         )
         self._save_registration(key, server.issuer, registration, None)
@@ -945,6 +963,10 @@ class UpstreamOAuth:
         for state, flow in list(self._flows.items()):
             if flow.key == key:
                 del self._flows[state]
+        self._completed.pop(key, None)
+        self._refused.pop(key, None)
+        for client in [c for c in self._unused_clients if c[0] == key]:
+            del self._unused_clients[client]
         self._flow_epochs[key] = self._flow_epochs.get(key, 0) + 1
 
     def holds_sign_in(self, key: str) -> bool:
@@ -989,6 +1011,10 @@ class UpstreamOAuth:
         current = self._load(key)
         known = self._registration(key, discovery.server.issuer)
         in_use = current is not None and current.issuer == discovery.server.issuer
+        if in_use and registration != known:
+            unused = (key, discovery.server.issuer, registration.redirect_uri)
+            if self._unused_clients.get(unused, (None, 0.0))[0] != registration:
+                self._unused_clients[unused] = (registration, self._clock())
         self._save_registration(
             key,
             discovery.server.issuer,
@@ -1053,6 +1079,9 @@ class UpstreamOAuth:
         for back in addresses:
             if known is not None and known.redirect_uri == back.uri:
                 return known, back.via
+            unused = self._unused_clients.get((key, server.issuer, back.uri))
+            if unused is not None and unused[1] + UNUSED_CLIENT_SECONDS > self._clock():
+                return unused[0], back.via
             host = urlsplit(back.uri).hostname
             try:
                 registration = await register_client(
@@ -1102,9 +1131,12 @@ class UpstreamOAuth:
         params: dict[str, str] = {}
         for name, value in pairs:
             if name in params:
-                raise AuthorizationResponseError(
-                    _T("twice_again" if claimed else "twice", name=name)
+                refusal = AuthorizationResponseError(
+                    _T.later("twice_again" if claimed else "twice", name=name)
                 )
+                for flow in claimed:
+                    self._note_refusal(flow, refusal)
+                raise refusal
             params[name] = value
         if not states or not states[0]:
             raise UnknownSignInError(_T("no_state"))
@@ -1150,14 +1182,29 @@ class UpstreamOAuth:
             return
         raise UnknownSignInError(_T("unknown_answer"))
 
-    async def complete_returned(self, key: str) -> bool:
-        """Finish the sign-in of ``key`` from the answer that arrived at the
-        hub's public address; ``False`` while none has."""
+    async def complete_returned(self, key: str, expires_at: float | None = None) -> bool:
+        """Whether the sign-in of ``key`` a dashboard waits for is complete:
+        finishes it from the answer that arrived at the hub's public address;
+        ``False`` while none has.
+
+        ``expires_at`` says which sign-in it waits for (:class:`SignInStart`).
+        With it, one that is complete already stays complete for whoever asks
+        again or only now — another dashboard, or this one after a lost
+        answer — as does one a later sign-in replaced that is complete; and
+        one that was refused says why. Raises when it can no longer finish."""
+        if expires_at is not None:
+            if expires_at <= self._completed.get(key, 0.0) and self.is_signed_in(key):
+                return True
+            refused = self._refused.get(key)
+            if refused is not None and refused[0] == expires_at:
+                raise OAuthError(refused[1])
         self._prune(self._clock())
         waiting = next(
-            (f for f in self._flows.values() if f.key == key and f.return_via == "public"), None
+            (f for f in self._flows.values() if f.key == key and f.return_via != "paste"), None
         )
         if waiting is None:
+            if self._finishing[key]:
+                return False
             raise UnknownSignInError(_T("none_waiting"))
         if waiting.answer is None:
             return False
@@ -1166,6 +1213,27 @@ class UpstreamOAuth:
         return True
 
     async def _finish(self, flow: _PendingFlow, params: Mapping[str, str]) -> str:
+        """Check the answer and keep the tokens; what comes of it is told to
+        every dashboard waiting for it (:meth:`complete_returned`)."""
+        self._finishing[flow.key] += 1
+        try:
+            key = await self._exchange(flow, params)
+        except (OAuthError, SecretStoreError) as exc:
+            self._note_refusal(flow, exc)
+            raise
+        finally:
+            self._finishing[flow.key] -= 1
+        self._completed[key] = max(flow.expires_at, self._completed.get(key, 0.0))
+        return key
+
+    def _note_refusal(self, flow: _PendingFlow, exc: OAuthError | SecretStoreError) -> None:
+        """Keep why ``flow`` failed for the dashboard waiting for it, and do
+        not use its client again: it may be the reason."""
+        self._unused_clients.pop((flow.key, flow.server.issuer, flow.redirect_uri), None)
+        if flow.epoch == self._flow_epochs.get(flow.key, 0):
+            self._refused[flow.key] = (flow.expires_at, exc.message)
+
+    async def _exchange(self, flow: _PendingFlow, params: Mapping[str, str]) -> str:
         code = check_authorization_response(
             params, issuer=flow.server.issuer, iss_supported=flow.server.iss_supported
         )

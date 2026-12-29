@@ -62,6 +62,7 @@ const OPTIONS: UpstreamSignInOptions = {
   default_scopes: ["notes:read", "notes:write"],
   registration: "dynamic",
   redirect_uri: "http://127.0.0.1:47863/palaia/oauth/callback",
+  paste_redirect_uri: "http://127.0.0.1:47863/palaia/oauth/callback",
   return_via: "paste",
 };
 
@@ -213,12 +214,12 @@ describe("signing in to an outside server (SPEC-706)", () => {
       authorization_url: AUTHORIZE,
       redirect_uri: "https://hub.example.com/api/gateway/upstream-oauth/callback",
       return_via: "dashboard",
-      expires_at: 0,
+      expires_at: 4711,
     });
     const state = vi
-      .spyOn(api, "getUpstreamSignIn")
-      .mockResolvedValueOnce(NEEDED)
-      .mockResolvedValue(SIGNED_IN);
+      .spyOn(api, "finishUpstreamSignIn")
+      .mockResolvedValueOnce({ waiting: true, sign_in: NEEDED })
+      .mockResolvedValue({ waiting: false, sign_in: SIGNED_IN });
 
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
@@ -230,6 +231,8 @@ describe("signing in to an outside server (SPEC-706)", () => {
     await waitFor(() => {
       if (state.mock.calls.length === 0) fireEvent.focus(window);
       expect(state).toHaveBeenCalledTimes(1);
+      // Which sign-in it waits for: one replaced or refused is told apart.
+      expect(state).toHaveBeenCalledWith("notes", 4711);
     });
     expect(dialog).toBeInTheDocument();
 
@@ -349,6 +352,53 @@ describe("signing in to an outside server (SPEC-706)", () => {
     );
   });
 
+  it("says why the pasted address can't be used either, and keeps waiting", async () => {
+    vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true, sign_in: NEEDED });
+    const dialog = await startPublic();
+    vi.spyOn(api, "startUpstreamSignIn").mockRejectedValue(
+      new ApiError("/x", 400, { detail: "the service refused to register palaia" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Paste the address instead" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/refused to register/);
+    expect(within(dialog).getByRole("link", { name: "Open the sign-in page" })).toBeInTheDocument();
+  });
+
+  it("registers an own client with the pasted address when the service takes no other", async () => {
+    mockPage([NOTES]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({
+      ...OPTIONS,
+      registration: "needs-client",
+      return_via: "dashboard",
+      redirect_uri: "https://hub.example.com/cb",
+    });
+    const save = vi.spyOn(api, "setUpstreamSignInClient").mockResolvedValue(NEEDED);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    const shown = await within(dialog).findByTestId("redirect-uri");
+    expect(shown).toHaveTextContent("https://hub.example.com/cb");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /does not accept this address/ }));
+    expect(shown).toHaveTextContent(OPTIONS.paste_redirect_uri);
+    fireEvent.change(within(dialog).getByLabelText("Client ID"), { target: { value: "my-id" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
+    await waitFor(() => expect(save.mock.lastCall?.[4]).toBe(true));
+  });
+
+  it("shows the address an own client returns to, and that the dashboard is elsewhere", async () => {
+    mockPage([NOTES]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({
+      ...OPTIONS,
+      registration: "pre-registered",
+      return_via: "dashboard",
+      redirect_uri: "https://old.example.com/cb",
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    expect(await within(dialog).findByText("https://old.example.com/cb")).toBeInTheDocument();
+    expect(within(dialog).getByText(/open at another address now/)).toBeInTheDocument();
+  });
+
   it("asks for a client the owner registers when the service lets palaia not register itself", async () => {
     mockPage([NOTES]);
     const options = vi
@@ -373,7 +423,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
       expect(save).toHaveBeenCalledWith("notes", "my-id", null, {
         issuer: OPTIONS.issuer,
         resource: OPTIONS.resource,
-      }),
+      }, false),
     );
     expect(
       await within(dialog).findByText(/signs in with the client you registered/i),

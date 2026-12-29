@@ -41,6 +41,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+from ..i18n import Text
 from .items import is_ignored
 from .live import (
     MAX_ROUNDS,
@@ -51,6 +52,7 @@ from .live import (
     ToolAnswerError,
     read_all,
 )
+from .live_messages import LIVE_MESSAGES as _T
 
 _BM_PROJECTS = "bm_project_list"
 _BM_LIST = "bm_list"
@@ -104,10 +106,7 @@ class BasicMemoryReader:
         if not current and not (
             server.accepts(_READ, "output_format") and server.accepts(_READ, "include_frontmatter")
         ):
-            raise LiveImportError(
-                f"The basic-memory behind {server.name} is too old to be read directly. Update "
-                f"basic-memory, or import a .zip of its folder."
-            )
+            raise LiveImportError(_T.later("bm_too_old", name=server.name))
         projects = await _projects(server)
         seen: set[tuple[str, str]] = set()
         returned = 0
@@ -134,17 +133,11 @@ class BasicMemoryReader:
                 returned += item.content is not None
                 yield item
         else:
-            raise LiveImportError(
-                f"{server.name} kept adding notes while palaia was reading it, so palaia "
-                f"imported nothing rather than a part. Wait until it is done, then check again."
-            )
+            raise LiveImportError(_T.later("bm_kept_adding", name=server.name))
         if not seen:
-            raise LiveImportError(f"There are no notes in {server.name}.")
+            raise LiveImportError(_T.later("no_notes", name=server.name))
         if not returned:
-            raise LiveImportError(
-                f"{server.name} listed notes but returned none of them. Check that your access "
-                f"allows reading, then check again."
-            )
+            raise LiveImportError(_T.later("bm_none_returned", name=server.name))
 
 
 async def _projects(server: LiveServer) -> list[_Project]:
@@ -157,7 +150,7 @@ async def _projects(server: LiveServer) -> list[_Project]:
         isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]
         for entry in listed
     ):
-        raise _unreadable(server, "its list of projects")
+        raise _unreadable(server, _T.later("bm_its_projects"))
     constrained = answer.get("constrained_project")
     if constrained:
         # This connection reaches one project only, whatever else exists.
@@ -165,7 +158,7 @@ async def _projects(server: LiveServer) -> list[_Project]:
             {"name": constrained}
         ]
     if not listed:
-        raise LiveImportError(f"There are no projects in {server.name}.")
+        raise LiveImportError(_T.later("no_projects", name=server.name))
     by_id = server.accepts(_LIST, "project_id") and server.accepts(_READ, "project_id")
     projects: list[_Project] = []
     taken: set[str] = set()
@@ -227,12 +220,12 @@ async def _list_folder(server: LiveServer, project: _Project, folder: str) -> _L
         )
         nodes = answer.get("nodes") if isinstance(answer, dict) else None
         if not isinstance(nodes, list):
-            raise _unreadable(server, f"its folder /{folder}")
+            raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
         known = len(folders) + len(files)
         for node in nodes:
             path = node.get("file_path") or node.get("directory_path")
             if not isinstance(path, str):
-                raise _unreadable(server, f"its folder /{folder}")
+                raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
             if node.get("type") == "directory":
                 folders.add(path.strip("/"))
             else:
@@ -241,17 +234,17 @@ async def _list_folder(server: LiveServer, project: _Project, folder: str) -> _L
             break
         if len(folders) + len(files) == known:
             # Nothing on it, or the same as before: it would go on for ever.
-            raise _unreadable(server, f"its folder /{folder}")
+            raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
         page += 1
     if answer.get("total") != len(folders) + len(files):
-        raise _unreadable(server, f"its folder /{folder}")
+        raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
     return sorted(folders), list(files.items())
 
 
 async def _list_folder_text(server: LiveServer, project: _Project, folder: str) -> _Listing:
     answer = await server.call(_LIST, {**project.arguments, "dir_name": f"/{folder}", "depth": 1})
     if not isinstance(answer, str):
-        raise _unreadable(server, f"its folder /{folder}")
+        raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
     folders, files = parse_listing(answer, folder, server)
     return folders, [(path, path) for path in files]
 
@@ -275,7 +268,7 @@ def parse_listing(text: str, folder: str, server: LiveServer) -> tuple[list[str]
                 files.append(prefix + name)
     total = _TOTAL_RE.search(text)
     if total is None or int(total.group(1)) != len(folders) + len(files):
-        raise _unreadable(server, f"its folder /{folder}")
+        raise _unreadable(server, _T.later("bm_its_folder", folder=folder))
     return folders, files
 
 
@@ -307,7 +300,7 @@ async def _read(server: LiveServer, tool: str, note: _Note) -> LiveItem:
     except ToolAnswerError as exc:
         return LiveItem(path, reason=f"basic-memory could not read it: {exc}")
     if not isinstance(answer, dict):
-        raise _unreadable(server, f"its note {note.path}")
+        raise _unreadable(server, _T.later("bm_its_note", path=note.path))
     if answer.get("file_path") != note.path:
         permalink = _suggested(answer, note.path)
         if permalink is not None:
@@ -316,7 +309,7 @@ async def _read(server: LiveServer, tool: str, note: _Note) -> LiveItem:
             except ToolAnswerError as exc:
                 return LiveItem(path, reason=f"basic-memory could not read it: {exc}")
             if not isinstance(answer, dict):
-                raise _unreadable(server, f"its note {note.path}")
+                raise _unreadable(server, _T.later("bm_its_note", path=note.path))
     content = answer.get("content")
     if answer.get("file_path") != note.path or not isinstance(content, str):
         return LiveItem(path, reason=NOT_RETURNED_REASON)
@@ -334,12 +327,8 @@ def _suggested(answer: dict[str, Any], path: str) -> str | None:
     return None
 
 
-def _unreadable(server: LiveServer, what: str) -> LiveImportError:
-    return LiveImportError(
-        f"palaia could not read {what} completely from {server.name}, so it imported nothing "
-        f"rather than a part. This version of basic-memory may answer differently than palaia "
-        f"expects: import a .zip of its folder instead."
-    )
+def _unreadable(server: LiveServer, what: Text) -> LiveImportError:
+    return LiveImportError(_T.later("bm_unreadable", what=what, name=server.name))
 
 
 __all__ = ["NOT_MARKDOWN_REASON", "NOT_RETURNED_REASON", "BasicMemoryReader", "parse_listing"]

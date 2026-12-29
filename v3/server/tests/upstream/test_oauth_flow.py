@@ -32,6 +32,7 @@ from palaia_hub.upstream.oauth import (
     FLOW_TTL_SECONDS,
     LOOPBACK_REDIRECT_URI,
     PUBLIC_RETURN_PATH,
+    UNUSED_CLIENT_SECONDS,
     Confirmed,
     SignInChangedError,
     SignInNeededError,
@@ -418,10 +419,22 @@ async def test_the_dashboards_address_goes_before_the_public_one(
     assert (over_http.return_via, over_http.redirect_uri) == ("public", PUBLIC + PUBLIC_RETURN_PATH)
 
 
-async def test_a_server_that_refuses_https_addresses_gets_the_pasted_one(
+async def test_a_service_that_registers_nothing_right_now_does_not_mean_pasting(
     secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
 ) -> None:
     fixture.loopback_only = True
+    fixture.refuses_with = 503
+    with pytest.raises(OAuthError):
+        await _public(secret_store, clock).start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert len(fixture.registrations) == 1
+
+
+@pytest.mark.parametrize("status", [400, 401, 500])
+async def test_a_server_that_refuses_https_addresses_gets_the_pasted_one(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock, status: int
+) -> None:
+    fixture.loopback_only = True
+    fixture.refuses_with = status
     oauth = _public(secret_store, clock)
     started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
     assert started.return_via == "paste"
@@ -471,9 +484,15 @@ async def test_an_unfinished_new_sign_in_leaves_the_current_one_renewable(
     started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     assert started.return_via == "public"
     assert len(fixture.registrations) == 2
+    # Starting again uses the client the unfinished one registered, but not
+    # for ever: the service may have dropped it.
+    await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert len(fixture.registrations) == 2
+    clock.offset = UNUSED_CLIENT_SECONDS
+    await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert len(fixture.registrations) == 3
     clock.offset = 7200
     assert await oauth.access_token(KEY) in fixture.access
-
     # Once finished, renewals use the new client.
     again = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     oauth.hold_answer(list(query_of(await fixture.browser(again.authorization_url)).items()))
@@ -505,6 +524,85 @@ async def test_the_public_address_keeps_only_the_first_answer_of_its_own_sign_in
     with pytest.raises(UnknownSignInError):
         oauth.hold_answer(answer)
     assert await oauth.complete_callback(answer) == KEY
+
+
+async def test_every_dashboard_waiting_hears_that_the_sign_in_is_complete(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    first = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    second = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    oauth.hold_answer(list(query_of(await fixture.browser(second.authorization_url)).items()))
+    assert await oauth.complete_returned(KEY, second.expires_at) is True
+    # Its answer got lost, and another dashboard waited for the one before.
+    assert await oauth.complete_returned(KEY, second.expires_at) is True
+    assert await oauth.complete_returned(KEY, first.expires_at) is True
+
+    # One started later (more access, say) is not complete because of it.
+    later = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert await oauth.complete_returned(KEY, later.expires_at) is False
+    # Nothing is complete any more once the owner signed out.
+    oauth.sign_out(KEY)
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_returned(KEY, second.expires_at)
+
+
+async def test_a_dashboard_hears_that_the_owner_declined_or_time_ran_out(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+
+    async def start() -> tuple[float, dict[str, str]]:
+        started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+        assert started.return_via == "dashboard"
+        return started.expires_at, query_of(started.authorization_url)
+
+    expires_at, asked = await start()
+    assert await oauth.complete_returned(KEY, expires_at) is False
+    declined = {"error": "access_denied", "state": asked["state"], "iss": fixture.issuer}
+    with pytest.raises(OAuthError) as refused:
+        await oauth.complete_callback(list(declined.items()))
+    for _dashboard in range(2):
+        with pytest.raises(OAuthError) as heard:
+            await oauth.complete_returned(KEY, expires_at)
+        assert str(heard.value) == str(refused.value)
+
+    expires_at, _asked = await start()
+    clock.offset = FLOW_TTL_SECONDS + 1
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_returned(KEY, expires_at)
+
+
+async def test_a_dashboard_keeps_waiting_while_the_answer_is_checked(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    answer = list(query_of(await fixture.browser(started.authorization_url)).items())
+    fixture.token_delay = 0.3
+    checking = asyncio.create_task(oauth.complete_callback(answer))
+    await asyncio.sleep(0.05)
+    assert await oauth.complete_returned(KEY, started.expires_at) is False
+    await checking
+    assert await oauth.complete_returned(KEY, started.expires_at) is True
+
+
+async def test_a_client_can_be_registered_with_the_pasted_address(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    fixture.clients["owner-client"] = [LOOPBACK_REDIRECT_URI]
+    oauth = _public(secret_store, clock)
+    await oauth.set_client(
+        KEY,
+        fixture.mcp_url,
+        client_id="owner-client",
+        client_secret=None,
+        dashboard=DASHBOARD,
+        paste=True,
+    )
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    landing = await fixture.browser(started.authorization_url)
+    assert await oauth.complete_pasted(KEY, landing) == KEY
 
 
 async def test_an_answer_at_the_public_address_expires_with_its_sign_in(

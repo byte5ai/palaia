@@ -59,6 +59,7 @@ from .items import (
     zip_mtime,
 )
 from .live import LiveImportError, LiveItem, Page, Progress, total_of, whole_listing
+from .live_messages import LIVE_MESSAGES as _T
 from .roam_source import part_name
 
 _PAGE = 100
@@ -75,7 +76,7 @@ def _text(value: Any) -> str:
 
 
 def _nothing(service: ApiService) -> LiveImportError:
-    return LiveImportError(f"There is nothing to import in {service.name}.")
+    return LiveImportError(_T.later("nothing", name=service.name))
 
 
 class _Bearer:
@@ -527,27 +528,23 @@ async def _unpack(
     # The names in it come from the service: only one a shell takes as it
     # stands goes into a command to copy.
     export = (
-        f"run 'ov export {uri} memories.ovpack' where OpenViking runs"
+        _T.later("export_command", uri=uri)
         if _PLAIN_URI_RE.fullmatch(uri)
-        else "export these memories with 'ov export' where OpenViking runs"
+        else _T.later("export_these")
     )
 
-    def by_hand(what: str) -> LiveImportError:
-        return LiveImportError(
-            f"{service.name} {what}, so palaia imported nothing rather than a part. Check "
-            f"again; if it happens again, {export} and import that file here instead."
-        )
+    def damaged() -> LiveImportError:
+        return LiveImportError(_T.later("package_damaged", name=service.name, export=export))
 
     def read(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:
         with archive.open(entry) as handle:
             # Never more than it declares, whatever it unpacks to.
             return handle.read(entry.file_size)
 
-    damaged = "sent a damaged package"
     try:
         archive = await asyncio.to_thread(zipfile.ZipFile, io.BytesIO(data))
     except ZIP_READ_ERRORS as exc:
-        raise by_hand(damaged) from exc
+        raise damaged() from exc
     with archive:
         entries = [entry for entry in archive.infolist() if not entry.is_dir()]
         if not any(entry.filename.endswith(_MANIFEST) for entry in entries):
@@ -555,9 +552,14 @@ async def _unpack(
         limit = JOB_LIMITS.max_item_bytes
         size = sum(entry.file_size for entry in entries if entry.file_size <= limit)
         if size > MAX_UNPACKED_BYTES or len(entries) > JOB_LIMITS.max_items:
-            raise by_hand(
-                f"sent a package that is too large to read directly ({len(entries)} files, "
-                f"{size // (1024 * 1024)} MB unpacked)"
+            raise LiveImportError(
+                _T.later(
+                    "package_too_large",
+                    name=service.name,
+                    files=len(entries),
+                    mb=size // (1024 * 1024),
+                    export=export,
+                )
             )
         for entry in entries:
             path = f"{folder}/{entry.filename}"
@@ -569,7 +571,7 @@ async def _unpack(
                 try:
                     content = await asyncio.to_thread(read, archive, entry)
                 except ZIP_READ_ERRORS as exc:
-                    raise by_hand(damaged) from exc
+                    raise damaged() from exc
                 yield LiveItem(path, content=content, mtime=zip_mtime(entry))
 
 
@@ -617,10 +619,7 @@ class RoamReader(_Bearer):
         parts = urlsplit(address.strip())
         match = re.search(r"/(?:app|graph)/([^/?#]+)", f"{parts.path}#{parts.fragment}")
         if parts.hostname is None or not parts.hostname.endswith("roamresearch.com") or not match:
-            raise LiveImportError(
-                "This is not the address of a Roam graph. Open the graph in the browser and copy "
-                "its address (https://roamresearch.com/#/app/ and the graph's name)."
-            )
+            raise LiveImportError(_T.later("no_roam_graph"))
         return unquote(match.group(1))
 
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:

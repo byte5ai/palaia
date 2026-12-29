@@ -62,6 +62,7 @@ from ..security.headers import API_CSP
 from .models import UpstreamConfig, UpstreamOAuthConfig
 from .oauth import (
     CALLBACK_PATH,
+    LOOPBACK_REDIRECT_URI,
     PUBLIC_RETURN_PATH,
     Confirmed,
     ReturnVia,
@@ -344,6 +345,10 @@ class SignInOptionsOut(BaseModel):
     default_scopes: list[str]
     registration: Literal["pre-registered", "dynamic", "needs-client"]
     redirect_uri: str
+    #: The address a client can be registered with instead, for a service that
+    #: does not take ``redirect_uri``: the owner pastes the address the
+    #: browser lands on.
+    paste_redirect_uri: str = LOOPBACK_REDIRECT_URI
     #: How the browser comes back. ``dashboard``: to this dashboard, which
     #: completes the sign-in. ``public``: to the hub's public address; ask
     #: ``POST …/sign-in/finish``. ``paste``: nothing listens there; the owner
@@ -372,6 +377,14 @@ class SignInStartOut(BaseModel):
     expires_at: float
 
 
+class SignInFinishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: Which sign-in the dashboard waits for: ``expires_at`` of its
+    #: :class:`SignInStartOut`.
+    expires_at: float | None = None
+
+
 class SignInFinishOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -395,6 +408,8 @@ class SignInClientRequest(BaseModel):
 
     client_id: str
     client_secret: str | None = None
+    #: Registered there with ``paste_redirect_uri`` instead of ``redirect_uri``.
+    paste: bool = False
     #: The issuer and resource the owner saw (:class:`SignInOptionsOut`):
     #: the client is kept for that issuer only.
     issuer: str
@@ -547,11 +562,12 @@ def build_upstream_oauth_router(
         return state_out(key, oauth.state(key))
 
     @owner.post("/api/gateway/upstreams/{key}/sign-in/finish", response_model=SignInFinishOut)
-    async def sign_in_finish(key: str) -> SignInFinishOut:
-        """Finish a sign-in whose answer arrived at the hub's public address."""
+    async def sign_in_finish(key: str, body: SignInFinishRequest | None = None) -> SignInFinishOut:
+        """Whether the sign-in a dashboard waits for is complete; finishes one
+        whose answer arrived at the hub's public address."""
         _oauth_config(key)
         try:
-            finished = await oauth.complete_returned(key)
+            finished = await oauth.complete_returned(key, body.expires_at if body else None)
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
         if finished:
@@ -573,6 +589,7 @@ def build_upstream_oauth_router(
                 client_secret=body.client_secret,
                 confirmed=Confirmed(issuer=body.issuer, resource=body.resource),
                 dashboard=request.headers.get("origin"),
+                paste=body.paste,
             )
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
