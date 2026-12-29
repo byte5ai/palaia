@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "a89fbf689f"
+  tools-you-sign-in-to: "f6a5783578"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -150,9 +150,9 @@ tableau de bord.
 Certains outils sur internet ne prennent pas de clé : tu t'y connectes
 plutôt avec ton compte, sur leur propre page. palaia le remarque avant que
 tu en installes un et indique qu'une connexion va suivre. Juste après
-l'installation, le tableau de bord demande quel accès autoriser (ce que le
-service demande est déjà coché ; tu peux en autoriser moins) et ouvre la
-page de connexion du service dans un nouvel onglet.
+l'installation, clique sur **Se connecter** : la page du service s'ouvre dans
+un nouvel onglet. palaia demande l'accès que le service indique ; sous
+**Avancé**, tu peux en autoriser moins.
 
 - Si palaia est accessible depuis internet, ou si tu as ouvert le tableau de
   bord en HTTPS (une adresse qui ne marche que sur ton réseau suffit), palaia

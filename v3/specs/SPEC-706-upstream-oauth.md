@@ -252,9 +252,13 @@ whose code exchange is running: its tokens are not stored. `PUT
 …/sign-in/client` carries the issuer and resource shown, like Start, and
 answers `409` the same way.
 
-The callback answers with a fixed redirect to `/add-ons?signed_in=<key>`
-and takes no target from the request; on an error it shows an escaped
-page with status 400. Access logs keep no query: nginx logs the path and
+Both returns answer with a page that closes its own tab (one inline script,
+allowed by its hash in the page's own policy): the dashboard gives up its
+handle to the tab, so it cannot close it. If the browser keeps the tab open,
+the HTTPS callback's page goes on to the fixed address
+`/add-ons?signed_in=<key>`, and the public one says the tab can be closed.
+No target is taken from the request; on an error the callback shows an
+escaped page with status 400 and no script. Access logs keep no query: nginx logs the path and
 referrer without it, and the hub's own access logger strips it, so code
 and state of a callback are not written to a log.
 
@@ -305,14 +309,20 @@ the install.
   asks for more access, offers **Sign out** (confirmed). Servers connected by hand (not from Browse) that use a
   sign-in are listed below the installed add-ons.
 - Sign-in dialog: who signs in where (issuer), the **"everyone using it
-  through palaia acts as you"** notice, the scopes as checkboxes
-  (preselected as above, nothing else), a field for more scope names, the
-  scopes a step-up asked for, and the own-client form (with the return
-  address to register) — open by default when the server needs it. When
-  Continue or saving a client meets a `409`, the dialog shows the message
-  and the issuer the server names now; Continue then confirms that one.
-- After **Continue**, the dialog shows only the next step: a link opens the
-  service's page in a new tab. With the loopback address, one sentence says
+  through palaia acts as you"** notice, the scopes a step-up asked for, and
+  under **Advanced** (open for a step-up) the scopes as checkboxes
+  (preselected as above, nothing else), a field for more scope names and the
+  own-client form (with the return address to register); that form is shown
+  directly when the server needs it. When **Sign in** or saving a client
+  meets a `409`, the dialog shows the message and the issuer the server
+  names now; **Sign in** then confirms that one.
+- **Sign in** opens the service's page in a new tab with that one click: the
+  tab opens at once (a browser allows it only right after a click), without
+  a link back to the dashboard, and goes to the service when the hub has
+  answered. If the browser blocks it, the dialog shows a link instead. The
+  import (Memories › Import) starts the sign-in with the click on
+  **Connect**, with the preselected scopes, and reads on after it.
+- With the loopback address, one sentence says
   the error page is expected and the dialog takes the pasted address; in
   the other two cases the dialog notices the return by itself, and offers to
   start again with the loopback address: a service may refuse the address

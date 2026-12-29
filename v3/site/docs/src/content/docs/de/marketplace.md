@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "a89fbf689f"
+  tools-you-sign-in-to: "f6a5783578"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -145,10 +145,10 @@ bei dem du angemeldet bist, kannst nur du ändern, im Dashboard.
 
 Manche Tools im Internet nehmen keinen Schlüssel: Du meldest dich stattdessen
 mit deinem Konto auf ihrer eigenen Seite an. palaia bemerkt das, bevor du
-eines installierst, und sagt, dass eine Anmeldung folgt. Direkt nach der
-Installation fragt das Dashboard, welchen Zugriff du erlaubst (vorausgewählt
-ist, was der Dienst verlangt; du kannst weniger erlauben), und öffnet die
-Anmeldeseite des Dienstes in einem neuen Tab.
+eines installierst, und sagt, dass eine Anmeldung folgt. Klick direkt
+nach der Installation auf **Anmelden**: Die Seite des Dienstes öffnet sich in
+einem neuen Tab. palaia fragt nach dem Zugriff, den der Dienst nennt; unter
+**Erweitert** kannst du weniger erlauben.
 
 - Ist palaia aus dem Internet erreichbar oder hast du das Dashboard über
   HTTPS geöffnet (eine Adresse, die nur in deinem Netzwerk gilt, reicht),

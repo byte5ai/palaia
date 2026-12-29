@@ -615,7 +615,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         target: { value: ADDRESS },
       });
       fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: accessKey } });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     }
 
     /** A name of its own for the key: storing it replaces no other secret. */
@@ -653,7 +653,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       await choose();
       expect(screen.queryByLabelText(/export file/i, { selector: "input" })).toBeNull();
       await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       expect(await screen.findByText(/4 of 9 items read/)).toBeTruthy();
       expect(calls.create).toHaveBeenCalledWith("notes", { source: "basic-memory", server: "bm" });
       calls.set({ state: "open", staged: true, preview_counts: COUNTS });
@@ -677,7 +677,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       const connect = vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
       offers(SERVER.key);
-      const check = screen.getByRole("button", { name: "Check" });
+      const check = screen.getByRole("button", { name: "Connect" });
       expect(check).toBeDisabled();
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
@@ -711,9 +711,20 @@ describe("Memories › Import (issue 739, 782)", () => {
       const options = vi
         .spyOn(api, "getUpstreamSignInOptions")
         .mockResolvedValue(SIGN_IN_OPTIONS);
+      vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+        authorization_url: "https://login.example.com/authorize",
+        redirect_uri: "https://hub.example.com/cb",
+        return_via: "dashboard",
+      } as never);
+      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "sign_in_needed" } as never);
+      // The browser blocks the tab here: the dialog has the link instead.
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
       await choose();
       enter();
+      // With the click itself: later no browser allows a new tab.
+      expect(open).toHaveBeenCalledTimes(1);
       expect(await screen.findByRole("dialog")).toBeTruthy();
+      expect(await screen.findByRole("link", { name: "Open the sign-in page" })).toBeTruthy();
       expect(screen.getByText(/login\.example\.com/)).toBeTruthy();
       expect(remove.connection).toHaveBeenCalledExactlyOnceWith(SERVER.key);
       // Only the import reads it: no AI app acts there as the owner.
@@ -756,8 +767,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       vi.spyOn(api, "liveServers").mockRejectedValue(
         new ApiError("/x", 502, { detail: "The hub is busy." }),
       );
-      await waitFor(() => expect(screen.getByRole("button", { name: "Check" })).toBeEnabled());
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       expect(await screen.findByText(/The hub is busy/)).toBeTruthy();
       expect(remove.connection).not.toHaveBeenCalled();
       expect(remove.secret).not.toHaveBeenCalled();
@@ -803,7 +814,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       );
       await choose();
       fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       expect(await screen.findByText(/The sign-in service is away/)).toBeTruthy();
       expect(remove.connection).not.toHaveBeenCalled();
       expect(remove.secret).not.toHaveBeenCalled();
@@ -835,12 +846,12 @@ describe("Memories › Import (issue 739, 782)", () => {
       if (madeHere) enter();
       else {
         fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-        fireEvent.click(screen.getByRole("button", { name: "Check" }));
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       }
-      const dialog = await screen.findByRole("dialog");
+      await screen.findByRole("dialog");
       remove.connection.mockClear();
       offers(right ? SERVER.key : null);
-      fireEvent.click(within(dialog).getByRole("button", { name: /Continue|Sign in|Next/ }));
+      // No second click: the dialog goes to the service's page by itself.
       await waitFor(() => expect(api.startUpstreamSignIn).toHaveBeenCalled());
       await waitFor(() => {
         fireEvent(window, new Event("focus"));
@@ -864,14 +875,14 @@ describe("Memories › Import (issue 739, 782)", () => {
       const cancel = vi.spyOn(api, "cancelImportJob").mockResolvedValue({} as never);
       await choose();
       await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       await screen.findByText(/4 of 9 items read/);
       fireEvent.click(screen.getByRole("button", { name: "Cancel this import" }));
       await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.queryByText(/items read/)).toBeNull());
 
       // Once everything is read there is nothing to stop.
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       await screen.findByText(/4 of 9 items read/);
       calls.set({ staged: true });
       await waitFor(
@@ -893,7 +904,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       expect(await screen.findByText(/connection refused/)).toBeTruthy();
       expect(remove).toHaveBeenCalledWith(SERVER.key);
       expect(calls.create).not.toHaveBeenCalled();
@@ -906,7 +917,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       ]);
       await choose();
       await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       await screen.findByText(/4 of 9 items read/);
       calls.set({ state: "open", error: "The connection to My notes failed" });
       expect(
@@ -940,7 +951,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       it("fills in the hosted address and hands the key over with the import only", async () => {
         const calls = await chooseService({ address: ZEP, key_required: true });
         expect(screen.getByLabelText<HTMLInputElement>(/Address of Zep/).value).toBe(ZEP);
-        const check = screen.getByRole("button", { name: "Check" });
+        const check = screen.getByRole("button", { name: "Connect" });
         expect(check).toBeDisabled();
         const key = screen.getByLabelText<HTMLInputElement>(/^Access key/);
         expect(key.type).toBe("password");
@@ -958,7 +969,7 @@ describe("Memories › Import (issue 739, 782)", () => {
 
       it("asks for the address of a service without a hosted one, the key being optional", async () => {
         const calls = await chooseService({ address: "", key_required: false });
-        const check = screen.getByRole("button", { name: "Check" });
+        const check = screen.getByRole("button", { name: "Connect" });
         expect(check).toBeDisabled();
         fireEvent.change(screen.getByLabelText(/Address of Zep/), { target: { value: ZEP } });
         fireEvent.click(check);

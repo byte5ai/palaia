@@ -18,6 +18,7 @@ import type { GatewayUpstream, LiveServer, UpstreamSignInOptions } from "../lib/
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { useLocale, useMessages } from "../lib/i18n";
+import { openServiceTab, type ServiceTab } from "../lib/serviceTab";
 import { SignInDialog } from "./AddonSignIn";
 import { needsSignIn, type SignInTarget } from "./addonSignInState";
 import { importMessages } from "./ImportMemories.messages";
@@ -75,8 +76,11 @@ export function ImportLive({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<
-    (SignInTarget & { options: UpstreamSignInOptions; shared: boolean }) | null
+    (SignInTarget & { options: UpstreamSignInOptions; shared: boolean; tab: ServiceTab | null }) | null
   >(null);
+  // Opened with the click on "Connect" where a sign-in is due, so nothing
+  // more has to be clicked before the service's page.
+  const tab = useRef<ServiceTab | null>(null);
   // The connections made on this page that have not worked yet, and the secret
   // stored for each. Only these go again; a name says nothing about that.
   const made = useRef(new Map<string, string | null>());
@@ -168,7 +172,15 @@ export function ImportLive({
           : [...list, { key, name, sign_in_needed: true }],
       );
       setChosen(key);
-      setSignIn({ upstreamKey: key, name, signIn: upstream.sign_in ?? null, options, shared: upstream.profiles.length > 0 });
+      setSignIn({
+        upstreamKey: key,
+        name,
+        signIn: upstream.sign_in ?? null,
+        options,
+        shared: upstream.profiles.length > 0,
+        tab: tab.current,
+      });
+      tab.current = null; // The dialog's now.
       return null;
     }
     let usable = false;
@@ -212,6 +224,16 @@ export function ImportLive({
   }
 
   async function check() {
+    tab.current = null;
+    // A new https address without an access key almost always wants a sign-in,
+    // and by the time that is known no browser opens a tab any more.
+    const signInDue =
+      chosen === NEW
+        ? !accessKey.trim() && /^https:/i.test(address.trim())
+        : servers.some((server) => server.key === chosen && server.sign_in_needed);
+    if (signInDue) {
+      tab.current = openServiceTab(t.liveConnecting);
+    }
     setBusy(true);
     setProblem(null);
     try {
@@ -226,6 +248,8 @@ export function ImportLive({
     } catch (err) {
       setProblem(describeApiError(err, locale));
     } finally {
+      tab.current?.close();
+      tab.current = null;
       setBusy(false);
     }
   }
@@ -288,7 +312,7 @@ export function ImportLive({
           disabled={disabled || busy || (chosen === NEW && !hostOf(address))}
           onClick={() => void check()}
         >
-          {busy ? t.liveConnecting : checking ? t.checking : t.check}
+          {busy ? t.liveConnecting : checking ? t.liveReading : t.liveConnect}
         </Button>
       </div>
       {signIn ? (
@@ -297,6 +321,8 @@ export function ImportLive({
           loaded={signIn.options}
           shared={signIn.shared}
           onClose={() => setSignIn(null)}
+          autoStart
+          tab={signIn.tab}
           onSignedIn={() => void signedIn(signIn.upstreamKey)}
         />
       ) : null}
@@ -354,7 +380,7 @@ export function ImportService({
             onReady(address.trim(), accessKey);
           }}
         >
-          {checking ? t.checking : t.check}
+          {checking ? t.liveReading : t.liveConnect}
         </Button>
       </div>
     </>

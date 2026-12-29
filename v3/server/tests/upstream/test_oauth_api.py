@@ -6,6 +6,8 @@ ordinary secret listing.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -44,6 +46,14 @@ pytestmark = pytest.mark.anyio
 
 BASE_URL = "https://testserver"
 OWNER_SECRET = "owner-client-secret-never-echo-4711"  # noqa: S105 - test value
+
+
+def assert_closes_its_tab(page: httpx.Response) -> None:
+    """The page's own policy allows exactly the script it carries."""
+    script = page.text.split("<script>")[1].split("</script>")[0]
+    assert "window.close()" in script
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in page.headers["content-security-policy"]
 
 
 async def _hub(tmp_path: Path) -> ProductionApp:
@@ -200,8 +210,10 @@ async def test_the_https_callback_completes_and_redirects_only_to_the_add_ons_pa
             CALLBACK_PATH,
             params={**params, "next": "https://evil.example", "redirect_uri": "//evil.example"},
         )
-        assert answer.status_code == 303
-        assert answer.headers["location"] == "/add-ons?signed_in=notes"
+        assert answer.status_code == 200
+        assert "href='/add-ons?signed_in=notes'" in answer.text
+        assert "evil.example" not in answer.text
+        assert_closes_its_tab(answer)
         assert oauth.state("notes").state == "signed_in"
 
         # The same answer again finds no pending sign-in: a plain page, no redirect.
@@ -366,7 +378,7 @@ async def test_the_https_callback_needs_the_owner_and_keeps_the_sign_in_pending(
 
         # Signed in to the dashboard, the same answer still completes it.
         answer = await http.get(CALLBACK_PATH, params=params)
-        assert answer.status_code == 303
+        assert answer.status_code == 200
         assert oauth.state("notes").state == "signed_in"
     assert CALLBACK_OWNER_ONLY_DETAIL.split(",")[0] in refused.text
 
@@ -418,6 +430,7 @@ async def test_in_cloud_mode_the_browser_returns_to_the_public_address(
 
         back = await anyone.get(PUBLIC_RETURN_PATH, params=params, headers=cloud)
         assert back.status_code == 200, back.text
+        assert_closes_its_tab(back)
         assert back.headers["cache-control"] == "no-store"
         assert "close this tab" in back.text
         # It only kept the answer: no code went out, and only the owner finishes.

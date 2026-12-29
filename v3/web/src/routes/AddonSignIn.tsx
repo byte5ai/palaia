@@ -1,8 +1,9 @@
 /**
- * Signing in to an outside server (SPEC-706) from the Add-ons page.
+ * Signing in to an outside server (SPEC-706) from the Add-ons page and the
+ * memory import.
  *
- * The owner picks the access to allow (preselected: what the server asks
- * for), opens the service's own sign-in page, and comes back signed in.
+ * One click opens the service's own sign-in page in a new tab, asking for the
+ * access the server names; less, more or an own client is under "Advanced".
  * When the dashboard is open over HTTPS or the hub has a public address,
  * that tab comes back to palaia and this dialog notices by itself.
  * Otherwise the service sends the browser to a loopback address where
@@ -33,6 +34,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { useMessages } from "../lib/i18n";
+import { openServiceTab, type ServiceTab } from "../lib/serviceTab";
 import { TrashIcon } from "../shell/icons";
 import { addonSignInMessages } from "./AddonSignIn.messages";
 import { type SignInTarget } from "./addonSignInState";
@@ -189,6 +191,8 @@ export function SignInDialog({
   target,
   loaded = null,
   shared = true,
+  autoStart = false,
+  tab: openedTab = null,
   onClose,
   onSignedIn,
 }: {
@@ -197,6 +201,11 @@ export function SignInDialog({
   loaded?: UpstreamSignInOptions | null;
   /** AI apps get this server's tools; false for one only an import reads. */
   shared?: boolean;
+  /** Go straight to the service's page: the click that opened this dialog
+   * already asked for the sign-in. */
+  autoStart?: boolean;
+  /** The tab that click opened, for the service's page. */
+  tab?: ServiceTab | null;
   onClose: () => void;
   onSignedIn: () => void;
 }) {
@@ -212,6 +221,14 @@ export function SignInDialog({
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState<"start" | "finish" | "client" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The service's page is open in a tab, as far as palaia can tell.
+  const [tabOpen, setTabOpen] = useState(false);
+  const tab = useRef<ServiceTab | null>(openedTab);
+  const closeTab = useCallback(() => {
+    tab.current?.close();
+    tab.current = null;
+    setTabOpen(false);
+  }, []);
 
   const fetchOptions = useCallback(
     () =>
@@ -237,9 +254,11 @@ export function SignInDialog({
   }
 
   const done = useCallback(() => {
+    closeTab();
+    window.focus();
     toast.show(t.signedInToast(name));
     onSignedIn();
-  }, [toast, t, name, onSignedIn]);
+  }, [closeTab, toast, t, name, onSignedIn]);
 
   // The page around the dialog may render again while the hub finishes the
   // sign-in; its answer must still reach the callback of the moment.
@@ -274,6 +293,7 @@ export function SignInDialog({
         // Anything else (the network, a restart) may pass.
         if (!over && err instanceof ApiError && err.status === 400) {
           over = true;
+          closeTab();
           setError(describeApiError(err));
           setStarted(null);
         }
@@ -289,7 +309,7 @@ export function SignInDialog({
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [started, key]);
+  }, [started, key, closeTab]);
 
   const offered = options
     ? [...new Set([...options.default_scopes, ...options.offered_scopes])]
@@ -316,17 +336,40 @@ export function SignInDialog({
 
   async function start(pasteInstead = false) {
     if (!seen) return;
+    // Before anything is awaited: later the browser would block the tab.
+    tab.current ??= openServiceTab(t.starting);
     setBusy("start");
     setError(null);
     try {
       const scopes = [...new Set([...offered.filter((s) => chosen.has(s)), ...typedScopes(extra)])];
-      setStarted(await api.startUpstreamSignIn(key, scopes, seen, pasteInstead));
+      const next = await api.startUpstreamSignIn(key, scopes, seen, pasteInstead);
+      // With a pasted address the owner first reads what to do with it.
+      if (next.return_via === "paste") closeTab();
+      else setTabOpen(tab.current?.show(next.authorization_url) ?? false);
+      setStarted(next);
     } catch (err) {
+      closeTab();
       setError(describeApiError(err));
       if (changedSinceShown(err)) void fetchOptions();
     } finally {
       setBusy(null);
     }
+  }
+
+  // Once, also when React runs the effect twice.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !options) return;
+    autoStarted.current = true;
+    if (options.registration === "needs-client") {
+      tab.current?.close();
+      tab.current = null;
+    } else void Promise.resolve().then(() => start());
+  });
+
+  function close() {
+    closeTab();
+    onClose();
   }
 
   async function finish() {
@@ -360,10 +403,13 @@ export function SignInDialog({
   const needsClient = options?.registration === "needs-client";
   const stepUp = target.signIn?.step_up_scopes ?? [];
 
+  // On the way to the service's page: nothing to choose, nothing to click.
+  const starting = autoStart && !started && !error && !needsClient;
+
   let footer = (
     <>
-      <Button onClick={onClose}>{t.cancel}</Button>
-      {options && !needsClient && !started ? (
+      <Button onClick={close}>{t.cancel}</Button>
+      {options && !needsClient && !started && !starting ? (
         <Button variant="primary" onClick={() => void start()} loading={busy === "start"}>
           {busy === "start" ? t.starting : t.start}
         </Button>
@@ -373,7 +419,7 @@ export function SignInDialog({
   if (started) {
     footer = (
       <>
-        <Button onClick={onClose}>{t.cancel}</Button>
+        <Button onClick={close}>{t.cancel}</Button>
         {paste ? (
           <Button
             variant="primary"
@@ -391,9 +437,9 @@ export function SignInDialog({
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title={t.title(target.name)}
-      description={started ? undefined : t.description}
+      description={started || starting ? undefined : t.description}
       size="form"
       footer={footer}
     >
@@ -402,19 +448,35 @@ export function SignInDialog({
           <p className="field__error" role="alert">
             {t.cannotStart(loadError)}
           </p>
-        ) : !options ? (
-          <p className="t-muted">{t.loading}</p>
+        ) : !options || starting ? (
+          <p className="t-muted">{options ? t.starting : t.loading}</p>
         ) : started ? (
           <>
-            <p>{paste ? t.pasteSteps : t.returnSteps}</p>
+            <p role="status">
+              {paste ? t.pasteSteps : tabOpen ? t.tabSteps(options.issuer) : t.returnSteps}
+            </p>
+            {tabOpen ? null : (
+              <p className="t-sm">
+                {t.signsInAt} <code>{options.issuer}</code>
+              </p>
+            )}
             <div>
               <a
-                className={buttonClass({ variant: "primary", size: "sm" })}
+                className={buttonClass({ variant: tabOpen ? "secondary" : "primary", size: "sm" })}
                 href={started.authorization_url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(event) => {
+                  // Opened by palaia, the tab can close itself at the end.
+                  const next = openServiceTab(t.starting);
+                  if (!next) return;
+                  event.preventDefault();
+                  closeTab();
+                  tab.current = next;
+                  setTabOpen(next.show(started.authorization_url));
+                }}
               >
-                {t.openPage}
+                {tabOpen ? t.openAgain : t.openPage}
               </a>
             </div>
             {paste ? (
@@ -466,64 +528,66 @@ export function SignInDialog({
                 </div>
               </Callout>
             ) : (
-              <>
-                <div className="stack stack--2">
-                  <span className="field__label">{t.accessLabel}</span>
-                  {offered.length === 0 ? (
-                    <p className="t-sm t-muted">{t.noAccessListed}</p>
+              <Disclosure summary={t.advanced} defaultOpen={stepUp.length > 0}>
+                <div className="stack stack--3">
+                  <div className="stack stack--2">
+                    <span className="field__label">{t.accessLabel}</span>
+                    {offered.length === 0 ? (
+                      <p className="t-sm t-muted">{t.noAccessListed}</p>
+                    ) : (
+                      <>
+                        {offered.map((scope) => (
+                          <label key={scope} className="checkrow">
+                            <input
+                              type="checkbox"
+                              checked={chosen.has(scope)}
+                              onChange={(event) => toggle(scope, event.target.checked)}
+                            />
+                            <code>{scope}</code>
+                          </label>
+                        ))}
+                        <span className="field__hint">{t.accessHint}</span>
+                      </>
+                    )}
+                  </div>
+                  <LabeledInput
+                    label={t.extraAccess}
+                    hint={t.extraAccessHint}
+                    optional
+                    value={extra}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setExtra(event.target.value)}
+                  />
+                  {options.registration === "pre-registered" ? (
+                    <p className="t-sm t-muted">
+                      {t.usesOwnClient}{" "}
+                      <IconButton
+                        title={t.removeClient}
+                        className="iconbtn--danger"
+                        onClick={() => void forgetClient()}
+                        disabled={busy === "client"}
+                      >
+                        <TrashIcon className="icon" />
+                      </IconButton>
+                    </p>
                   ) : (
-                    <>
-                      {offered.map((scope) => (
-                        <label key={scope} className="checkrow">
-                          <input
-                            type="checkbox"
-                            checked={chosen.has(scope)}
-                            onChange={(event) => toggle(scope, event.target.checked)}
-                          />
-                          <code>{scope}</code>
-                        </label>
-                      ))}
-                      <span className="field__hint">{t.accessHint}</span>
-                    </>
+                    <Disclosure summary={t.ownClient}>
+                      <div className="stack stack--2">
+                        <p className="t-sm">
+                          {t.ownClientText} <code>{options.redirect_uri}</code>
+                        </p>
+                        <ClientForm
+                          upstreamKey={key}
+                          seen={{ issuer: options.issuer, resource: options.resource }}
+                          onSaved={load}
+                          onChanged={changed}
+                        />
+                      </div>
+                    </Disclosure>
                   )}
                 </div>
-                <LabeledInput
-                  label={t.extraAccess}
-                  hint={t.extraAccessHint}
-                  optional
-                  value={extra}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => setExtra(event.target.value)}
-                />
-                {options.registration === "pre-registered" ? (
-                  <p className="t-sm t-muted">
-                    {t.usesOwnClient}{" "}
-                    <IconButton
-                      title={t.removeClient}
-                      className="iconbtn--danger"
-                      onClick={() => void forgetClient()}
-                      disabled={busy === "client"}
-                    >
-                      <TrashIcon className="icon" />
-                    </IconButton>
-                  </p>
-                ) : (
-                  <Disclosure summary={t.ownClient}>
-                    <div className="stack stack--2">
-                      <p className="t-sm">
-                        {t.ownClientText} <code>{options.redirect_uri}</code>
-                      </p>
-                      <ClientForm
-                        upstreamKey={key}
-                        seen={{ issuer: options.issuer, resource: options.resource }}
-                        onSaved={load}
-                        onChanged={changed}
-                      />
-                    </div>
-                  </Disclosure>
-                )}
-              </>
+              </Disclosure>
             )}
             {error ? (
               <p className="field__error" role="alert">

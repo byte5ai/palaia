@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "a89fbf689f"
+  tools-you-sign-in-to: "f6a5783578"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -142,10 +142,10 @@ sesión solo puedes cambiarlos tú, en el panel.
 
 Algunas herramientas de internet no usan clave: en su lugar inicias sesión con
 tu cuenta en su propia página. palaia lo detecta antes de que instales una y
-te avisa de que después toca iniciar sesión. Justo después de instalarla, el
-panel te pregunta qué acceso permitir (viene marcado lo que pide el servicio;
-puedes permitir menos) y abre la página de inicio de sesión del servicio en
-una pestaña nueva.
+te avisa de que después toca iniciar sesión. Justo después de instalarla, haz
+clic en **Iniciar sesión**: la página del servicio se abre en una pestaña
+nueva. palaia pide el acceso que indica el servicio; en **Avanzado** puedes
+permitir menos.
 
 - Si se puede llegar a palaia desde internet, o abriste el panel por HTTPS
   (basta una dirección que solo funcione en tu red), palaia continúa por sí

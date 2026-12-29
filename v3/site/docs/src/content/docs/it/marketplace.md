@@ -6,7 +6,7 @@ translated_from:
   _intro: "92068fc22f"
   browsing-and-installing: "fa5797ae09"
   changing-a-tools-settings: "e2d62c862f"
-  tools-you-sign-in-to: "a89fbf689f"
+  tools-you-sign-in-to: "f6a5783578"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
@@ -131,9 +131,9 @@ dashboard.
 
 Alcuni strumenti su internet non usano una chiave: ci accedi invece con il tuo account,
 sulla loro pagina. palaia se ne accorge prima che tu ne installi uno e ti avvisa che
-seguirà un accesso. Subito dopo l'installazione, la dashboard ti chiede quale accesso
-consentire (è preselezionato quello che chiede il servizio; puoi consentire di meno) e
-apre la pagina di accesso del servizio in una nuova scheda.
+seguirà un accesso. Subito dopo l'installazione, fai clic su **Accedi**: la pagina del
+servizio si apre in una nuova scheda. palaia chiede l'accesso indicato dal servizio; in
+**Avanzato** puoi consentire di meno.
 
 - Se palaia è raggiungibile da internet, oppure hai aperto la dashboard in HTTPS
   (basta un indirizzo che funziona solo nella tua rete), palaia continua da sola
