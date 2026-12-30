@@ -22,6 +22,11 @@ capability a user would notice.
   script or an old browser, turn on sign-in, or list the name under
   `dashboard.trusted_hosts` in `config.yaml`. The sign-in pages, Public mode
   behind a tunnel and the add-ons' networks got stricter checks too.
+- **The Browser add-on opens public internet addresses only.** From version 0.3.1 it no
+  longer reaches your server, your home network or your tailnet. If it should open a
+  device of yours, such as a NAS, enter it in the add-on's settings under "Private
+  addresses the browser may open". Its AI apps can also read, list and bring in
+  files, and are told when a website asks for a sign-in.
 - **Import loses no notes:** two notes with the same title and text but other dates or
   tags both come in, and a possible duplicate is listed by name. ZIPs with the same
   name inside one ZIP keep all their files.
