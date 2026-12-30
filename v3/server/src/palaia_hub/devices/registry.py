@@ -577,7 +577,7 @@ def registry_for(home: Path) -> DeviceRegistry:
 
 
 def close_registries() -> None:
-    """Close every open registry (tests; a hub never needs it)."""
+    """Close every open registry: at the end of a hub, and in tests."""
     with _registries_lock:
         for registry in _registries.values():
             registry.close()

@@ -86,6 +86,32 @@ def test_serve_starts_with_zero_config_and_health_is_green(tmp_path: Path) -> No
         proc.wait(timeout=_SHUTDOWN_TIMEOUT)
 
 
+def test_a_stopped_hub_leaves_no_side_files_and_its_backup_works(tmp_path: Path) -> None:
+    """Issue #1378: stores that were not closed kept their ``-wal``/``-shm``
+    files, and the backup of the stopped hub failed over them."""
+    home = tmp_path / "home"
+    home.mkdir()
+    port = _free_port()
+    proc = _spawn_hub(home, port)
+    try:
+        _wait_for_health(port)
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=_SHUTDOWN_TIMEOUT)
+
+    assert sorted(p.name for p in home.iterdir() if p.name.endswith(("-wal", "-shm"))) == []
+    archive = tmp_path / "backup.tar.gz"
+    backup = subprocess.run(
+        [sys.executable, "-m", "palaia_hub", "backup", "--out", str(archive)],
+        env={**os.environ, "PALAIA_HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert backup.returncode == 0, backup.stderr
+    assert archive.is_file()
+
+
 def test_sigterm_lets_inflight_request_finish_then_exits(tmp_path: Path) -> None:
     port = _free_port()
     started = tmp_path / "slow-started"

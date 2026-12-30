@@ -70,6 +70,7 @@ from .consolidation.wiring import build_consolidation
 from .credentials import CredentialService, HubDevices
 from .credentials.engine import TestSeam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
+from .devices.registry import close_registries
 from .directory.service import DirectoryService
 from .directory.store import DirectoryStore
 from .events import EventBus, publish_from_hook
@@ -89,7 +90,8 @@ from .gateway.settings_bridge import (
     resolve_upstreams,
 )
 from .gateway.wiring import EngineVaultService
-from .hooks import HookStore
+from .hooks import OUTBOX_RELATIVE_PATH as HOOKS_OUTBOX_RELATIVE_PATH
+from .hooks import HookOutbox, HookStore
 from .importers.connect import upstream_connector
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -220,6 +222,30 @@ class ProductionApp:
     #: Memory consolidation (SPEC-702): its schedule is started and stopped
     #: by the app's own lifespan; its store is closed by the caller.
     consolidation: ConsolidationService | None = None
+    #: The notifications and the two delivery queues; closed by
+    #: :meth:`close_stores`.
+    notification_store: NotificationStore | None = None
+    automation_outbox: AutomationOutbox | None = None
+    hook_outbox: HookOutbox | None = None
+
+    def close_stores(self) -> None:
+        """Close the databases the app's own lifespan leaves open, after the
+        server ended. The last connection to close writes the database's
+        ``-wal`` file back and deletes it with its ``-shm``: a stopped hub
+        leaves neither behind (issue #1378)."""
+        stores = (
+            self.stash_store,
+            self.directory_store,
+            self.messenger_store,
+            self.consolidation.store if self.consolidation is not None else None,
+            self.notification_store,
+            self.automation_outbox,
+            self.hook_outbox,
+        )
+        for store in stores:
+            if store is not None:
+                store.close()
+        close_registries()
 
 
 def _curator_event_hook(event_bus: EventBus) -> HubEventHook:
@@ -310,6 +336,7 @@ async def build_production_app(
     # rather than crashing until that gap is closed.
     automation_store = AutomationStore(home)
     automation_outbox = AutomationOutbox((home or palaia_home()) / AUTOMATIONS_OUTBOX_RELATIVE_PATH)
+    hook_outbox = HookOutbox((home or palaia_home()) / HOOKS_OUTBOX_RELATIVE_PATH)
     notification_store = NotificationStore((home or palaia_home()) / NOTIFICATIONS_RELATIVE_PATH)
     # Issue #524: memory lookups/saves per client, counted by the gateway and
     # reported on the dashboard's Clients page.
@@ -876,6 +903,7 @@ async def build_production_app(
         directory_service=directory_service,
         messenger_service=messenger_service,
         hook_store=hook_store,
+        hook_outbox=hook_outbox,
         market_service=market_service,
         install_service=install_service,
         curator=curator.scheduler,
@@ -926,6 +954,9 @@ async def build_production_app(
         credential_service=credential_service,
         consolidation=consolidation,
         agent_service=agent_service,
+        notification_store=notification_store,
+        automation_outbox=automation_outbox,
+        hook_outbox=hook_outbox,
     )
 
 

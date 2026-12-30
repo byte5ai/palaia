@@ -21,6 +21,7 @@ import asyncio
 import dataclasses
 import getpass
 import json
+import socket
 import sys
 import tempfile
 import zipfile
@@ -108,7 +109,7 @@ from .oauth import (
 from .profile_generations import read_generation
 from .restore import RestoreError, restore_archive
 from .restore import finish_interrupted as finish_interrupted_restore
-from .serve import build_production_app
+from .serve import ProductionApp, build_production_app
 from .startup import report_problem
 from .state import StateError
 from .state.startup import recover_home
@@ -590,6 +591,24 @@ def serve(host: str | None = None, port: int | None = None) -> None:
         raise SystemExit(1) from exc
 
 
+class _Server(uvicorn.Server):
+    """Closes the hub's stores as the last step of its shutdown.
+
+    Not after :meth:`serve`: uvicorn sends itself the signal that stopped it
+    again at the end of that call, and SIGTERM then ends the process there.
+    """
+
+    def __init__(self, config: uvicorn.Config, production: ProductionApp) -> None:
+        super().__init__(config)
+        self._production = production
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        try:
+            await super().shutdown(sockets)
+        finally:
+            self._production.close_stores()
+
+
 async def _serve_async(config: HubConfig) -> None:
     """Build the production app and serve it under uvicorn's async server.
 
@@ -609,8 +628,7 @@ async def _serve_async(config: HubConfig) -> None:
         log_config=None,
         timeout_graceful_shutdown=int(config.graceful_shutdown_timeout),
     )
-    server = uvicorn.Server(uvicorn_config)
-    await server.serve()
+    await _Server(uvicorn_config, production).serve()
 
 
 def _profile_scopes(profiles: Sequence[ProfileConfig]) -> dict[str, list[str]]:

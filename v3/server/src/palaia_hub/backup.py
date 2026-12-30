@@ -584,6 +584,13 @@ def _add_member(
     if path.is_symlink():
         # No legitimate use in a hub home; never followed, never stored.
         return
+    base_name = _strip_sqlite_sibling_suffix(path.name)
+    if base_name != path.name and path.parent / base_name in sqlite_bases:
+        # Represented by the snapshot of its database, which holds exactly
+        # what this write-ahead/journal file does. Decided before it is
+        # opened: closing the snapshot's connection makes SQLite delete these
+        # files when no hub has the database open (issue #1378).
+        return
     handle = _open_regular(path)
     if handle is None:
         logger.warning("left %s out of the backup: it is not a regular file", rel_posix)
@@ -749,11 +756,6 @@ def _add_file(
         info.mode = 0o600
         tar.addfile(info, _BytesReader(data))
         sqlite_bases.add(path)
-        return
-    base_name = _strip_sqlite_sibling_suffix(path.name)
-    if base_name != path.name and (path.parent / base_name) in sqlite_bases:
-        # Represented by the snapshot above — its pages are exactly what
-        # this write-ahead/journal file holds.
         return
     # The size of the file that is read, not of the name a moment ago.
     info = _regular(
