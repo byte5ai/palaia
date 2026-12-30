@@ -1724,8 +1724,9 @@ content"), as the zip it downloads or its unzipped folder. Source: `notion`,
 module `importers/notion_source.py`. Shapes follow real exports of 2024 and
 2026 (sources in the module docstring and the fixture READMEs). A large
 export that Notion splits into `Export-…-Part-<n>.zip` files inside one zip
-is imported part by part: the outer zip reports each part as an archive to
-import on its own. Notion puts every file of an export into one folder
+is read as one export (issue #1386): a zip that holds nothing but zips is
+opened one level deep, all parts together within the limits of one import. A
+zip next to other files is reported as an archive to import on its own. Notion puts every file of an export into one folder
 `Export-<uuid>/`; it is dropped from the permalinks wherever it sits (the
 zip's top folder, or one level further in after "Extract all" into a folder
 of the zip's name), so an export imports to the same notes however it was

@@ -43,29 +43,40 @@ _T = define_messages(
         "en": {
             "no_source": "palaia could not tell which tool this file comes from. Choose the "
             "tool and try again.",
+            "zip_inside": "This file holds another zip next to other files, and palaia does "
+            "not open that one. Unpack this file, then import each zip in it on its own.",
             "ambiguous": "This file could come from more than one tool. Choose the right one "
             "and try again.",
         },
         "de": {
             "no_source": "palaia konnte nicht erkennen, aus welchem Tool diese Datei stammt. "
             "Wähl das Tool aus und versuch es noch einmal.",
+            "zip_inside": "In dieser Datei steckt neben anderen Dateien eine weitere Zip-Datei, "
+            "die palaia nicht öffnet. Entpack diese Datei und importiere dann jede Zip-Datei "
+            "darin einzeln.",
             "ambiguous": "Diese Datei kann aus mehr als einem Tool stammen. Wähl das richtige "
             "aus und versuch es noch einmal.",
         },
         "es": {
             "no_source": "palaia no pudo reconocer de qué herramienta procede este archivo. "
             "Elige la herramienta e inténtalo de nuevo.",
+            "zip_inside": "Este archivo contiene otro zip junto a otros archivos, y palaia no "
+            "lo abre. Descomprime este archivo e importa después cada zip por separado.",
             "ambiguous": "Este archivo puede proceder de más de una herramienta. Elige la "
             "correcta e inténtalo de nuevo.",
         },
         "fr": {
             "no_source": "palaia n'a pas pu reconnaître de quel outil vient ce fichier. "
             "Choisis l'outil et réessaie.",
+            "zip_inside": "Ce fichier contient un autre zip à côté d'autres fichiers, et "
+            "palaia ne l'ouvre pas. Décompresse ce fichier, puis importe chaque zip séparément.",
             "ambiguous": "Ce fichier peut venir de plusieurs outils. Choisis le bon et réessaie.",
         },
         "it": {
             "no_source": "palaia non è riuscito a riconoscere da quale strumento proviene "
             "questo file. Scegli lo strumento e riprova.",
+            "zip_inside": "Questo file contiene un altro zip accanto ad altri file, e palaia "
+            "non lo apre. Estrai questo file, poi importa ogni zip da solo.",
             "ambiguous": "Questo file può provenire da più strumenti. Scegli quello giusto e "
             "riprova.",
         },
@@ -188,6 +199,19 @@ class NoSourceDetectedError(ValueError):
     """
 
     text = _T.later("no_source")
+
+
+class ArchiveInsideError(NoSourceDetectedError):
+    """Auto-detection found no source, and a zip among the files was left
+    unopened: what it holds may well be the export (issue #1386)."""
+
+    text = _T.later("zip_inside")
+
+    def __init__(self) -> None:
+        super().__init__(
+            "could not tell which tool these files come from, and a zip among them was "
+            "not opened. Fix: unpack it, or import that zip on its own."
+        )
 
 
 class AmbiguousSourceError(ValueError):
@@ -364,6 +388,7 @@ __all__ = [
     "LEFT_OUT_REASON",
     "SOURCE_MODULES",
     "AmbiguousSourceError",
+    "ArchiveInsideError",
     "ImportSource",
     "LoaderFilter",
     "NoSourceDetectedError",

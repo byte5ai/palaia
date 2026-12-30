@@ -13,6 +13,7 @@ import dataclasses
 import io
 import shutil
 import zipfile
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -31,9 +32,9 @@ from palaia_hub.importers import (
     items_from_directory,
     items_from_zip,
 )
-from palaia_hub.importers.items import ATTACHMENT_REASON
+from palaia_hub.importers.items import ATTACHMENT_REASON, ImportLimitError, extract_zip
 from palaia_hub.importers.notion_source import SOURCE, export_root, split_id
-from palaia_hub.importers.registry import LEFT_OUT_REASON
+from palaia_hub.importers.registry import LEFT_OUT_REASON, NoSourceDetectedError
 from palaia_hub.vault.engine import VaultEngine
 
 A = "a" * 32
@@ -409,3 +410,74 @@ async def test_a_database_page_waits_for_its_csv_the_loader_left_out(tmp_path: P
     report = await _preview(items_from_directory(source, limits=CLI_LIMITS), tmp_path / "b")
     page = next(item for item in report.items if item.source_path == f"People {A}.md")
     assert page.outcome == "created"
+
+
+def _zipped(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+@pytest.mark.anyio
+async def test_an_export_split_into_several_zips_imports_as_one(tmp_path: Path) -> None:
+    """Issue #1386: the parts are one export, recognised without a source."""
+    files = {
+        path.relative_to(FIXTURE).as_posix(): path.read_bytes()
+        for path in sorted(FIXTURE.rglob("*"))
+        if path.is_file()
+    }
+    names = sorted(files)
+    parts = {
+        f"{EXPORT}-Part-{number}.zip": _zipped(
+            {f"{EXPORT}/{name}": files[name] for name in names[number - 1 :: 2]}
+        )
+        for number in (1, 2)
+    }
+    upload = tmp_path / "export.zip"
+    upload.write_bytes(_zipped(parts))
+    declared: list[int] = []
+    skipped = extract_zip(
+        upload, tmp_path / "files", limits=CLI_LIMITS, budget=declared.append, guard=declared.append
+    )
+    assert declared
+    assert [path.name for path in tmp_path.iterdir() if path.name.startswith(".parts")] == []
+
+    split = items_from_directory(tmp_path / "files")
+    split.skipped += skipped
+    in_memory = items_from_zip(upload.read_bytes(), limits=CLI_LIMITS)
+    assert [i.path for i in in_memory.items] == [i.path for i in split.items]
+
+    whole = await _preview(items_from_directory(FIXTURE), tmp_path / "whole")
+    report = await _preview(split, tmp_path / "split")
+    assert [(i.permalink, i.outcome) for i in report.items] == [
+        (i.permalink, i.outcome) for i in whole.items
+    ]
+
+
+def test_the_parts_of_a_split_export_share_the_limits(tmp_path: Path) -> None:
+    page = b"# Page\n" + b"x" * 900
+    upload = _zipped({f"Part-{n}.zip": _zipped({"same.md": page + b"%d" % n}) for n in (1, 2, 3)})
+    limits = replace(CLI_LIMITS, max_total_bytes=4000)
+    # A path that several parts have loses none of them.
+    load = items_from_zip(upload, limits=limits)
+    assert [item.path for item in load.items] == ["Part-2/same.md", "Part-3/same.md", "same.md"]
+    with pytest.raises(ImportLimitError):
+        items_from_zip(upload, limits=replace(limits, max_total_bytes=2000))
+    with pytest.raises(ImportLimitError):
+        items_from_zip(upload, limits=replace(limits, max_items=5))
+    # Highly compressed parts: what they declare is not what they may take.
+    bomb = _zipped({"Part-1.zip": _zipped({"a.txt": b"0" * 200_000})})
+    with pytest.raises(ImportLimitError):
+        items_from_zip(bomb, limits=limits)
+
+
+@pytest.mark.anyio
+async def test_a_zip_next_to_other_files_is_named_when_nothing_is_recognised(
+    tmp_path: Path,
+) -> None:
+    load = items_from_zip(_zipped({"Part-1.zip": _zipped({"a.md": b"# A"}), "b.csv": b"1,2"}))
+    with pytest.raises(NoSourceDetectedError, match="import that zip on its own") as raised:
+        await _preview(load, tmp_path)
+    assert "each zip in it on its own" in raised.value.text.render("en")

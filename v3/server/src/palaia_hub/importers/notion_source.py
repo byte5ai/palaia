@@ -31,7 +31,7 @@ Format sources:
     range ``April 23, 2024 → May 22, 2024``, without a time zone;
   - zip entries all carry the export time, so a file's mtime is no page
     time; a 2024 export is a zip holding ``Export-<uuid>-Part-<n>.zip``
-    (unzip it once and import the inner zip or its folder);
+    (the loader reads the parts as one export);
   - every file of an export sits in one folder ``Export-<uuid>/`` (2024 and
     2026), the table of contents ``index.html`` too (2024). A zip's single
     top folder is dropped by the loader, but unpacking the zip into a folder
