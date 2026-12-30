@@ -1217,6 +1217,39 @@ class VaultEngine:
 
     async def follow_links(
         self,
+    async def links_by_path(self, text: str) -> dict[str, str]:
+        """The links of ``text`` that name a note by its path: ``{target as
+        written: permalink of the note}``. The permalink stays when the note
+        is moved, so an undo can find it again (:meth:`follow_links`)."""
+        snapshot = self._snapshot
+
+        def run() -> dict[str, str]:
+            found: dict[str, str] = {}
+            for target in {link.target for link in iter_links(text)}:
+                probe = split_path_target(target)[1]
+                path = self._note_meant(probe, snapshot.lookups, snapshot.entries)
+                if path is None or probe.lower() not in path_forms(path):
+                    continue
+                if permalink := snapshot.entries[path].permalink:
+                    found[target] = permalink
+            return found
+
+        return await asyncio.to_thread(run)
+
+    def path_targets(self, links: Mapping[str, str]) -> dict[str, str]:
+        """``links`` (:meth:`links_by_path`) with each target written anew,
+        by the path the note has now. Without the notes that are gone."""
+        targets: dict[str, str] = {}
+        for target, permalink in links.items():
+            path = self.path_for_permalink(permalink)
+            if path is None:
+                # A rename keeps the old permalink as an alias.
+                path = self._snapshot.lookups.by_alias.get(permalink.lower())
+            if path is not None:
+                before, _, after = split_path_target(target)
+                targets[target] = f"{before}{path.removesuffix(NOTE_SUFFIX)}{after}"
+        return targets
+
         reference: str,
         links: Mapping[str, str],
         *,

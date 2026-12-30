@@ -220,7 +220,14 @@ class PlanApplier:
             created_at=self._clock(),
             pending=True,
         )
-        self._store.add_change(self.vault, change)
+        self._store.add_change(
+            self.vault,
+            change,
+            links={
+                permalink: await self._engine.links_by_path(note.text)
+                for permalink, note in pre.items()
+            },
+        )
 
         def record(permalink: str, outcome: Written) -> None:
             for item in change.touched:
@@ -398,6 +405,9 @@ class PlanApplier:
             current = self._current(item.permalink)
             if current is None:
                 raise UndoRefused(_T.later("gone", note=item.permalink))
+            if await self._text_is_back(item, step, current):
+                await self._bring_links(item, change, current[1])
+                continue
             if current == (item.path_before, checksum_of(item.text_before)):
                 continue  # never reached
             if (
@@ -515,6 +525,7 @@ class PlanApplier:
         undo_set = {(change.run_id, change.index) for change in pending}
         expected: dict[str, tuple[str, str]] = {}
         restored: set[tuple[str, int, str]] = set()
+        links_missing: dict[tuple[str, int, str], str] = {}
         for change in pending:
             steps = self._store.undo_steps(change.run_id, change.index) if change.pending else {}
             for touched in change.touched:
@@ -538,6 +549,10 @@ class PlanApplier:
                         )
                     path, checksum = current
                 before = (touched.path_before, checksum_of(touched.text_before))
+                if await self._text_is_back(touched, step, (path, checksum)):
+                    links_missing[(change.run_id, change.index, touched.permalink)] = checksum
+                    expected[touched.permalink] = before
+                    continue
                 # Only a change the journal marks pending can have been
                 # half undone already. A closed one at its pre-image was put
                 # there by someone else (a person restoring that state from
@@ -570,7 +585,13 @@ class PlanApplier:
         try:
             for change in pending:
                 for touched in change.touched:
-                    if (change.run_id, change.index, touched.permalink) in restored:
+                    key = (change.run_id, change.index, touched.permalink)
+                    if key in links_missing:
+                        written[touched.permalink] = await self._bring_links(
+                            touched, change, links_missing[key]
+                        )
+                        continue
+                    if key in restored:
                         written[touched.permalink] = checksum_of(touched.text_before)
                         continue
                     written[touched.permalink] = await self._restore(
@@ -628,7 +649,10 @@ class PlanApplier:
                 raise UndoRefused(self._blocker(change, touched.permalink, set()))
             expected = current.checksum
         links: dict[str, str] = {}
-        if expected != touched.checksum_after:
+        if (
+            expected != touched.checksum_after
+            and self._store.links_before(change.run_id, change.index, touched.permalink) is None
+        ):
             # Its links followed notes that were moved since: the text put
             # back has the links of before, which would lead nowhere.
             left = await self._engine.text_before_link_updates(
@@ -680,25 +704,58 @@ class PlanApplier:
             undone.checksum = result.note.checksum
         else:  # pragma: no cover - a restore always returns its note
             undone.checksum = (await self._engine.read_note(touched.permalink)).checksum
-        self._store.note_undo_step(
-            change.run_id, change.index, touched.permalink, replace(step, done=True)
+        undone.checksum = await self._bring_links(touched, change, undone.checksum, links)
+        return undone.checksum
+
+    async def _text_is_back(
+        self, touched: TouchedNote, step: UndoStep | None, current: tuple[str, str]
+    ) -> bool:
+        """Whether an undo was stopped after it put the note's text back, but
+        before its links were known to lead to where their notes are."""
+        if step is None or step.done or current[0] != touched.path_before:
+            return False
+        before = checksum_of(touched.text_before)
+        return current[1] == before or await self._only_links_since(
+            touched.permalink, before, version=current[1]
         )
+
+    async def _bring_links(
+        self,
+        touched: TouchedNote,
+        change: ChangeRecord,
+        checksum: str,
+        followed: Mapping[str, str] | None = None,
+    ) -> str:
+        """Point the links of a text just put back to where their notes are
+        now, which finishes the undo of this note. Returns its checksum.
+
+        A commit of its own, so that the text put back stays the one the
+        journal knows, with only its links updated since. ``followed`` are
+        the links known from the note's history, for a change an earlier
+        palaia journaled.
+        """
+        before = self._store.links_before(change.run_id, change.index, touched.permalink)
+        links = self._engine.path_targets(before) if before is not None else followed
         if links:
-            # A commit of its own, so that the text put back stays the one
-            # the journal knows, with only its links updated since.
             try:
-                followed = await self._engine.follow_links(
+                result = await self._engine.follow_links(
                     touched.permalink,
                     links,
-                    expected_checksum=undone.checksum,
+                    expected_checksum=checksum,
                     attribution=ENGINE,
-                    summary=summary,
+                    summary=(f"consolidation undo: run {change.run_id} change {change.index + 1}"),
                 )
             except ChecksumConflictError as exc:
                 raise UndoRefused(self._blocker(change, touched.permalink, set())) from exc
-            if followed.note is not None:
-                undone.checksum = followed.note.checksum
-        return undone.checksum
+            if result.note is not None:
+                checksum = result.note.checksum
+        self._store.note_undo_step(
+            change.run_id,
+            change.index,
+            touched.permalink,
+            UndoStep(path=touched.path_before, checksum=checksum, done=True),
+        )
+        return checksum
 
     async def _put_back(self, done: Sequence[_Restored]) -> bool:
         """Return notes this undo restored to what they were before it;
