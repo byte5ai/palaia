@@ -15,6 +15,7 @@ from typing import Any, Protocol
 import httpx
 from pydantic import ValidationError
 
+from ..i18n import Text, define_messages
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
 from ..supervisor.service import (
     IMAGE_PULL_FAILED,
@@ -53,10 +54,15 @@ class SupervisorBusy(SupervisorUnavailable):
 
 
 class SupervisorRequestError(RuntimeError):
-    """The supervisor answered, and refused. The message is its own, plain."""
+    """The supervisor answered, and refused. The message is its own, plain,
+    or palaia's where the supervisor is too old for the request."""
 
-    def __init__(self, message: str, *, status: int | None = None, code: str | None = None) -> None:
+    def __init__(
+        self, message: str | Text, *, status: int | None = None, code: str | None = None
+    ) -> None:
         super().__init__(message)
+        #: Why, for a text that is shown later in another language.
+        self.reason = message
         #: The HTTP status it answered with, when it answered.
         self.status = status
         #: Which failure it was, where the hub answers it in its own way
@@ -64,15 +70,65 @@ class SupervisorRequestError(RuntimeError):
         self.code = code
 
 
-TOO_OLD_FOR_ROUTES = (
-    "the add-on supervisor on this server is too old for network routes. "
-    "Update palaia with its current installer."
-)
-
-
-TOO_OLD_FOR_MEMORY = (
-    "the add-on supervisor on this server is too old for an add-on that needs more memory "
-    "than others. Update palaia with its current installer."
+_T = define_messages(
+    "supervisor_client",
+    {
+        "en": {
+            "too_old_for_routes": (
+                "the add-on supervisor on this server is too old for network routes. "
+                "Update palaia with its current installer."
+            ),
+            "too_old_for_memory": (
+                "the add-on supervisor on this server is too old for an add-on that needs more "
+                "memory than others. Update palaia with its current installer."
+            ),
+        },
+        "de": {
+            "too_old_for_routes": (
+                "Der Add-on-Supervisor auf diesem Server ist zu alt für Netzwerkwege. "
+                "Aktualisiere palaia mit seinem aktuellen Installationsprogramm."
+            ),
+            "too_old_for_memory": (
+                "Der Add-on-Supervisor auf diesem Server ist zu alt für ein Add-on, das mehr "
+                "Speicher braucht als andere. Aktualisiere palaia mit seinem aktuellen "
+                "Installationsprogramm."
+            ),
+        },
+        "es": {
+            "too_old_for_routes": (
+                "el supervisor de complementos de este servidor es demasiado antiguo para las "
+                "rutas de red. Actualiza palaia con su instalador actual."
+            ),
+            "too_old_for_memory": (
+                "el supervisor de complementos de este servidor es demasiado antiguo para un "
+                "complemento que necesita más memoria que otros. Actualiza palaia con su "
+                "instalador actual."
+            ),
+        },
+        "fr": {
+            "too_old_for_routes": (
+                "le superviseur de modules de ce serveur est trop ancien pour les routes "
+                "réseau. Mets palaia à jour avec son programme d'installation actuel."
+            ),
+            "too_old_for_memory": (
+                "le superviseur de modules de ce serveur est trop ancien pour un module qui a "
+                "besoin de plus de mémoire que les autres. Mets palaia à jour avec son "
+                "programme d'installation actuel."
+            ),
+        },
+        "it": {
+            "too_old_for_routes": (
+                "il supervisore dei componenti aggiuntivi di questo server è troppo vecchio per "
+                "i percorsi di rete. Aggiorna palaia con il suo programma di installazione "
+                "attuale."
+            ),
+            "too_old_for_memory": (
+                "il supervisore dei componenti aggiuntivi di questo server è troppo vecchio per "
+                "un componente che ha bisogno di più memoria degli altri. Aggiorna palaia con "
+                "il suo programma di installazione attuale."
+            ),
+        },
+    },
 )
 
 
@@ -97,6 +153,7 @@ class AddonRuntime(Protocol):
     async def health_output(self, key: str) -> str | None: ...
     async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
+    async def remove_old_images(self, key: str, *, previous: str) -> None: ...
 
 
 class MemoryRuntime(Protocol):
@@ -217,7 +274,9 @@ class SupervisorClient:
             )
         except SupervisorRequestError as exc:
             if exc.status == 422 and spec.memory_mb is not None and not await self.memory():
-                raise SupervisorRequestError(TOO_OLD_FOR_MEMORY, status=exc.status) from exc
+                raise SupervisorRequestError(
+                    _T.later("too_old_for_memory"), status=exc.status
+                ) from exc
             raise
         return AddonStatus.model_validate(response.json())
 
@@ -314,6 +373,21 @@ class SupervisorClient:
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
 
+    async def remove_old_images(self, key: str, *, previous: str) -> None:
+        """After an update of the add-on that worked: delete its images from
+        before ``previous``, the one that ran until now (issue #1397). A
+        supervisor too old for it leaves them."""
+        try:
+            await self._call(
+                "POST",
+                f"/v1/addons/{key}/remove-old-images",
+                body={"previous": previous},
+                timeout=300.0,
+            )
+        except SupervisorRequestError as exc:
+            if exc.status not in (404, 405):
+                raise
+
     async def put_route(self, config: dict[str, Any] | None) -> RouteGatewayStatus:
         """Run the route gateway with ``config``, or remove it with ``None``
         (SPEC-709). ``config`` carries the route's credentials: it goes to
@@ -322,7 +396,9 @@ class SupervisorClient:
             response = await self._call("PUT", "/v1/route", body={"config": config}, timeout=900.0)
         except SupervisorRequestError as exc:
             if exc.status in (404, 405):
-                raise SupervisorRequestError(TOO_OLD_FOR_ROUTES, status=exc.status) from exc
+                raise SupervisorRequestError(
+                    _T.later("too_old_for_routes"), status=exc.status
+                ) from exc
             raise
         return RouteGatewayStatus.model_validate(response.json())
 
@@ -361,8 +437,6 @@ class SupervisorClient:
 
 __all__ = [
     "IMAGE_PULL_FAILED",
-    "TOO_OLD_FOR_MEMORY",
-    "TOO_OLD_FOR_ROUTES",
     "AddonRuntime",
     "MemoryRuntime",
     "RouteGatewayRuntime",

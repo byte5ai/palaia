@@ -6233,3 +6233,26 @@ def test_a_fresh_start_failed_or_cut_off_at_any_step_loses_nothing(
         assert _whole_backups(backups), f"{label}, then again: no whole backup"
         left = [p for p in _left_in(backups) if not p.startswith("palaia-backup-")]
         assert left == [], f"{label}, then again: left {left}"
+
+
+@pytest.mark.parametrize("previous", ["", "sha256:before"])
+def test_old_images_go_only_after_an_update(tmp_path: Path, previous: str) -> None:
+    """Issue #1397: a first install has no image to go back to, and deletes none."""
+    _stub(tmp_path, "python3", f'cat >/dev/null; printf "%s\\n" "$*" >> "{tmp_path}/python.log"')
+    result = _run(
+        "updater_source() { echo program; }\n"
+        + _function("remove_old_images")
+        + "remove_old_images",
+        {"PREVIOUS_IMAGE": previous, "CONTAINER_NAME": "palaia", "SUDO": ""},
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    log = tmp_path / "python.log"
+    assert log.exists() == bool(previous)
+    if previous:
+        assert log.read_text() == (
+            "-I - remove-old-images --container palaia --previous sha256:before\n"
+        )
+    # Only once the new palaia and its add-ons answer.
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.index("\nif ! addons_ready;") < text.index("\nremove_old_images\n")

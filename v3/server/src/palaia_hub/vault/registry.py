@@ -368,6 +368,7 @@ class VaultRegistry:
             engine = self._engines.get(name)
             if engine is not None:
                 return engine
+            await asyncio.to_thread(_finish_reset, record.path.expanduser())
             engine = VaultEngine(record.path, name, bus=self.bus, policy=self.policy)
             await engine.open(create=False)
             self._engines[name] = engine
@@ -483,22 +484,27 @@ class VaultRegistry:
         caller has released index, watcher and mounts, and opens the vault
         again with :meth:`get`.
 
-        The notes go first and the history is swapped in one rename, so a
-        stop in between leaves a vault that opens, with what was not deleted
-        yet; a second call finishes it.
+        The notes go first and the history is swapped last. A stop in
+        between leaves a vault that opens, with what was not deleted yet, and
+        a second call finishes it. Once the old history is out of the way,
+        the next :meth:`get` finishes the swap itself.
+
+        A :meth:`get` meanwhile waits, so nothing opens a half-emptied vault
+        (issue #1347).
         """
         record = self._records.get(name)
         if record is None:
             raise VaultNotFoundError(_T("unknown_vault", name=name))
-        engine = self._engines.pop(name, None)
-        if engine is not None:
-            await engine.close()
-        root = record.path.expanduser()
-        await asyncio.to_thread(_empty_vault, root)
-        fresh = VaultEngine(root / _FRESH_DIR, name, policy=self.policy)
-        await fresh.open(create=True)
-        await fresh.close()
-        await asyncio.to_thread(_take_fresh, root)
+        async with self._open_locks.setdefault(name, asyncio.Lock()):
+            engine = self._engines.pop(name, None)
+            if engine is not None:
+                await engine.close()
+            root = record.path.expanduser()
+            await asyncio.to_thread(_empty_vault, root)
+            fresh = VaultEngine(root / _FRESH_DIR, name, policy=self.policy)
+            await fresh.open(create=True)
+            await fresh.close()
+            await asyncio.to_thread(_take_fresh, root)
         logger.info("emptied vault %s at %s", name, root)
 
     async def info(self) -> list[VaultInfo]:
@@ -518,6 +524,8 @@ class VaultRegistry:
 
 #: Where :meth:`VaultRegistry.reset` prepares the new git history.
 _FRESH_DIR = f"{ENGINE_DIR}/fresh"
+#: Where it puts the old one until the new one is in place.
+_OLD_GIT = f"{ENGINE_DIR}/old-git"
 
 
 def _remove(path: Path) -> None:
@@ -548,7 +556,7 @@ def _empty_vault(root: Path) -> None:
 
 def _take_fresh(root: Path) -> None:
     """Put the new history, and what it holds, in place of the old one."""
-    fresh, old = root / _FRESH_DIR, root / ENGINE_DIR / "old-git"
+    fresh = root / _FRESH_DIR
     for entry in list(fresh.iterdir()):
         if entry.name in (".git", ENGINE_DIR, "meta"):
             continue
@@ -556,9 +564,25 @@ def _take_fresh(root: Path) -> None:
     (root / "meta").mkdir(exist_ok=True)
     os.replace(fresh / MANIFEST_PATH, root / MANIFEST_PATH)
     if (root / ".git").exists():
-        (root / ".git").rename(old)
-    (fresh / ".git").rename(root / ".git")
-    for leftover in (old, fresh):
+        (root / ".git").rename(root / _OLD_GIT)
+    _finish_reset(root)
+
+
+def _finish_reset(root: Path) -> None:
+    """The end of :func:`_take_fresh`, also after a stop within it.
+
+    The old history being set aside is what tells that everything before was
+    done. Without it there is nothing to finish, or :meth:`VaultRegistry.reset`
+    has to start over.
+    """
+    fresh, old = root / _FRESH_DIR, root / _OLD_GIT
+    if not (root / ".git").exists():
+        if not (fresh / ".git").exists():
+            return
+        (fresh / ".git").rename(root / ".git")
+    elif not old.exists():
+        return
+    for leftover in (fresh, old):
         if leftover.exists():
             shutil.rmtree(leftover)
 

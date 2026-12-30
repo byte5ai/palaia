@@ -41,6 +41,8 @@ class FakeDocker:
     volumes: dict[str, dict[str, Any]] = field(default_factory=dict)
     created: list[dict[str, Any]] = field(default_factory=list)
     pulls: list[str] = field(default_factory=list)
+    #: ``/images/json``; an image listed here is found by its names too.
+    stored: list[dict[str, Any]] = field(default_factory=list)
     pull_error: str | None = None
     calls: list[str] = field(default_factory=list)
     #: SPEC-704 jobs: what a started job container "prints" and exits with.
@@ -63,6 +65,13 @@ class FakeDocker:
             "State": {"Status": "running", "Running": True},
             "NetworkSettings": {"Networks": {} if mode == "host" else {"bridge": {}}},
         }
+
+    def image_id(self, reference: str) -> str:
+        digest = reference.partition("@")[2]
+        for image in self.stored:
+            if any(d.endswith(f"@{digest}") for d in image["RepoDigests"]):
+                return str(image["Id"])
+        return reference
 
     def _find_container(self, ref: str) -> dict[str, Any] | None:
         for name, item in self.containers.items():
@@ -93,12 +102,37 @@ class FakeDocker:
                 return httpx.Response(200, text=json.dumps({"error": self.pull_error}) + "\n")
             self.images.add(image)
             return httpx.Response(200, text=json.dumps({"status": "Downloaded"}) + "\n")
+        if path == "/images/json":
+            return httpx.Response(200, json=self.stored)
+        if path.startswith("/images/") and method == "DELETE":
+            ref = path[len("/images/") :]
+            for image in self.stored:
+                if ref == image["Id"] or ref in image["RepoTags"]:
+                    # As Docker without `force`: a tag goes alone while there
+                    # are others, an image with several tags stays.
+                    if len(image["RepoTags"]) > 1 and ref == image["Id"]:
+                        return httpx.Response(409, json={"message": "must be forced"})
+                    if len(image["RepoTags"]) > 1:
+                        image["RepoTags"].remove(ref)
+                    else:
+                        self.stored.remove(image)
+                    return httpx.Response(200, json=[])
+            return httpx.Response(404, json={"message": "No such image"})
         if path.startswith("/images/") and path.endswith("/json"):
+            for stored in self.stored:
+                digest = path[len("/images/") : -len("/json")].partition("@")[2]
+                if any(d.endswith(f"@{digest}") for d in stored["RepoDigests"]):
+                    return httpx.Response(200, json=stored)
             image = path[len("/images/") : -len("/json")]
             if image in self.images:
                 return httpx.Response(200, json={"Id": "sha256:img"})
             return httpx.Response(404, json={"message": "No such image"})
 
+        if path == "/containers/json" and "filters" not in params:
+            return httpx.Response(
+                200,
+                json=[{"Id": c["Id"], "ImageID": c.get("Image")} for c in self.containers.values()],
+            )
         if path == "/containers/json":
             label = json.loads(params["filters"])["label"][0]
             k, _, v = label.partition("=")
@@ -146,7 +180,7 @@ class FakeDocker:
                 "Id": cid,
                 "Name": f"/{name}",
                 # Like Docker: the image the container runs, by id.
-                "Image": body["Image"],
+                "Image": self.image_id(body["Image"]),
                 "Config": {
                     "Labels": dict(body["Labels"]),
                     "Image": body["Image"],

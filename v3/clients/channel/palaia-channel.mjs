@@ -88,6 +88,7 @@ import {
   HttpError,
   HubConnection,
   OutcomeUnknownError,
+  SignInError,
   backoffDelayMs,
   buildAuthProvider,
   readConfigFromEnv,
@@ -113,6 +114,8 @@ const WAIT_SECONDS = 25;
 /** How often a session that found its channel name in use by another,
  * listening session tries again (issue #1094). */
 export const BUSY_RETRY_MS = 10_000;
+/** How often a session that is not signed in looks whether it is by now. */
+const SIGN_IN_CHECK_MS = 60_000;
 
 /** An answer to a relayed permission prompt: "yes abcde", "n abcde". The
  * id alphabet is Claude Code's: five lowercase letters without "l"
@@ -504,7 +507,7 @@ function resultText(result) {
 
 /** What went wrong talking to the hub, in words for the terminal. */
 export function hubProblem(err) {
-  if (err instanceof OutcomeUnknownError) return err.message;
+  if (err instanceof OutcomeUnknownError || err instanceof SignInError) return err.message;
   if (err instanceof HttpError) {
     if (err.status === 401) {
       return "the hub refused the access key (401). Check PALAIA_TOKEN.";
@@ -523,8 +526,9 @@ export class Hub {
     this.config = config;
     this._pending = new Map();
     this._next = 0;
+    this._auth = buildAuthProvider(config);
     this.connection = new HubConnection(config.hubUrl, {
-      getAuthHeader: buildAuthProvider(config),
+      getAuthHeader: this._auth,
       onMessage: (message) => {
         if (message && message.id !== undefined && this._pending.has(message.id)) {
           this._pending.get(message.id)(message);
@@ -587,6 +591,14 @@ export class Hub {
     return !names.has("telegram_channel_open") && names.has("invoke_tool");
   }
 
+  /** Whether there is a sign-in to work with; never opens a window. */
+  signedIn() {
+    return this._auth({ mayAsk: false }).then(
+      () => true,
+      () => false,
+    );
+  }
+
   /** Call a hub tool; resolves to its result (`isError` included). */
   async callTool(name, args) {
     await this.ready();
@@ -625,6 +637,8 @@ export class Channel {
     /** Set by take_over_channel: the next opening takes the name from a
      * session that is listening on it. */
     this.takeover = false;
+    /** Whether take_over_channel was called since the last failed sign-in. */
+    this.asked = false;
     this.busy = false;
     /** Whether Claude Code was started with this plugin as a channel. */
     this.listens = false;
@@ -952,6 +966,7 @@ export class Channel {
   requestTakeover() {
     if (this.handle && !this.superseded) return false;
     this.takeover = true;
+    this.asked = true;
     if (this._wake) this._wake();
     return true;
   }
@@ -1014,6 +1029,16 @@ export class Channel {
         }
       } catch (err) {
         if (this.stopped) break;
+        if (err instanceof SignInError) {
+          // Listening goes on by itself, a sign-in window does not (issue
+          // #1393): the next one opens when the person uses the channel.
+          this.asked = false;
+          log("info", `${hubProblem(err)} The channel listens again once you are signed in.`);
+          while (!(await this.hub.signedIn()) && !this.stopped && !this.asked) {
+            await this._pause(SIGN_IN_CHECK_MS);
+          }
+          continue;
+        }
         const delay = backoffDelayMs(Math.min(attempt++, 6), { baseMs: 500, maxMs: 30_000 });
         log(attempt === 1 ? "info" : "debug", `${hubProblem(err)} Retrying in ${delay} ms.`);
         await sleep(delay);

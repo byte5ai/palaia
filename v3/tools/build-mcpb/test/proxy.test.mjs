@@ -12,7 +12,11 @@
 // without a Python process in the loop.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createServer } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import {
@@ -24,6 +28,7 @@ import {
   describeError,
   newCodeVerifier,
   readConfigFromEnv,
+  run,
 } from "../proxy/palaia-proxy.mjs";
 
 test("backoffDelayMs doubles and caps", () => {
@@ -376,4 +381,135 @@ test("only an http(s) address is opened", () => {
   assert.throws(() => browserCommand("file:///etc/passwd", "linux"), /refusing to open a file:/);
   assert.throws(() => browserCommand("javascript:alert(1)", "win32"), /refusing/);
   assert.throws(() => browserCommand("not a url", "darwin"));
+});
+
+/** A hub with a sign-in server of its own: only the newest access token it
+ * gave out counts, and `refreshWorks` says whether refresh tokens do. */
+async function startSignInHub(t) {
+  const hub = { registrations: 0, refreshes: 0, valid: null, refreshWorks: false };
+  let issued = 0;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString("utf8");
+    const answer = (status, value) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    if (req.url.startsWith("/.well-known/")) {
+      return answer(200, {
+        registration_endpoint: `${hub.origin}/register`,
+        authorization_endpoint: `${hub.origin}/authorize`,
+        token_endpoint: `${hub.origin}/token`,
+      });
+    }
+    if (req.url === "/register") {
+      hub.registrations += 1;
+      return answer(201, { client_id: `client-${hub.registrations}` });
+    }
+    if (req.url === "/token") {
+      const refresh = new URLSearchParams(body).get("grant_type") === "refresh_token";
+      if (refresh) hub.refreshes += 1;
+      if (refresh && !hub.refreshWorks) return answer(400, { error: "invalid_grant" });
+      hub.valid = `token-${++issued}`;
+      return answer(200, { access_token: hub.valid, refresh_token: "r", expires_in: 900 });
+    }
+    if (req.method !== "POST") return answer(405, {});
+    if (req.headers.authorization !== `Bearer ${hub.valid}`) return answer(401, {});
+    return answer(200, { jsonrpc: "2.0", id: JSON.parse(body).id, result: {} });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  hub.origin = `http://127.0.0.1:${server.address().port}`;
+  return hub;
+}
+
+/** The proxy with a stored sign-in the hub no longer takes, three calls sent
+ * at once, and the reply to each. `onWindow` is the person at the browser. */
+async function threeCalls(t, hub, { onWindow, signInTimeoutMs }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "palaia-proxy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const credentialsFile = path.join(dir, "credentials.json");
+  fs.writeFileSync(
+    credentialsFile,
+    JSON.stringify({
+      access_token: "from-before",
+      refresh_token: "from-before",
+      expires_in: 900,
+      obtained_at: Date.now(),
+      client_id: "from-before",
+    }),
+  );
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const windows = [];
+  const running = run(
+    {
+      hubUrl: `${hub.origin}/mcp/default`,
+      token: null,
+      oauth: true,
+      issuer: hub.origin,
+      profile: "default",
+      credentialsFile,
+      signInTimeoutMs,
+      openUrl: (url) => {
+        windows.push(url);
+        onWindow?.(new URL(url));
+      },
+    },
+    { stdin, stdout },
+  );
+  const replies = new Map();
+  const all = new Promise((resolve) => {
+    let text = "";
+    stdout.on("data", (chunk) => {
+      text += chunk;
+      for (let end; (end = text.indexOf("\n")) !== -1; text = text.slice(end + 1)) {
+        const reply = JSON.parse(text.slice(0, end));
+        replies.set(reply.id, reply);
+      }
+      if (replies.size === 3) resolve();
+    });
+  });
+  for (const id of [1, 2, 3]) {
+    stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "x" } })}\n`);
+  }
+  await all;
+  stdin.end();
+  await running;
+  return { windows, replies: [...replies.values()] };
+}
+
+test("several requests at once share one sign-in window, and all continue after it (#1393)", async (t) => {
+  const hub = await startSignInHub(t);
+  const { windows, replies } = await threeCalls(t, hub, {
+    onWindow: async (url) => {
+      const back = new URL(url.searchParams.get("redirect_uri"));
+      back.searchParams.set("state", url.searchParams.get("state"));
+      back.searchParams.set("code", "c");
+      await (await fetch(back)).text();
+    },
+  });
+  assert.equal(windows.length, 1);
+  assert.equal(hub.registrations, 1);
+  assert.equal(replies.filter((reply) => reply.result).length, 3);
+});
+
+test("a window nobody signs in at ends with a message, and opens no other one (#1393)", async (t) => {
+  const hub = await startSignInHub(t);
+  const { windows, replies } = await threeCalls(t, hub, { signInTimeoutMs: 100 });
+  assert.equal(windows.length, 1);
+  for (const reply of replies) assert.match(reply.error.message, /^nobody signed in to palaia/);
+});
+
+test("a token the hub rejects before its time is renewed, without a window (#1393)", async (t) => {
+  const hub = await startSignInHub(t);
+  hub.refreshWorks = true;
+  const { windows, replies } = await threeCalls(t, hub, {});
+  assert.equal(windows.length, 0);
+  assert.equal(hub.refreshes, 1);
+  assert.equal(replies.filter((reply) => reply.result).length, 3);
 });

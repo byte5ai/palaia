@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .docker_api import DockerAPIError
 from .policy import (
     IMAGE_PATTERN,
+    PINNED_IMAGE_PATTERN,
     VOLUME_ID_PATTERN,
     VOLUME_OWNER_MAX,
     AddonSpec,
@@ -91,6 +92,15 @@ class RouteRequest(BaseModel):
             except PolicyError as exc:
                 raise ValueError(str(exc)) from None
         return value
+
+
+class OldImagesRequest(BaseModel):
+    """``POST /v1/addons/{key}/remove-old-images``: the image that ran before
+    the update, which stays."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    previous: str = Field(max_length=512, pattern=PINNED_IMAGE_PATTERN)
 
 
 class ReconnectRequest(BaseModel):
@@ -175,6 +185,11 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     async def reconnect(key: str, body: ReconnectRequest) -> AddonStatus:
         """SPEC-709: give exactly the container that was cut off its way out back."""
         return await supervisor.reconnect(key, body.container)
+
+    @app.post("/v1/addons/{key}/remove-old-images", dependencies=guard, status_code=204)
+    async def remove_old_images(key: str, body: OldImagesRequest) -> None:
+        """Issue #1397: after an update that worked, the images before the previous one go."""
+        await supervisor.remove_old_images(key, body.previous)
 
     @app.get("/v1/addons/{key}/container", dependencies=guard)
     async def container(key: str) -> ContainerIdentity | None:

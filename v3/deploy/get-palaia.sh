@@ -2776,6 +2776,10 @@ updater_source() {
 #                       hub's user) and, while palaia-updater.path watches
 #                       for requests, `host/updater.json`, which tells the
 #                       hub that the update button works here
+#   remove-old-images   after an update that worked: delete palaia's own
+#                       images that are older than the one before the update
+#                       and that no container uses (the installer calls it at
+#                       its end; `run` does it itself on a Pi)
 #
 # It accepts exactly one request shape:
 #   {"action": "update", "version": "<semver>", "request_id": "<uuid4>",
@@ -3354,6 +3358,76 @@ def image_reference(info: dict[str, Any]) -> str | None:
         if isinstance(tag, str) and tag.startswith(IMAGE_REPO + ":"):
             return tag
     return None
+
+
+def _repository(reference: str) -> str:
+    """The repository of an image's tag or digest reference."""
+    name = reference.split("@", 1)[0]
+    head, _, last = name.rpartition("/")
+    last = last.split(":", 1)[0]
+    return f"{head}/{last}" if head else last
+
+
+def _docker_all(command: list[str], ids: list[str]) -> list[Any] | None:
+    """The `inspect` output of every one of ``ids``; None when one is missing."""
+    out = _docker(*command, *ids)
+    try:
+        found = json.loads(out or "")
+    except ValueError:
+        return None
+    if not isinstance(found, list) or not all(isinstance(item, dict) for item in found):
+        return None
+    return found
+
+
+def remove_old_images(container: str, previous: str | None) -> list[str]:
+    """Delete the images palaia's earlier updates left (issue #1397), once
+    ``container`` runs the new one; the ids that are gone.
+
+    Every update pulls a whole image. ``previous``, the id of the one that ran
+    before this update, stays for going back. An image goes only when all of
+    this holds: every name it has is one of palaia's own repository, no
+    container on this server uses it, running or not, and it was built before
+    the one that runs now. Never forced, so Docker refuses one in use as well.
+    When anything cannot be read, or nothing was updated, all of them stay.
+    """
+    current = container_image(container)
+    if not current or not previous or current == previous:
+        return []
+    containers = _docker("ps", "--all", "--quiet", "--no-trunc")
+    images = _docker("image", "ls", "--quiet", "--no-trunc", IMAGE_REPO)
+    if not containers or not images:
+        return []
+    running = _docker_all(["inspect"], containers.split())
+    found = _docker_all(["image", "inspect"], sorted({*images.split(), current, previous}))
+    if running is None or found is None:
+        return []
+    keep = {current, previous, *(str(item.get("Image")) for item in running)}
+    # "2026-12-30T01:22:22.4…Z", always UTC: to the second it compares as text.
+    built = {str(info.get("Id")): str(info.get("Created") or "")[:19] for info in found}
+    gone = []
+    for info in found:
+        image_id = str(info.get("Id"))
+        tags = [str(ref) for ref in info.get("RepoTags") or []]
+        names = tags + [str(ref) for ref in info.get("RepoDigests") or []]
+        if (
+            image_id in keep
+            or not names
+            or any(_repository(name) != IMAGE_REPO for name in names)
+            or not built[image_id]
+            or built[image_id] >= built.get(current, "")
+        ):
+            continue
+        # By its tags first: Docker deletes an image with several only so.
+        for tag in tags:
+            _docker("image", "rm", tag, timeout=300)
+        if image_info(image_id) is not None:
+            _docker("image", "rm", image_id, timeout=300)
+        if image_info(image_id) is None:
+            gone.append(image_id)
+    if gone:
+        say(f"deleted {len(gone)} old palaia image(s); the one before this update stays")
+    return gone
 
 
 # --- one update ---------------------------------------------------------------
@@ -4236,7 +4310,13 @@ def cmd_run() -> int:
         _close_interrupted(host, "the server restarted or the update helper was stopped")
         return 0
     try:
+        previous = container_image(run.container)
         act(run, host.read(TAKEN))
+        # Its result is written: nothing below can change it. The installer
+        # does this itself at its end.
+        if run.status["state"] == "done" and cfg["kind"] == "pi":
+            with contextlib.suppress(Exception):
+                remove_old_images(run.container, previous)
     except BaseException as exc:
         # Ended before act() wrote a final state (a stop signal while it
         # checked the request, say): the consumed request still gets one.
@@ -4421,11 +4501,17 @@ def main(argv: list[str] | None = None) -> int:
     setup.add_argument("--container", default="palaia")
     setup.add_argument("--option", action="append", default=[])
     setup.add_argument("--wait", type=int, default=0)
+    old_images = sub.add_parser("remove-old-images")
+    old_images.add_argument("--container", required=True)
+    old_images.add_argument("--previous", required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
         return cmd_run()
     if args.command == "finish":
         return cmd_finish()
+    if args.command == "remove-old-images":
+        remove_old_images(args.container, args.previous)
+        return 0
     if args.kind and not (args.host_dir and args.host_dir.startswith("/")):
         parser.error("--kind needs an absolute --host-dir")
     return cmd_setup(args)
@@ -7527,6 +7613,8 @@ install_tools_helper
 # that turned up since is left as it is too.
 clash="$(hub_name_clash </dev/null)"
 [ -z "$clash" ] || die "$(printf '%s\n' "$clash" | head -n1) $(printf '%s\n' "$clash" | tail -n1)"
+# The image that ran before, which stays for going back (remove_old_images).
+PREVIOUS_IMAGE=""
 if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     # Keep the data the existing container uses: a volume or folder chosen
     # with PALAIA_VOLUME on the first run must not be swapped for an empty
@@ -7539,6 +7627,7 @@ if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
         VOLUME="$CURRENT_DATA"
     fi
     log "a container named '${CONTAINER_NAME}' exists — replacing it (your data in '${VOLUME}' is untouched)."
+    PREVIOUS_IMAGE="$($DOCKER inspect --format '{{.Image}}' "${CONTAINER_NAME}" 2>/dev/null)" || PREVIOUS_IMAGE=""
     $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null
 fi
 
@@ -7846,6 +7935,18 @@ if ! addons_ready; then
     err "Fix what they name and run this again; your data is kept."
     exit 1
 fi
+
+# Every update pulls a whole image and leaves the one before it, and with a
+# full disk palaia can no longer save anything (issue #1397). palaia runs now, so
+# its older images go: only its own, only those no container uses, never the
+# one that ran before this run (palaia-updater.py, remove_old_images). Without
+# python3, or when anything is unclear, they all stay.
+remove_old_images() {
+    [ -n "$PREVIOUS_IMAGE" ] && command -v python3 >/dev/null 2>&1 || return 0
+    updater_source | $SUDO python3 -I - remove-old-images \
+        --container "$CONTAINER_NAME" --previous "$PREVIOUS_IMAGE" || true
+}
+remove_old_images
 report_others
 log "image ${DIGEST:-$IMAGE}"
 report_address

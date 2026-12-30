@@ -132,6 +132,15 @@ export class HttpError extends Error {
   }
 }
 
+/** The sign-in did not come to an end. The request that needed it gets this
+ * message and is not repeated by itself: that would open the next window. */
+export class SignInError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "SignInError";
+  }
+}
+
 /** The connection broke after a request that may have changed something
  * had reached the hub (issue #1094): it may or may not have run, so it is
  * not sent again — a lost answer to a Telegram send must not send the
@@ -214,7 +223,8 @@ export class HubConnection {
       try {
         return await this._sendOnce(message, { deliver });
       } catch (err) {
-        if (err instanceof HttpError) throw err; // not a connection failure
+        // Not a connection failure.
+        if (err instanceof HttpError || err instanceof SignInError) throw err;
         // A request that reached the hub is repeated only when repeating
         // it cannot do anything twice.
         if (err.reachedHub && !safeToRepeat(message)) throw new OutcomeUnknownError(message, err);
@@ -287,7 +297,9 @@ export class HubConnection {
     if (!isSuccess(response.statusCode)) {
       const chunks = [];
       for await (const chunk of response) chunks.push(chunk);
-      throw new HttpError(response.statusCode, Buffer.concat(chunks).toString("utf8"));
+      const error = new HttpError(response.statusCode, Buffer.concat(chunks).toString("utf8"));
+      error.authorization = auth;
+      throw error;
     }
 
     // 202 Accepted with no body: the hub is acknowledging a notification
@@ -362,7 +374,8 @@ export class HubConnection {
 
   async _pushStreamOnce() {
     const headers = { accept: "text/event-stream" };
-    const auth = await this.getAuthHeader();
+    // Nobody asked for this stream, so it never opens a sign-in window.
+    const auth = await this.getAuthHeader({ mayAsk: false });
     if (auth) headers.authorization = auth;
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
 
@@ -427,9 +440,15 @@ async function registerClient(metadata, redirectUri) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ client_name: "palaia-proxy", redirect_uris: [redirectUri] }),
   });
-  if (res.status !== 201) throw new Error(`dynamic client registration failed (status ${res.status})`);
+  if (res.status !== 201) {
+    throw new SignInError(`palaia did not accept the sign-in (status ${res.status}).`);
+  }
   return JSON.parse(res.text).client_id;
 }
+
+/** How long a sign-in window may stay unanswered. A closed window tells
+ * nobody, so without a limit the requests behind it waited forever. */
+export const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
 /** Opens a one-shot loopback HTTP server on an ephemeral port to catch the
  * authorize redirect, exactly the pattern RFC 8252 §7.3 describes (and
@@ -440,14 +459,21 @@ async function registerClient(metadata, redirectUri) {
  * `expectedState`. Any other request — another path, or a `state` that is
  * not this sign-in's — is answered and ignored, and the server keeps
  * waiting for the real one (issue #1094): a stray local request must not
- * end the sign-in. */
-export function startCallbackServer(expectedState) {
+ * end the sign-in. After `timeoutMs` without it, `code` fails. `stop` ends
+ * the wait early. */
+export function startCallbackServer(expectedState, { timeoutMs = SIGN_IN_TIMEOUT_MS } = {}) {
   let resolveCode;
   let rejectCode;
   const codePromise = new Promise((resolve, reject) => {
     resolveCode = resolve;
     rejectCode = reject;
   });
+  codePromise.catch(() => {}); // whoever awaits it handles it
+  let timer;
+  const stop = () => {
+    clearTimeout(timer);
+    server.close();
+  };
   const server = createHttpServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method !== "GET" || url.pathname !== "/callback") {
@@ -464,16 +490,26 @@ export function startCallbackServer(expectedState) {
     res.end("<p>palaia: you can close this window and return to your MCP client.</p>");
     const code = url.searchParams.get("code");
     const error = url.searchParams.get("error");
-    server.close();
-    if (error) rejectCode(new Error(`authorization was not granted (${error})`));
+    stop();
+    if (error) rejectCode(new SignInError(`the sign-in was not granted (${error}).`));
     else if (code) resolveCode(code);
-    else rejectCode(new Error("no authorization code in the redirect"));
+    else rejectCode(new SignInError("the sign-in page sent no authorization code."));
   });
   const listening = new Promise((resolve, reject) => {
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => resolve(server.address().port));
   });
-  return { port: listening, code: codePromise };
+  timer = setTimeout(() => {
+    stop();
+    const minutes = Math.max(1, Math.round(timeoutMs / 60_000));
+    rejectCode(
+      new SignInError(
+        `nobody signed in to palaia within ${minutes} minute${minutes === 1 ? "" : "s"}, so the ` +
+          "request was stopped. Try again, and sign in in the browser window that opens.",
+      ),
+    );
+  }, timeoutMs);
+  return { port: listening, code: codePromise, stop };
 }
 
 /** The program and arguments that open `url` in the default browser. Never
@@ -511,29 +547,35 @@ function openBrowser(url) {
  * tokens. Prints the authorize URL to stderr unconditionally — a headless
  * environment (no browser, no display) still has a way forward: copy the
  * URL into any browser by hand. */
-async function loginWithOAuth({ issuer, profile }) {
+async function loginWithOAuth({ issuer, profile, openUrl = openBrowser, signInTimeoutMs }) {
   const metadata = await discoverAuthServer(issuer);
   const state = base64url(crypto.randomBytes(16));
-  const { port, code } = startCallbackServer(state);
-  const boundPort = await port;
-  const redirectUri = `http://127.0.0.1:${boundPort}/callback`;
-  const clientId = await registerClient(metadata, redirectUri);
-
+  const callback = startCallbackServer(state, { timeoutMs: signInTimeoutMs });
   const verifier = newCodeVerifier();
-  const authorizeUrl = new URL(metadata.authorization_endpoint);
-  authorizeUrl.searchParams.set("response_type", "code");
-  authorizeUrl.searchParams.set("client_id", clientId);
-  authorizeUrl.searchParams.set("redirect_uri", redirectUri);
-  authorizeUrl.searchParams.set("code_challenge", codeChallengeFor(verifier));
-  authorizeUrl.searchParams.set("code_challenge_method", "S256");
-  authorizeUrl.searchParams.set("state", state);
-  authorizeUrl.searchParams.set("resource", `${issuer.replace(/\/$/, "")}/mcp/${profile}/`);
+  let redirectUri;
+  let clientId;
+  let authorizationCode;
+  try {
+    redirectUri = `http://127.0.0.1:${await callback.port}/callback`;
+    clientId = await registerClient(metadata, redirectUri);
 
-  log("info", "sign-in required. Opening your browser — if nothing opens, visit:");
-  log("info", authorizeUrl.toString());
-  openBrowser(authorizeUrl.toString());
+    const authorizeUrl = new URL(metadata.authorization_endpoint);
+    authorizeUrl.searchParams.set("response_type", "code");
+    authorizeUrl.searchParams.set("client_id", clientId);
+    authorizeUrl.searchParams.set("redirect_uri", redirectUri);
+    authorizeUrl.searchParams.set("code_challenge", codeChallengeFor(verifier));
+    authorizeUrl.searchParams.set("code_challenge_method", "S256");
+    authorizeUrl.searchParams.set("state", state);
+    authorizeUrl.searchParams.set("resource", `${issuer.replace(/\/$/, "")}/mcp/${profile}/`);
 
-  const authorizationCode = await code;
+    log("info", "sign-in required. Opening your browser — if nothing opens, visit:");
+    log("info", authorizeUrl.toString());
+    openUrl(authorizeUrl.toString());
+
+    authorizationCode = await callback.code;
+  } finally {
+    callback.stop();
+  }
   const tokenRes = await httpJson("POST", metadata.token_endpoint, {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -544,7 +586,9 @@ async function loginWithOAuth({ issuer, profile }) {
       code_verifier: verifier,
     }).toString(),
   });
-  if (tokenRes.status !== 200) throw new Error(`token exchange failed (status ${tokenRes.status})`);
+  if (tokenRes.status !== 200) {
+    throw new SignInError(`the sign-in could not be completed (status ${tokenRes.status}).`);
+  }
   const tokens = JSON.parse(tokenRes.text);
   return { ...tokens, client_id: clientId, obtained_at: Date.now() };
 }
@@ -580,8 +624,21 @@ function saveCredentials(file, credentials) {
 /** Builds the `getAuthHeader()` closure `HubConnection` calls before every
  * request — token mode returns a constant header; OAuth mode logs in (or
  * refreshes) lazily, on the first call, and again whenever the cached
- * access token is expired. */
-export function buildAuthProvider({ token, oauth, issuer, profile, credentialsFile }) {
+ * access token is expired. `rejected` is a header the hub just answered
+ * with 401: its token is renewed even if its time is not up. With
+ * `mayAsk: false` no sign-in window opens; the call fails instead.
+ *
+ * Requests that need a new token at the same time share one refresh and one
+ * sign-in (issue #1393). */
+export function buildAuthProvider({
+  token,
+  oauth,
+  issuer,
+  profile,
+  credentialsFile,
+  openUrl,
+  signInTimeoutMs,
+}) {
   if (token) {
     const header = `Bearer ${token}`;
     return async () => header;
@@ -589,33 +646,47 @@ export function buildAuthProvider({ token, oauth, issuer, profile, credentialsFi
   if (!oauth) return async () => null;
 
   let cached = loadCredentials(credentialsFile);
+  let refreshing = null;
+  let signingIn = null;
 
-  async function ensureFresh() {
-    const now = Date.now();
-    const expiresAt = cached ? cached.obtained_at + cached.expires_in * 1000 : 0;
-    if (cached && expiresAt - now > 30_000) return cached;
-    if (cached && cached.refresh_token) {
-      const refreshed = await refreshOAuthToken({
-        issuer,
-        refreshToken: cached.refresh_token,
-        clientId: cached.client_id,
-      });
-      if (refreshed) {
-        cached = { ...refreshed, refresh_token: refreshed.refresh_token || cached.refresh_token };
-        saveCredentials(credentialsFile, cached);
-        return cached;
-      }
-      log("info", "cached refresh token no longer works — signing in again.");
-    }
-    cached = await loginWithOAuth({ issuer, profile });
+  const headerOf = (creds) => `Bearer ${creds.access_token}`;
+
+  function keep(credentials) {
+    cached = credentials;
     saveCredentials(credentialsFile, cached);
     return cached;
   }
 
-  return async () => {
-    const creds = await ensureFresh();
-    return `Bearer ${creds.access_token}`;
-  };
+  async function refresh() {
+    if (!cached || !cached.refresh_token) return null;
+    const refreshed = await refreshOAuthToken({
+      issuer,
+      refreshToken: cached.refresh_token,
+      clientId: cached.client_id,
+    });
+    if (refreshed) {
+      return keep({ ...refreshed, refresh_token: refreshed.refresh_token || cached.refresh_token });
+    }
+    log("info", "cached refresh token no longer works — signing in again.");
+    return null;
+  }
+
+  async function ensureFresh({ rejected = null, mayAsk = true } = {}) {
+    const expiresAt = cached ? cached.obtained_at + cached.expires_in * 1000 : 0;
+    if (cached && expiresAt - Date.now() > 30_000 && headerOf(cached) !== rejected) return cached;
+    if (!signingIn) {
+      refreshing ??= refresh().finally(() => (refreshing = null));
+      const refreshed = await refreshing;
+      if (refreshed) return refreshed;
+      if (!mayAsk) throw new SignInError("not signed in to palaia.");
+    }
+    signingIn ??= loginWithOAuth({ issuer, profile, openUrl, signInTimeoutMs })
+      .then(keep)
+      .finally(() => (signingIn = null));
+    return signingIn;
+  }
+
+  return async (options) => headerOf(await ensureFresh(options));
 }
 
 // --------------------------------------------------------------------------
@@ -647,7 +718,6 @@ export function readConfigFromEnv(env = process.env) {
 
 export async function run(config, { stdin = process.stdin, stdout = process.stdout } = {}) {
   const getAuthHeader = buildAuthProvider(config);
-  let triedRefreshOn401 = false;
 
   const connection = new HubConnection(config.hubUrl, {
     getAuthHeader,
@@ -687,13 +757,12 @@ export async function run(config, { stdin = process.stdin, stdout = process.stdo
     try {
       await connection.send(message);
     } catch (err) {
-      if (err instanceof HttpError && err.status === 401 && config.oauth && !triedRefreshOn401) {
-        triedRefreshOn401 = true;
-        log("info", "the hub rejected the current session; signing in again.");
-        await connection.send(message);
-        return;
-      }
-      throw err;
+      if (!(err instanceof HttpError && err.status === 401 && config.oauth)) throw err;
+      // Refused before it ran, so it is safe to send once more, with a
+      // token that is really a new one.
+      log("info", "the hub rejected the current sign-in; renewing it.");
+      await getAuthHeader({ rejected: err.authorization });
+      await connection.send(message);
     }
     if (!pushStreamStarted && connection.sessionId) {
       pushStreamStarted = true;
@@ -709,7 +778,7 @@ export async function run(config, { stdin = process.stdin, stdout = process.stdo
 }
 
 export function describeError(err) {
-  if (err instanceof OutcomeUnknownError) return err.message;
+  if (err instanceof OutcomeUnknownError || err instanceof SignInError) return err.message;
   if (err instanceof HttpError) {
     if (err.status === 401) {
       return "the hub rejected this token or session (401 Unauthorized). Check the credentials in " +

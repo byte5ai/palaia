@@ -346,7 +346,7 @@ def test_notes_are_deleted_and_moved_in_one_commit(tmp_path: Path) -> None:
     deleted = client.post(
         "/api/vaults/work/notes/delete", json={"permalinks": [*permalinks, "gone"]}
     )
-    assert deleted.json() == {"deleted": 2}
+    assert deleted.json() == {"deleted": 2, "not_deleted": []}
     assert client.get("/api/vaults/work/notes").json() == []
 
 

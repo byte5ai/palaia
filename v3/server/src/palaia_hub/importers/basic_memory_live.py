@@ -49,6 +49,7 @@ from .live import (
     LiveImportError,
     LiveItem,
     LiveServer,
+    LiveServiceError,
     Progress,
     ToolAnswerError,
     read_all,
@@ -386,7 +387,9 @@ def _not_there(server: LiveServer, path: str, error: ToolAnswerError) -> LiveIte
         return LiveItem(path, reason=NOT_RETURNED_REASON)
     raise _NoteFailed(
         str(error),
-        LiveImportError(_T.later("bm_note_failed", name=server.name, path=path, reason=str(error))),
+        LiveServiceError(
+            _T.later("bm_note_failed", name=server.name, path=path, reason=str(error))
+        ),
     ) from error
 
 

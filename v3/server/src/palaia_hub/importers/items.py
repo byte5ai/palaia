@@ -53,9 +53,11 @@ import os
 import re
 import stat
 import struct
+import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -125,9 +127,8 @@ UNDECODABLE_REASON = "cannot decode file as UTF-8 text"
 ATTACHMENT_REASON = "non-markdown attachment; v3 import does not ingest attachments yet"
 SYMLINK_REASON = "symbolic link; import never follows links"
 UNSAFE_PATH_REASON = "unsafe path (absolute, or leaves the import folder with '..'); not read"
-#: A zip in the import: never opened (each archive level would multiply the
-#: caps). Notion, for one, splits a large export into ``…-Part-<n>.zip``
-#: files inside one outer zip.
+#: A zip next to other files of the import: an attachment, not opened. An
+#: archive of nothing but zips is (:func:`_entries`).
 NESTED_ARCHIVE_REASON = (
     "a zip archive inside the import; archives are not opened inside an import. "
     "Fix: import this zip on its own (or unzip it and import its folder)"
@@ -701,6 +702,8 @@ def items_from_zip(
     nothing else (the usual "zip of a folder"), that folder is dropped from
     the paths, so a zip and the same folder on disk give the same item
     paths; an empty folder next to it, a directory entry only, counts too.
+    A zip that holds nothing but zips is read as the files of all of them
+    (:func:`_entries`).
     """
     raw: BinaryIO = io.BytesIO(source) if isinstance(source, bytes) else _open_binary(source)
     try:
@@ -708,30 +711,20 @@ def items_from_zip(
     except zipfile.BadZipFile as exc:
         raise ImportLimitError(f"the upload is not a readable zip file ({exc})") from exc
     result = LoadResult()
-    with archive:
-        entries: list[tuple[str, zipfile.ZipInfo]] = []
-        folders: list[str] = []
-        for info in archive.infolist():
-            try:
-                relative = normalize_item_path(info.filename)
-            except UnsafePathError:
-                if not info.is_dir():
-                    result.skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
-                continue
-            if info.is_dir():
-                folders.append(relative)
-            elif not is_ignored(relative):
-                entries.append((relative, info))
-        files = [relative for relative, _ in entries]
-        prefix = _common_root(files, folders) if strip_common_root else ""
+    with (
+        archive,
+        tempfile.TemporaryDirectory(prefix="palaia-import-") as parts,
+        closing(_entries(archive, result.skipped, limits, Path(parts))) as entries,
+    ):
+        prefix = entries.prefix if strip_common_root else ""
         # Both caps count what the loader does, not only what it keeps
         # (issue #777): every entry it looks at counts as a file, every byte
         # it inflates counts as content, before the content is checked. A
         # zip of binary or broken entries is otherwise unpacked whole only to
         # be skipped, however much it inflates to.
         total = 0
-        count = 0
-        for relative, info in entries:
+        count = entries.parts
+        for relative, info, holder in entries.files:
             path = relative[len(prefix) :] if prefix else relative
             # Counted before the source's filter: an entry it leaves out is
             # still looked at and listed (rc16 review, issue #880).
@@ -739,14 +732,9 @@ def items_from_zip(
             _check_count(count, limits)
             if wants is not None and not wants(path):
                 continue
-            if _zip_is_symlink(info):
-                result.skipped.append(SkippedItem(path, SYMLINK_REASON))
-                continue
-            if info.flag_bits & 0x1:
-                result.skipped.append(SkippedItem(path, "encrypted zip entry; cannot read it"))
-                continue
-            if info.compress_type not in BOUNDED_METHODS:
-                result.skipped.append(SkippedItem(path, COMPRESSION_REASON))
+            unreadable = _unreadable_entry(info)
+            if unreadable is not None:
+                result.skipped.append(SkippedItem(path, unreadable))
                 continue
             if info.file_size > limits.max_item_bytes:
                 result.skipped.append(SkippedItem(path, too_large(info.file_size, limits)))
@@ -756,7 +744,7 @@ def items_from_zip(
                 # Its name says it is no text: reported without unpacking it.
                 result.skipped.append(SkippedItem(path, binary))
                 continue
-            content, inflated, error = _inflate(archive, info, limits.max_item_bytes)
+            content, inflated, error = _inflate(holder, info, limits.max_item_bytes)
             total += _charged(info, inflated, limits.max_item_bytes, failed=error is not None)
             _check_total(total, limits)
             if error is not None:
@@ -813,25 +801,18 @@ def extract_zip(
         archive = zipfile.ZipFile(source)
     except zipfile.BadZipFile as exc:
         raise ImportLimitError(f"the upload is not a readable zip file ({exc})") from exc
-    with archive:
-        entries: list[tuple[str, zipfile.ZipInfo]] = []
-        folders: list[str] = []
-        for info in archive.infolist():
-            try:
-                relative = normalize_item_path(info.filename)
-            except UnsafePathError:
-                if not info.is_dir():
-                    skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
-                continue
-            if info.is_dir():
-                folders.append(relative)
-            elif not is_ignored(relative):
-                entries.append((relative, info))
-        prefix = _common_root([relative for relative, _ in entries], folders)
+    with (
+        archive,
+        tempfile.TemporaryDirectory(prefix=".parts-", dir=dest.parent) as parts,
+        closing(
+            _entries(archive, skipped, limits, Path(parts), budget=budget, guard=guard)
+        ) as entries,
+    ):
+        prefix = entries.prefix
         # What will be unpacked, decided from the central directory alone.
-        planned: list[tuple[str, zipfile.ZipInfo, int]] = []
-        count = 0
-        for relative, info in entries:
+        planned: list[tuple[str, zipfile.ZipInfo, zipfile.ZipFile, int]] = []
+        count = entries.parts
+        for relative, info, holder in entries.files:
             path = relative[len(prefix) :] if prefix else relative
             # Counted before the source's filter (see items_from_zip).
             count += 1
@@ -844,32 +825,26 @@ def extract_zip(
                 if streamable
                 else (limits.max_item_bytes)
             )
-            reason: str | None = None
-            if _zip_is_symlink(info):
-                reason = SYMLINK_REASON
-            elif info.flag_bits & 0x1:
-                reason = "encrypted zip entry; cannot read it"
-            elif info.compress_type not in BOUNDED_METHODS:
-                reason = COMPRESSION_REASON
-            elif info.file_size > cap:
+            reason = _unreadable_entry(info)
+            if reason is None and info.file_size > cap:
                 reason = too_large(info.file_size, replace(limits, max_item_bytes=cap))
-            else:
+            if reason is None:
                 reason = _binary_reason(path)
             if reason is not None:
                 skipped.append(SkippedItem(path, reason))
                 continue
-            planned.append((path, info, cap))
-        declared = min(sum(info.file_size for _, info, _ in planned), limits.max_total_bytes)
+            planned.append((path, info, holder, cap))
+        declared = min(sum(info.file_size for _, info, _, _ in planned), limits.max_total_bytes)
         if budget is not None:
             budget(declared)
         total = 0
-        for path, info, cap in planned:
+        for path, info, holder, cap in planned:
             target = dest / path
             target.parent.mkdir(parents=True, exist_ok=True)
             inflated = 0
             error: Exception | None = None
             try:
-                with archive.open(info) as handle, target.open("wb") as out:
+                with holder.open(info) as handle, target.open("wb") as out:
                     while inflated <= cap:
                         chunk = handle.read(min(_READ_CHUNK, cap + 1 - inflated))
                         if not chunk:
@@ -902,6 +877,113 @@ def extract_zip(
                 untimed.append(path)
     skipped.sort(key=lambda item: path_sort_key(item.source_path))
     return skipped
+
+
+@dataclass(slots=True)
+class _Entries:
+    """The files of an archive: path, header and the zip file that holds each."""
+
+    files: list[tuple[str, zipfile.ZipInfo, zipfile.ZipFile]] = field(default_factory=list)
+    folders: list[str] = field(default_factory=list)
+    #: The zip files it was split into, which count as files too.
+    parts: int = 0
+
+    @property
+    def prefix(self) -> str:
+        return _common_root([path for path, _, _ in self.files], self.folders)
+
+    def close(self) -> None:
+        for holder in {id(holder): holder for _, _, holder in self.files}.values():
+            holder.close()
+
+
+def _entries(
+    archive: zipfile.ZipFile,
+    skipped: list[SkippedItem],
+    limits: ImportLimits,
+    parts: Path,
+    *,
+    budget: Callable[[int], None] | None = None,
+    guard: Callable[[int], None] | None = None,
+) -> _Entries:
+    """The files of ``archive``, or of the zips in it when it holds nothing else.
+
+    Notion splits a large export into several zips inside one (issue #1386):
+    they are parts of one export, so their files are taken together. A path
+    two parts both have is kept twice, the later one in a folder named after
+    its part. Only that one level is opened; a zip in a part, or next to
+    other files, is an attachment (:data:`NESTED_ARCHIVE_REASON`).
+
+    Each part is copied to ``parts`` first, all of them together within
+    the size cap; the caller closes them with what this returns.
+    """
+    outer = _list_entries(archive, skipped)
+    if not outer.files or any(_suffix(path) != ".zip" for path, _, _ in outer.files):
+        return outer
+    _check_count(len(outer.files), limits)
+    declared = min(sum(info.file_size for _, info, _ in outer.files), limits.max_total_bytes)
+    if budget is not None:
+        budget(declared)
+    merged = _Entries(parts=len(outer.files))
+    taken: set[str] = set()
+    total = 0
+    for number, (path, info, _) in enumerate(sorted(outer.files, key=lambda file: file[0])):
+        reason = _unreadable_entry(info)
+        if reason is not None:
+            skipped.append(SkippedItem(path, reason))
+            continue
+        copy = parts / f"{number}.zip"
+        try:
+            with archive.open(info) as handle, copy.open("wb") as out:
+                while chunk := handle.read(_READ_CHUNK):
+                    total += len(chunk)
+                    _check_total(total, limits)
+                    if guard is not None:
+                        guard(max(declared - total, len(chunk)))
+                    out.write(chunk)
+            part = zipfile.ZipFile(copy)
+        except ZIP_READ_ERRORS as exc:
+            skipped.append(SkippedItem(path, f"cannot read this zip entry ({exc})"))
+            continue
+        inner = _list_entries(part, skipped)
+        name = PurePosixPath(path).stem
+        for file, header, holder in inner.files:
+            place = file if file not in taken else f"{name}/{file}"
+            taken.add(place)
+            merged.files.append((place, header, holder))
+        merged.folders += inner.folders
+    return merged
+
+
+def _list_entries(archive: zipfile.ZipFile, skipped: list[SkippedItem]) -> _Entries:
+    found = _Entries()
+    for info in archive.infolist():
+        try:
+            relative = normalize_item_path(info.filename)
+        except UnsafePathError:
+            if not info.is_dir():
+                skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
+            continue
+        if info.is_dir():
+            found.folders.append(relative)
+        elif not is_ignored(relative):
+            found.files.append((relative, info, archive))
+    return found
+
+
+def _unreadable_entry(info: zipfile.ZipInfo) -> str | None:
+    """Why an entry is not unpacked, whatever it holds."""
+    if _zip_is_symlink(info):
+        return SYMLINK_REASON
+    if info.flag_bits & 0x1:
+        return "encrypted zip entry; cannot read it"
+    if info.compress_type not in BOUNDED_METHODS:
+        return COMPRESSION_REASON
+    return None
+
+
+def _suffix(path: str) -> str:
+    return PurePosixPath(path).suffix.lower()
 
 
 #: What reading a damaged or unsupported zip raises.

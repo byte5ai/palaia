@@ -341,10 +341,11 @@ export const CLIENT_TEXTS = {
    * instead). */
   geminiSnippetWhere:
     "Add the `palaia` entry to `~/.gemini/settings.json`, inside its `mcpServers` section " +
-    "(add that section if the file has none), then start Gemini CLI again.",
+    "(add that section if the file has none). Put a comma between it and any other entry there. " +
+    "Then start Gemini CLI again.",
   lmStudioSnippetWhere:
     "In LM Studio, open `mcp.json` (Program › mcp.json) and add the `palaia` entry inside its " +
-    "`mcpServers` section.",
+    "`mcpServers` section. Put a comma between it and any other entry there.",
   genericSnippetWhere:
     "Where your app adds a server by its address, enter the first line as the address and " +
     "the second as a header it sends with every request.",
@@ -627,9 +628,8 @@ export const CLIENTS: ClientEntry[] = [
     // header to an `httpUrl` server (client-matrix-results.md §3 confirmed
     // the `httpUrl` shape against geminicli.com/docs/tools/mcp-server).
     command: (origin, profile, token) =>
-      `# add to ~/.gemini/settings.json under "mcpServers"\n` +
-      `{"palaia": {"httpUrl": "${origin}/mcp/${profile}", ` +
-      `"headers": {"Authorization": "${authHeader(token)}"}}}`,
+      `"palaia": {"httpUrl": "${origin}/mcp/${profile}", ` +
+      `"headers": {"Authorization": "${authHeader(token)}"}}`,
     snippetWhere: CLIENT_TEXTS.geminiSnippetWhere,
     prompt: connectPrompt,
     // A real, complete ~/.gemini/settings.json — not just the snippet to
@@ -673,9 +673,8 @@ export const CLIENTS: ClientEntry[] = [
     // mcp.json's per-server `headers` object (lmstudio.ai/docs/app/mcp —
     // the same page client-matrix-results.md §3 corrected the shape against).
     command: (origin, profile, token) =>
-      `# LM Studio → Program → mcp.json\n` +
-      `{"mcpServers": {"palaia": {"type": "streamable-http", "url": "${origin}/mcp/${profile}", ` +
-      `"headers": {"Authorization": "${authHeader(token)}"}}}}`,
+      `"palaia": {"type": "streamable-http", "url": "${origin}/mcp/${profile}", ` +
+      `"headers": {"Authorization": "${authHeader(token)}"}}`,
     snippetWhere: CLIENT_TEXTS.lmStudioSnippetWhere,
     prompt: connectPrompt,
     configFile: (origin, profile, token) => ({

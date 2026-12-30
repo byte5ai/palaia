@@ -163,8 +163,10 @@ async def test_date_filters_use_modified_then_created(
 
 
 def test_match_expression_is_conjunctive_by_default() -> None:
-    assert fts_match_expression("rate limit") == '"rate" AND "limit"'
-    assert fts_match_expression("rate limit", operator="OR") == '"rate" OR "limit"'
+    both = fts_match_expression("rate limit")
+    either = fts_match_expression("rate limit", operator="OR")
+    assert both == '("rate" OR "rate"*) AND ("limit" OR "limit"*)'
+    assert either == '("rate" OR "rate"*) OR ("limit" OR "limit"*)'
     assert fts_match_expression("- / *") is None
 
 

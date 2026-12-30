@@ -22,7 +22,14 @@ from ..upstream.service import (
     one_line,
     refuses_sign_in,
 )
-from .live import Connect, LiveImportError, LiveServer, ToolAnswerError, plain_result
+from .live import (
+    Connect,
+    LiveImportError,
+    LiveInterruptedError,
+    LiveServer,
+    ToolAnswerError,
+    plain_result,
+)
 from .live_messages import LIVE_MESSAGES as _T
 
 #: Seconds one call may take (a large note, a busy server).
@@ -53,7 +60,7 @@ def upstream_connector(upstreams: UpstreamService) -> Connect:
         name = config.display_name
         if not config.enabled or upstreams.is_held(key):
             raise LiveImportError(_T.later("switched_off", name=name))
-        sign_in = LiveImportError(_T.later("sign_in", name=name))
+        sign_in = LiveInterruptedError(_T.later("sign_in", name=name))
         if upstreams.needs_sign_in(key):
             raise sign_in
         try:

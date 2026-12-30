@@ -352,6 +352,13 @@ def test_a_note_keeps_its_title_and_gets_nothing_added_for_it() -> None:
     assert "aliases" not in _titled("Release v2.1").frontmatter
 
 
+def test_a_tag_of_several_words_stays_one_tag() -> None:
+    """As ``#to read`` in a text it would be the tag ``to`` (issue #1342)."""
+    for destination, kept in (("note", []), ("capture", ["inbox"])):
+        item = _titled("A", tags=["To read", "Q4", " To  read "], destination=destination)
+        assert item.frontmatter["tags"] == [*kept, "To-read", "Q4"]
+
+
 def test_build_item_refuses_engine_owned_keys() -> None:
     with pytest.raises(ValueError, match="import core"):
         build_item(

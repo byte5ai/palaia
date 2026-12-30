@@ -59,10 +59,11 @@ fi
 # (PALAIA_CLOUD_BIND), where only a tunnel on this machine reaches it.
 # Docker Desktop (macOS, Windows, and Docker Desktop on Linux) runs
 # containers inside a virtual machine, whose host network is not yours:
-# there the port is published instead, and the name cannot work.
+# there the ports are published instead, and the name cannot work.
 if docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -qi 'docker desktop'; then
     DESKTOP=1
-    NETWORK_ARGS=(-p "${PORT}:8420")
+    # 8422 is the cloud entry, for a tunnel on this computer only (#1395).
+    NETWORK_ARGS=(-p "${PORT}:8420" -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422)
 else
     DESKTOP=0
     NETWORK_ARGS=(--network host -e PALAIA_CLOUD_BIND=127.0.0.1)

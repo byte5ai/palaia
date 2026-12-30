@@ -17,8 +17,8 @@ import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 
+from palaia_hub.i18n import use_locale
 from palaia_hub.market.supervisor_client import (
-    TOO_OLD_FOR_ROUTES,
     SupervisorClient,
     SupervisorRequestError,
 )
@@ -709,8 +709,10 @@ async def test_the_hub_client_drives_the_gateway_and_tolerates_an_older_supervis
 
     old_client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=older))
     assert await old_client.route_status() is None
-    with pytest.raises(SupervisorRequestError, match="too old"):
+    with pytest.raises(SupervisorRequestError, match="too old") as refused:
         await old_client.put_route(CONFIG)
-    assert TOO_OLD_FOR_ROUTES.startswith("the add-on supervisor")
+    # #1354: said in the reader's language.
+    with use_locale("de"):
+        assert "zu alt für Netzwerkwege" in str(refused.value)
     await old_client.apply("browser", _spec())
     assert "route" not in bodies[-1]

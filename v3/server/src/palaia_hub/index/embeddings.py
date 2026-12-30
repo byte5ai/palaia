@@ -13,6 +13,14 @@ to land in the same chunk. Each chunk carries a content fingerprint: on
 re-index, a chunk whose fingerprint is unchanged keeps its vector, so editing
 one paragraph of a long note re-embeds one chunk instead of the note.
 
+**The model's token limit** (issue #1384). A model silently ignores whatever
+exceeds its window, and how many characters fit depends on the language: the
+default model reads 256 tokens, about 1400 characters of English but only
+about 800 of German. Characters are all the write path can count, because the
+tokenizer belongs to the model and the model loads in the background. So the
+embed worker asks the loaded model (:func:`pieces_for`) and cuts a chunk that
+is too long into pieces that fit, each with a vector of its own.
+
 **Model choice** is config (:class:`EmbeddingConfig`). The default was picked
 by benchmark, not by reputation — run ``python -m palaia_hub.index.bench`` to
 reproduce the comparison.
@@ -30,11 +38,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from ..config import palaia_home
 from .models import fingerprint
@@ -67,10 +76,33 @@ DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 #: it on very different hardware.
 DEFAULT_BATCH_SIZE = 8
 
-#: Chunk sizing. ~1200 characters is roughly 250-300 tokens, comfortably
-#: inside the 512-token window of both candidate models.
+#: Chunk sizing, in characters: how much of a note is one unit of incremental
+#: re-indexing. This is not the model's limit. The worker cuts a chunk that
+#: exceeds that into pieces (see :func:`pieces_for`).
 DEFAULT_MAX_CHARS = 1200
 DEFAULT_OVERLAP_CHARS = 120
+
+#: The cosine similarity from which a note counts as close in meaning to a
+#: search (issue #1367). A nearest-neighbour search always returns something,
+#: so without a limit every word "finds" the whole memory.
+#:
+#: Measured with :data:`DEFAULT_MODEL` on 24 short everyday notes per
+#: language, about 40 searches each that a note answers in other words, and
+#: 20 words that no note is about. "Kept" counts the right notes among the
+#: first five hits, "empty" the unrelated words that find nothing. The notes
+#: of the golden vaults were mixed in:
+#:
+#: ===== ============= ============= ============= =============
+#: limit German kept   German empty  English kept  English empty
+#: ===== ============= ============= ============= =============
+#: 0.20  24 of 24      20 %          35 of 37      40 %
+#: 0.25  22 of 24      35 %          33 of 37      70 %
+#: 0.30  20 of 24      70 %          28 of 37      95 %
+#: 0.35  15 of 24      85 %          23 of 37      100 %
+#: ===== ============= ============= ============= =============
+#:
+#: The number belongs to the model. Another model needs its own measurement.
+DEFAULT_MIN_SIMILARITY = 0.30
 
 #: Where the downloaded embedding models live by default, relative to the hub
 #: home: fastembed's model files, and huggingface_hub's own folder
@@ -148,6 +180,7 @@ class EmbeddingConfig:
     batch_size: int = DEFAULT_BATCH_SIZE
     max_chars: int = DEFAULT_MAX_CHARS
     overlap_chars: int = DEFAULT_OVERLAP_CHARS
+    min_similarity: float = DEFAULT_MIN_SIMILARITY
     threads: int | None = None
 
 
@@ -181,6 +214,71 @@ class Embedder(Protocol):
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """Embed ``texts``, returning one vector per input, in order."""
         ...
+
+
+@runtime_checkable
+class WindowedEmbedder(Protocol):
+    """An embedder that reads only so much of a text and can cut it to size."""
+
+    def split(self, text: str) -> list[str]:
+        """``text`` in pieces that each fit the model's window, in order."""
+        ...
+
+
+def pieces_for(embedder: Embedder, text: str) -> list[str]:
+    """``text`` as the pieces ``embedder`` can read whole (never empty).
+
+    An embedder without a window of its own gets the text as it is.
+    """
+    if not isinstance(embedder, WindowedEmbedder):
+        return [text]
+    return embedder.split(text) or [text]
+
+
+#: Where a piece may end, best first: a paragraph, a line, a sentence, a word.
+_PIECE_BREAKS = tuple(
+    re.compile(p) for p in (r"\n\s*\n", r"\n", r"(?<=[.!?…])\s+|(?<=[。！？])", r"\s+")
+)
+
+
+def _last_break(text: str, end: int) -> int:
+    """The best place to cut ``text`` at or before ``end``.
+
+    The first kind of break that occurs in the second half wins, so no piece
+    is needlessly short; without any, the cut is at ``end``.
+    """
+    for pattern in _PIECE_BREAKS:
+        cuts = [m.end() for m in pattern.finditer(text, 0, end) if m.end() > end // 2]
+        if cuts:
+            return cuts[-1]
+    return end
+
+
+def split_to_window(text: str, tokenizer: Any, max_tokens: int) -> list[str]:
+    """Cut ``text`` into pieces of at most ``max_tokens`` tokens.
+
+    ``tokenizer`` is a ``tokenizers.Tokenizer`` that neither truncates nor
+    pads. ``max_tokens`` includes the special tokens it adds.
+    """
+    pieces: list[str] = []
+    rest = text.strip()
+    while rest:
+        encoded = tokenizer.encode(rest)
+        if len(encoded.ids) <= max_tokens:
+            pieces.append(rest)
+            break
+        # Special tokens have the empty span (0, 0); the others name the
+        # characters they stand for.
+        ends = [end for start, end in encoded.offsets if end > start]
+        budget = max(1, max_tokens - (len(encoded.ids) - len(ends)))
+        head = rest[: _last_break(rest, ends[min(budget, len(ends)) - 1])]
+        # A cut inside a word can tokenize into more pieces than the word did.
+        while len(head) > 1 and len(tokenizer.encode(head).ids) > max_tokens:
+            head = head[: max(1, len(head) * 9 // 10)]
+        if head.strip():
+            pieces.append(head.strip())
+        rest = rest[len(head) :].strip()
+    return pieces
 
 
 def align_truncation_with_fixed_padding(tokenizer: Any) -> int | None:
@@ -277,6 +375,7 @@ class FastEmbedEmbedder:
                     aligned,
                     aligned,
                 )
+        self._window, self._counter = _window_of(tokenizer)
         self._dim = len(self.embed(["dimension probe"])[0])
 
     @property
@@ -287,11 +386,32 @@ class FastEmbedEmbedder:
     def name(self) -> str:
         return self._config.model
 
+    def split(self, text: str) -> list[str]:
+        if self._window is None:
+            return [text]
+        return split_to_window(text, self._counter, self._window)
+
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
         vectors = self._model.embed(list(texts), batch_size=self._config.batch_size)
         return [[float(value) for value in vector] for vector in vectors]
+
+
+def _window_of(tokenizer: Any) -> tuple[int | None, Any]:
+    """The token limit ``tokenizer`` truncates at, and a copy that counts freely.
+
+    The limit comes from the loaded model, so it follows the model in use and
+    its revision. ``(None, None)`` when the tokenizer truncates nowhere.
+    """
+    truncation = getattr(tokenizer, "truncation", None)
+    limit = truncation.get("max_length") if isinstance(truncation, dict) else None
+    if not isinstance(limit, int) or limit <= 0 or not hasattr(tokenizer, "to_str"):
+        return None, None
+    counter = type(tokenizer).from_str(tokenizer.to_str())
+    counter.no_truncation()
+    counter.no_padding()
+    return limit, counter
 
 
 class EmbedderUnavailableError(RuntimeError):
@@ -363,6 +483,7 @@ def chunk_text(
 __all__ = [
     "DEFAULT_BATCH_SIZE",
     "DEFAULT_MAX_CHARS",
+    "DEFAULT_MIN_SIMILARITY",
     "DEFAULT_MODEL",
     "DEFAULT_OVERLAP_CHARS",
     "FASTEMBED_CACHE_ENV",
@@ -374,9 +495,12 @@ __all__ = [
     "EmbeddingConfig",
     "Embedder",
     "FastEmbedEmbedder",
+    "WindowedEmbedder",
     "build_embedder",
     "chunk_text",
     "embeddable_text",
     "huggingface_home",
     "model_cache_dir",
+    "pieces_for",
+    "split_to_window",
 ]

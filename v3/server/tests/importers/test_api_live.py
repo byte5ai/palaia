@@ -473,6 +473,74 @@ async def test_a_short_failure_is_tried_again_and_a_lasting_one_keeps_the_key(
         assert (await _preview(jobs, job)).staged
 
 
+@pytest.mark.parametrize("kind", [Supermemory, Hindsight], ids=lambda kind: kind.source)
+async def test_a_new_key_goes_on_where_the_old_one_ran_out(
+    jobs: ImportJobManager,
+    secrets: SecretStore,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: type[FakeService],
+) -> None:
+    """Issue #1340: nothing read before the key ran out is asked for again."""
+    whole = kind()
+    _serve(monkeypatch, whole)
+    assert (await _preview(jobs, await _create(jobs, whole))).staged
+
+    service = kind()
+    _serve(monkeypatch, service)
+    good = len(whole.calls) - 1
+    service.before = lambda _request: httpx.Response(401) if len(service.calls) > good else None
+    job = await _preview(jobs, await _create(jobs, service))
+    assert (job.state, job.staged) == ("open", False)
+    assert job.error is not None and "refused the access key" in job.error
+    # Refused once more: what was read until then still counts.
+    assert not (await _preview(jobs, job)).staged
+
+    name, value = service.header
+    service.header = (name, value.replace(KEY, "fixture-second-key"))
+    service.before = lambda _request: None
+    asked = len(service.calls)
+    await jobs.set_access_key(job.id, "fixture-second-key")
+    job = await _preview(jobs, job)
+    assert job.staged, job.error
+    assert len(service.calls) - asked == 1
+    assert (await _apply(jobs, job))["created"] == _expected(kind.fixture)
+    assert secrets.get(f"import-{job.id}") is None
+    assert not (jobs.root / job.id / "answers").exists()
+
+
+async def test_answers_the_service_takes_back_are_not_used_for_ever(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A place in a listing the service has forgotten meanwhile: the reading
+    after it begins at the start."""
+    service = Supermemory()
+    _serve(monkeypatch, service)
+    service.before = lambda _request: httpx.Response(401) if len(service.calls) > 1 else None
+    job = await _preview(jobs, await _create(jobs, service))
+    service.before = lambda _request: httpx.Response(400)
+    job = await _preview(jobs, job)
+    assert job.error is not None and "an error (400)" in job.error
+    service.before = lambda _request: None
+    asked = len(service.calls)
+    assert (await _preview(jobs, job)).staged
+    again = Supermemory()
+    _serve(monkeypatch, again)
+    assert (await _preview(jobs, await _create(jobs, again))).staged
+    assert len(service.calls) - asked == len(again.calls)
+
+
+async def test_a_key_is_replaced_only_while_it_is_needed(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Supermemory()
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.staged
+    with pytest.raises(ValueError, match="needs no access key"):
+        await jobs.set_access_key(job.id, KEY)
+    assert secrets.get(f"import-{job.id}") is None
+
+
 async def test_an_import_whose_key_is_gone_says_so_and_asks_nothing(
     jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1261,6 +1329,11 @@ async def test_the_dashboard_reads_a_service(
             created = await http.post(url, json=body)
             job = created.json()
             assert job["origin"] == "Supermemory (service.example.com)"
+            assert job["keyed"] is True
+            replaced = await http.put(
+                f"/api/import/jobs/{job['id']}/access-key", json={"access_key": KEY}
+            )
+            assert replaced.status_code == 200 and KEY not in replaced.text
             await http.post(f"/api/import/jobs/{job['id']}/preview", json={})
             for _ in range(500):
                 shown = await http.get(f"/api/import/jobs/{job['id']}")

@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import PurePosixPath
 from typing import Any
@@ -80,14 +80,16 @@ def permalink_identity(permalink: str) -> str | None:
     return match.group("identity") if match else None
 
 
-def content_digest(text: str) -> str:
+def content_digest(text: str, *, linked: bool = True) -> str:
     """A digest of what an item says, to tell an item imported again from one
     that changed in the source since (issue #769).
 
     Line ends and trailing spaces do not count, and a link to another
     imported item counts by that item's identity only: renaming or moving
     the linked item in the source changes its permalink and the link's text,
-    not what this item says.
+    not what this item says. Without ``linked`` it does not count at all
+    which item is meant: an item without an id of its own gets another
+    identity when it is moved (issue #1339).
     """
     lines = [line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n")]
     normalized = "\n".join(lines)
@@ -98,7 +100,8 @@ def content_digest(text: str) -> str:
         if identity is None:
             continue
         anchor = f"#{link.anchor}" if link.anchor else ""
-        parts.extend((normalized[cursor : link.start], f"[[{identity}{anchor}]]"))
+        named = identity if linked else ""
+        parts.extend((normalized[cursor : link.start], f"[[{named}{anchor}]]"))
         cursor = link.end
     parts.append(normalized[cursor:])
     return hashlib.sha256("".join(parts).encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]
@@ -336,6 +339,12 @@ def _cut_tokens(text: str) -> str:
     return re.sub(r"/(?:\s*/)+", "/", cleaned).rstrip(" /")
 
 
+def one_word_tags(tags: Iterable[str]) -> list[str]:
+    """``tags`` with hyphens for spaces, once each: ``#to read`` in a text
+    would be the tag ``to`` (issue #1342)."""
+    return list(dict.fromkeys("-".join(tag.split()) for tag in tags if tag.strip()))
+
+
 def build_item(
     source: str,
     *,
@@ -382,7 +391,8 @@ def build_item(
     of the item too (rc16 review, issue #880). ``sentence`` says the title is
     one, not a name (default: a capture's is), see :func:`address_title`.
 
-    The note's title is the source's, unchanged (:func:`source_title`).
+    The note's title is the source's, unchanged (:func:`source_title`). A tag
+    of several words becomes one word (:func:`one_word_tags`).
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
@@ -404,6 +414,7 @@ def build_item(
     if properties is not None:
         meta["properties_digest"] = properties_digest(properties)
 
+    tags = one_word_tags(tags)
     created = times.created if times is not None else None
     updated = times.updated if times is not None else None
 

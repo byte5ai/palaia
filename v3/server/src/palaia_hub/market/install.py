@@ -419,6 +419,7 @@ _T = define_messages(
                 "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
                 "install it again."
             ),
+            "starting": "Starting. It can take up to {seconds} seconds until it answers.",
             "starting_again": (
                 "palaia is starting {name!r} again, because it was no longer on this server, "
                 "for example after a restore. That can take a few minutes."
@@ -707,6 +708,9 @@ _T = define_messages(
                 "nicht freigegeben hat, deshalb verbindet palaia es nicht. Aktualisiere es "
                 "unter Add-ons oder deinstalliere es und installiere es neu."
             ),
+            "starting": (
+                "Startet gerade. Bis es antwortet, können bis zu {seconds} Sekunden vergehen."
+            ),
             "starting_again": (
                 "palaia startet {name!r} gerade neu, weil es auf diesem Server nicht mehr da "
                 "war, zum Beispiel nach einer Wiederherstellung. Das kann ein paar Minuten "
@@ -987,6 +991,7 @@ _T = define_messages(
                 "aprobó, así que palaia no lo conecta. Actualízalo en Complementos o "
                 "desinstálalo e instálalo de nuevo."
             ),
+            "starting": "Se está iniciando. Puede tardar hasta {seconds} segundos en responder.",
             "starting_again": (
                 "palaia está iniciando {name!r} de nuevo porque ya no estaba en este servidor, "
                 "por ejemplo tras una restauración. Puede tardar unos minutos."
@@ -1268,6 +1273,9 @@ _T = define_messages(
                 "Le module {name!r} tourne avec une version ou des réglages que palaia n'a pas "
                 "approuvés, donc palaia ne le connecte pas. Mets-le à jour dans Modules ou "
                 "désinstalle-le et réinstalle-le."
+            ),
+            "starting": (
+                "En cours de démarrage. Il peut mettre jusqu'à {seconds} secondes à répondre."
             ),
             "starting_again": (
                 "palaia redémarre {name!r}, car il n'était plus sur ce serveur, par exemple "
@@ -1552,6 +1560,7 @@ _T = define_messages(
                 "palaia non ha approvato, quindi palaia non lo collega. Aggiornalo in "
                 "Componenti aggiuntivi oppure disinstallalo e installalo di nuovo."
             ),
+            "starting": "Si sta avviando. Può metterci fino a {seconds} secondi a rispondere.",
             "starting_again": (
                 "palaia sta riavviando {name!r}, perché non era più su questo server, per "
                 "esempio dopo un ripristino. Può richiedere qualche minuto."
@@ -2160,7 +2169,9 @@ async def _start_and_wait(
     try:
         status = await runtime.apply(addon_key, spec, volume=record.volume, owner=record.entry_id)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
-        raise MarketInstallError(_T.later("could_not_start", name=name, reason=str(exc))) from exc
+        raise MarketInstallError(
+            _T.later("could_not_start", name=name, reason=_reason(exc))
+        ) from exc
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
@@ -2194,8 +2205,14 @@ async def _start_and_wait(
             status = await runtime.status(addon_key)
         except (SupervisorUnavailable, SupervisorRequestError) as exc:
             raise MarketInstallError(
-                _T.later("could_not_start", name=name, reason=str(exc))
+                _T.later("could_not_start", name=name, reason=_reason(exc))
             ) from exc
+
+
+def _reason(exc: Exception) -> object:
+    """What ``exc`` says, kept as a text of the message catalogue where it is
+    one: the refusal may be read later in another language (#1354)."""
+    return exc.reason if isinstance(exc, SupervisorRequestError) else str(exc)
 
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
@@ -2803,6 +2820,9 @@ class InstalledAddonOut(BaseModel):
     current_ref: str | None
     update_available: bool
     up: bool
+    #: Its container was started a moment ago and does not answer yet
+    #: (#1355); ``False`` once an install would not wait for it any longer.
+    starting: bool = False
     status: str
     profiles: list[str]
     installed_at: float
@@ -3018,6 +3038,11 @@ class InstallService:
         #: Those being started again right now, by upstream key: nothing else
         #: can be done with them until that ends.
         self._starting: set[str] = set()
+        #: When palaia last started an add-on's container, by upstream key,
+        #: and when this service began: for as long as an install waits, one
+        #: that does not answer yet is starting, not broken (#1355).
+        self._started_at: dict[str, float] = {}
+        self._began_at = time.monotonic()
         #: Those the supervisor did not answer about in time, by upstream key.
         self._busy: set[str] = set()
         #: Add-ons whose lock was taken when the route changed: each is put
@@ -3631,11 +3656,15 @@ class InstallService:
         sign_in: SignInStateOut | None = None
         plain = record.plain_env
         tool_count: int | None = None
+        starting = False
         try:
             status = self.upstream_service.status(record.upstream_key)
             up, detail = status.up, status.localized_detail
+            starting = not up and self._is_starting(record)
             if record.addon_key is not None and self.upstream_service.is_held(record.upstream_key):
                 detail = self._held_because(record) or detail
+            elif starting:
+                detail = _T("starting", seconds=f"{READY_TIMEOUT_SECONDS:.0f}")
             tool_count = status.tool_count if status.up else None
             oauth = self.upstream_service.oauth
             upstream = self.upstream_service.config(record.upstream_key)
@@ -3695,6 +3724,7 @@ class InstallService:
                 and own is not None
             ),
             up=up,
+            starting=starting,
             status=detail,
             profiles=profiles,
             installed_at=record.installed_at,
@@ -3720,6 +3750,36 @@ class InstallService:
             data_note=data_note,
             memory=self.memory_of(record.upstream_key),
         )
+
+    def _is_starting(self, record: InstalledAddonRecord) -> bool:
+        """Whether an add-on that does not answer is only still starting."""
+        key = record.upstream_key
+        if record.addon_key is None:
+            return False
+        if key in self._starting:
+            return True
+        since = self._started_at.get(key)
+        if since is None and self.upstream_service.is_held(key):
+            # Palaia itself has just started, and checks it.
+            if self._supervisor_down or key in self._why_off:
+                return False
+            since = self._began_at
+        return since is not None and time.monotonic() - since < READY_TIMEOUT_SECONDS
+
+    async def _start_and_note(
+        self, record: InstalledAddonRecord, spec: AddonSpec, *, name: str
+    ) -> AddonStatus:
+        """:func:`_start_and_wait`, and since when the add-on starts."""
+        key = record.upstream_key
+        self._started_at[key] = time.monotonic()
+        try:
+            status = await _start_and_wait(self.runtime, record, spec, name=name)
+        except BaseException:
+            self._started_at.pop(key, None)
+            raise
+        # Without a health check it counts as ready before it answers.
+        self._started_at[key] = time.monotonic()
+        return status
 
     def _held_because(self, record: InstalledAddonRecord) -> str | None:
         """Why the start has not connected ``record``'s add-on yet, in the
@@ -3944,6 +4004,11 @@ class InstallService:
             raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
 
         new_record = self._drop_unused_secrets(new_record)
+        try:
+            await self.runtime.remove_old_images(record.addon_key, previous=record.image)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            # The update worked; the next one deletes what stays now.
+            logger.warning("could not delete old images of %s: %s", record.name, exc)
         self._publish(
             "addon.updated",
             {
@@ -5403,7 +5468,7 @@ class InstallService:
             env = await self.route_provider.addon_route_env(addon_key, mode)
         except Exception as exc:  # noqa: BLE001 - the provider's own plain words
             raise MarketInstallError(
-                _T.later("could_not_start", name=name, reason=str(exc))
+                _T.later("could_not_start", name=name, reason=_reason(exc))
             ) from exc
         base = spec.model_dump(exclude={"route"})
         try:
@@ -5424,7 +5489,7 @@ class InstallService:
         assert addon_key is not None
         routed = await self._with_route(spec, addon_key, mode, name=name)
         self._route_applied.pop(addon_key, None)
-        status = await _start_and_wait(self.runtime, record, routed, name=name)
+        status = await self._start_and_note(record, routed, name=name)
         # Started on its current route.
         self._route_failures.pop(addon_key, None)
         self._route_stopped.pop(addon_key, None)
@@ -5618,6 +5683,7 @@ class InstallService:
         # Docker may have started it again between the two.
         await self._remember_stop(record)
         self._route_applied.pop(record.addon_key, None)
+        self._started_at.pop(record.upstream_key, None)
         logger.warning(
             "stopped %s: it could not be put on its network route and would otherwise still "
             "go out directly",
@@ -5781,7 +5847,7 @@ class InstallService:
                 self._on_its_route(record, status.route)
                 return
             self._route_applied.pop(addon_key, None)
-            applied = await _start_and_wait(self.runtime, record, routed, name=record.name)
+            applied = await self._start_and_note(record, routed, name=record.name)
         except Exception:
             self._route_applied.pop(addon_key, None)
             if status.state != "running":

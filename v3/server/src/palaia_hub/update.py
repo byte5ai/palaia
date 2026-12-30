@@ -47,6 +47,7 @@ from __future__ import annotations
 import re
 import shlex
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -162,10 +163,12 @@ _DOCKER_RUN_ADDONS_LINUX = (
     "  {image} supervisor"
 )
 #: The Docker Desktop pair: one line each (PowerShell does not continue a
-#: line ending in a backslash), the port published instead of the host
-#: network.
+#: line ending in a backslash), the ports published instead of the
+#: host network. PALAIA_CLOUD_HOST_PORT also tells the hub that the cloud
+#: entry's port is among them (:func:`cloud_port_commands`).
 _DOCKER_RUN_HUB_DESKTOP = (
-    "docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data "
+    "docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 "
+    "-e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data "
     "-v palaia_addons_control:/run/palaia-addons --restart unless-stopped "
     "--security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp "
     "--tmpfs /run {image}"
@@ -194,6 +197,21 @@ def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
     return (
         _DOCKER_RUN_HUB_LINUX.format(image=image),
         _DOCKER_RUN_ADDONS_LINUX.format(image=image),
+    )
+
+
+def cloud_port_commands(channel: str, environ: Mapping[str, str]) -> str | None:
+    """What starts palaia again with its cloud entry (port 8422) open on this
+    computer; ``None`` where nothing says it is closed (issue #1395).
+
+    The Docker Desktop command up to 3.1.0-rc8 published port 8420 only, so a
+    tunnel on the computer reached nothing. Every documented way to start
+    palaia names the port in the environment or listens on the computer's own
+    network, except that one."""
+    if environ.get("PALAIA_CLOUD_HOST_PORT") or environ.get("PALAIA_CLOUD_BIND"):
+        return None
+    return "\n".join(
+        ("docker rm -f palaia palaia-addons", *docker_run_commands(tag=channel, desktop=True))
     )
 
 
@@ -863,5 +881,6 @@ __all__ = [
     "UpdateState",
     "check_for_update",
     "docker_run_commands",
+    "cloud_port_commands",
     "update_guidance",
 ]

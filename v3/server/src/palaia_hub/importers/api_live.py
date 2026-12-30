@@ -31,7 +31,17 @@ from ..i18n import Text
 from ..netroute.transport import routed_client
 from ..upstream.service import is_header_text, one_line
 from . import live
-from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress, too_few, total_of
+from .live import (
+    CALL_ATTEMPTS,
+    LiveImportError,
+    LiveInterruptedError,
+    LiveItem,
+    LiveServiceError,
+    Progress,
+    too_few,
+    total_of,
+)
+from .live_answers import KeptAnswers
 from .live_messages import LIVE_MESSAGES as _T
 
 logger = logging.getLogger("palaia_hub.importers.api_live")
@@ -99,6 +109,8 @@ class ApiService:
     client: httpx.AsyncClient
     routes: tuple[Route, ...]
     redirect_re: re.Pattern[str] | None = None
+    #: Where the answers are kept for a reading that has to go on later.
+    answers: KeptAnswers | None = None
     _moved: str = field(default="", repr=False)
 
     async def ask(
@@ -132,6 +144,16 @@ class ApiService:
     ) -> bytes:
         if not any(r.method == method and r.path.fullmatch(path) for r in self.routes):
             raise AssertionError(f"{method} {path} is not one of this reader's calls")
+        if self.answers is None:
+            return await self._raw(method, path, params, body)
+        return await self.answers.ask(
+            [method, path, dict(params or {}), body],
+            lambda: self._raw(method, path, params, body),
+        )
+
+    async def _raw(
+        self, method: str, path: str, params: Mapping[str, Any] | None, body: Any
+    ) -> bytes:
         failed = waited = 0
         while True:
             try:
@@ -139,7 +161,7 @@ class ApiService:
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 failed += 1
                 if failed == CALL_ATTEMPTS:
-                    raise LiveImportError(
+                    raise LiveInterruptedError(
                         _T.later("service_unreachable", name=self.name, reason=one_line(exc))
                     ) from exc
                 logger.warning("live import: %s failed (%s), trying again", path, type(exc))
@@ -216,12 +238,12 @@ class ApiService:
 
     def _refusal(self, status: int) -> LiveImportError:
         if status in (401, 403):
-            return LiveImportError(_T.later("key_refused", name=self.name, status=status))
+            return LiveInterruptedError(_T.later("key_refused", name=self.name, status=status))
         if status == 404:
             return _NotFoundError(_T.later("not_found", name=self.name))
         if status == 429:
-            return LiveImportError(_T.later("too_many_requests", name=self.name))
-        return LiveImportError(_T.later("service_error", name=self.name, status=status))
+            return LiveInterruptedError(_T.later("too_many_requests", name=self.name))
+        return LiveServiceError(_T.later("service_error", name=self.name, status=status))
 
     def unexpected(self) -> LiveImportError:
         return LiveImportError(_T.later("unexpected", name=self.name))

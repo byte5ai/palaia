@@ -56,6 +56,8 @@ class FakeSupervisor:
     applied: list[tuple[str, AddonSpec]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     attached: int = 0
+    #: ``remove_old_images`` as asked: the add-on and the image that stays.
+    tidied: list[tuple[str, str]] = field(default_factory=list)
     running: dict[str, AddonSpec] = field(default_factory=dict)
     #: Add-ons whose data volume exists (made by the first apply, #996).
     volumes: set[str] = field(default_factory=set)
@@ -272,6 +274,10 @@ class FakeSupervisor:
     async def attach_hub(self) -> None:
         self._check()
         self.attached += 1
+
+    async def remove_old_images(self, key: str, *, previous: str) -> None:
+        self._check()
+        self.tidied.append((key, previous))
 
 
 async def _hub(tmp_path: Path, fake: FakeSupervisor) -> ProductionApp:
@@ -609,6 +615,8 @@ async def test_an_update_runs_the_new_digest_only_after_consent(
         assert spec.image == f"{IMAGE}@sha256:{'3' * 64}"
         # Same settings, secret read back from the secret store.
         assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+        # #1397: older images may go now, not the one that ran until here.
+        assert fake.tidied == [(_key, f"{IMAGE}@{DIGEST_1}")]
 
 
 async def test_a_failed_update_starts_the_previous_version_again(
@@ -640,6 +648,7 @@ async def test_a_failed_update_starts_the_previous_version_again(
         installed = (await http.get("/api/market/installed")).json()
         assert installed[0]["up"] is True
         assert SECRET not in failed.text
+        assert fake.tidied == []
 
 
 async def test_an_install_that_would_clash_touches_no_container(
@@ -737,6 +746,32 @@ async def test_startup_reconnects_an_add_on_that_moved(
 
 
 # --------------------------------------------- update: settings and rollback
+
+
+async def test_an_add_on_that_does_not_answer_yet_is_starting_until_an_install_gives_up(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1355: right after a start the row said it is not running."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        production.upstream_service._replace_status(
+            "acme-tool", up=False, detail="No answer.", tools=()
+        )
+
+        async def row() -> dict[str, Any]:
+            return (await http.get("/api/market/installed")).json()[0]  # type: ignore[no-any-return]
+
+        found = await row()
+        assert (found["up"], found["starting"]) == (False, True)
+        assert found["status"].startswith("Starting")
+
+        monkeypatch.setattr("palaia_hub.market.install.READY_TIMEOUT_SECONDS", 0.0)
+        found = await row()
+        assert (found["starting"], found["status"]) == (False, "No answer.")
 
 
 def _follow(production: ProductionApp, body: dict[str, Any]) -> dict[str, Any]:

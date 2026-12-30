@@ -58,6 +58,7 @@ from .embeddings import (
     build_embedder,
     chunk_text,
     embeddable_text,
+    pieces_for,
 )
 from .graph import GraphReader
 from .models import (
@@ -469,8 +470,16 @@ class VaultIndex:
         mode: SearchMode = "hybrid",
         limit: int = 10,
         filters: SearchFilters | None = None,
+        close_only: bool = False,
     ) -> SearchResults:
-        """Search this vault. Never raises on odd query text."""
+        """Search this vault. Never raises on odd query text.
+
+        ``close_only`` leaves out notes that contain none of the words and are
+        not close in meaning either (:attr:`EmbeddingConfig.min_similarity`,
+        issue #1367): what a person or an AI app sees as search results. The
+        recall layer does without it. It ranks its candidates again and shows
+        few of them, and a limit costs some right answers.
+        """
         embedding: Sequence[float] | None = None
         reason = ""
         if mode in ("vector", "hybrid"):
@@ -483,6 +492,7 @@ class VaultIndex:
                 filters=filters,
                 query_embedding=embedding,
                 vectors_reason=reason,
+                min_similarity=self._embedding.min_similarity if close_only else None,
             )
         )
 
@@ -519,19 +529,23 @@ class VaultIndex:
         )
         if not chunks or limit <= 0:
             return []
-        embedding, _reason = await self._embed_query(chunks[0].text)
+        embedding, _reason = await self._embed_query(chunks[0].text, first_piece=True)
         if embedding is None:
             return []
         return await asyncio.to_thread(
             lambda: self.searcher.similar(embedding, limit=limit, filters=filters, exclude=exclude)
         )
 
-    async def _embed_query(self, query: str) -> tuple[Sequence[float] | None, str]:
+    async def _embed_query(
+        self, query: str, *, first_piece: bool = False
+    ) -> tuple[Sequence[float] | None, str]:
         """Embed the query, or explain why the vector half cannot run.
 
         Deliberately checks the backlog *before* paying for a query embedding
         (~108 ms in the spike): with nothing ready to match against, the
         embedding would be wasted work on the answer path.
+
+        ``first_piece`` cuts the text the way the worker cuts a note's.
         """
         status = self.embed_status()
         if not status.enabled:
@@ -547,6 +561,8 @@ class VaultIndex:
         if embedder is None:
             return None, self._embedder_failed or "no embedding backend is available"
         try:
+            if first_piece:
+                query = (await asyncio.to_thread(pieces_for, embedder, query))[0]
             vectors = await asyncio.to_thread(embedder.embed, [query])
         except Exception as exc:  # noqa: BLE001 - backend-specific failures
             logger.warning("query embedding failed, degrading to FTS: %s", exc)
@@ -650,8 +666,7 @@ class VaultIndex:
         """
         if not self._embedding.enabled:
             return 0
-        rows = await asyncio.to_thread(self._claim_batch)
-        if not rows:
+        if not await asyncio.to_thread(self._claim_batch):
             return 0
         embedder = await self._ensure_embedder()
         if embedder is None:
@@ -660,6 +675,9 @@ class VaultIndex:
             logger.info(
                 "vector table unavailable (%s); backlog left pending", self.db.vectors.reason
             )
+            return 0
+        rows = await self._claim_fitting_batch(embedder)
+        if not rows:
             return 0
         texts = [claim.text for claim in rows]
         try:
@@ -681,6 +699,47 @@ class VaultIndex:
             total += done
         self._emit_backlog_drained_if_empty(total)
         return total
+
+    async def _claim_fitting_batch(self, embedder: Embedder) -> list[_Claim]:
+        """The next batch, with every text short enough for the model.
+
+        A chunk that exceeds the model's window is split first (issue #1384);
+        its further pieces are pending rows like any other.
+        """
+        while claims := await asyncio.to_thread(self._claim_batch):
+            too_long = await asyncio.to_thread(self._pieces_of_too_long, embedder, claims)
+            if not too_long:
+                break
+            await asyncio.to_thread(self._split_chunks, too_long)
+        return claims
+
+    @staticmethod
+    def _pieces_of_too_long(
+        embedder: Embedder, claims: Sequence[_Claim]
+    ) -> list[tuple[_Claim, list[str]]]:
+        split = [(claim, pieces_for(embedder, claim.text)) for claim in claims]
+        return [(claim, pieces) for claim, pieces in split if len(pieces) > 1]
+
+    def _split_chunks(self, split: Sequence[tuple[_Claim, list[str]]]) -> None:
+        """Replace each chunk by its pieces, unless it changed meanwhile."""
+        with self.db.lock:
+            conn = self.db.conn
+            for claim, pieces in split:
+                cursor = conn.execute(
+                    "UPDATE chunks SET text = ? WHERE id = ? AND fingerprint = ? "
+                    "AND text = ? AND state = 'pending'",
+                    (pieces[0], claim.chunk_id, claim.fingerprint, claim.text),
+                )
+                if cursor.rowcount != 1:
+                    continue
+                conn.executemany(
+                    "INSERT INTO chunks(note_id, seq, piece, ref, fingerprint, text, state) "
+                    "SELECT c.note_id, c.seq, (SELECT MAX(p.piece) + 1 FROM chunks p "
+                    "WHERE p.note_id = c.note_id AND p.seq = c.seq), "
+                    "c.ref, c.fingerprint, ?, 'pending' FROM chunks c WHERE c.id = ?",
+                    [(piece, claim.chunk_id) for piece in pieces[1:]],
+                )
+            self.db.commit()
 
     def _claim_batch(self) -> list[_Claim]:
         with self.db.lock:

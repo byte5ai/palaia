@@ -56,6 +56,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     cloudflare: (target: ReactNode) => (
       <>Cloudflare Tunnel works too: point it at {target} on the server.</>
     ),
+    portClosedTitle: "Port 8422 is probably closed on this computer",
+    portClosedText:
+      "The command palaia was started with leaves out the port a tunnel needs. Run these in Terminal or PowerShell: they remove the two containers and start them again with that port. Your data stays. Then reload this page.",
+    portClosedCopy: "Copy the commands",
     restartsOnce: "palaia then restarts once. If it asks afterwards, sign in with your account.",
     restartTitle: "Restart palaia to turn on cloud access",
     yourPublicAddress: "your public address",
@@ -179,6 +183,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     cloudflare: (target: ReactNode) => (
       <>Cloudflare Tunnel geht auch: Richte ihn auf dem Server auf {target}.</>
     ),
+    portClosedTitle: "Port 8422 ist auf diesem Rechner wahrscheinlich zu",
+    portClosedText:
+      "In dem Befehl, mit dem palaia gestartet wurde, fehlt der Port, den ein Tunnel braucht. Führ das im Terminal oder in PowerShell aus: Es entfernt die beiden Container und startet sie mit diesem Port neu. Deine Daten bleiben. Lad danach diese Seite neu.",
+    portClosedCopy: "Befehle kopieren",
     restartsOnce:
       "Danach startet palaia einmal neu. Wenn es danach fragt, melde dich mit deinem Konto an.",
     restartTitle: "Starte palaia neu, um den Cloud-Zugang einzuschalten",
@@ -302,6 +310,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     cloudflare: (target: ReactNode) => (
       <>Cloudflare Tunnel también sirve: apúntalo a {target} en el servidor.</>
     ),
+    portClosedTitle: "El puerto 8422 está probablemente cerrado en este equipo",
+    portClosedText:
+      "Al comando con el que se inició palaia le falta el puerto que necesita un túnel. Ejecuta esto en Terminal o PowerShell: quita los dos contenedores y los inicia de nuevo con ese puerto. Tus datos se conservan. Después recarga esta página.",
+    portClosedCopy: "Copiar los comandos",
     restartsOnce: "Después palaia se reinicia una vez. Si te lo pide, inicia sesión con tu cuenta.",
     restartTitle: "Reinicia palaia para activar el acceso en la nube",
     yourPublicAddress: "tu dirección pública",
@@ -424,6 +436,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     cloudflare: (target: ReactNode) => (
       <>Cloudflare Tunnel fonctionne aussi : dirige-le vers {target} sur le serveur.</>
     ),
+    portClosedTitle: "Le port 8422 est probablement fermé sur cet ordinateur",
+    portClosedText:
+      "Il manque à la commande qui a démarré palaia le port dont un tunnel a besoin. Lance ceci dans Terminal ou PowerShell : cela retire les deux conteneurs et les redémarre avec ce port. Tes données restent. Recharge ensuite cette page.",
+    portClosedCopy: "Copier les commandes",
     restartsOnce:
       "palaia redémarre ensuite une fois. S'il te le demande, connecte-toi avec ton compte.",
     restartTitle: "Redémarre palaia pour activer l'accès cloud",
@@ -547,6 +563,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     cloudflare: (target: ReactNode) => (
       <>Funziona anche Cloudflare Tunnel: puntalo a {target} sul server.</>
     ),
+    portClosedTitle: "La porta 8422 è probabilmente chiusa su questo computer",
+    portClosedText:
+      "Nel comando con cui è stato avviato palaia manca la porta che serve a un tunnel. Esegui questo in Terminal o PowerShell: rimuove i due container e li riavvia con quella porta. I tuoi dati restano. Poi ricarica questa pagina.",
+    portClosedCopy: "Copia i comandi",
     restartsOnce: "Poi palaia si riavvia una volta. Se lo chiede, accedi con il tuo account.",
     restartTitle: "Riavvia palaia per attivare l'accesso cloud",
     yourPublicAddress: "il tuo indirizzo pubblico",
