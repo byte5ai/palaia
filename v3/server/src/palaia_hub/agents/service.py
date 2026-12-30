@@ -399,6 +399,12 @@ class AgentService:
                     self.store.put(previous)
                 await self._sync_handle(previous, name=agent.name)
                 raise AgentError(T("mount_failed", error=exc)) from exc
+            if previous is not None and (
+                (agent.enabled and not previous.enabled)
+                or agent.triggers.schedule != previous.triggers.schedule
+                or agent.timezone != previous.timezone
+            ):
+                self._count_from_now(agent.name)
         self._emit("agent.saved", {"agent": agent.name})
         return agent
 
@@ -449,6 +455,8 @@ class AgentService:
         agent = self.store.require(name)
         updated = agent.model_copy(update={"enabled": enabled})
         self.store.put(updated)
+        if enabled and not agent.enabled:
+            self._count_from_now(name)
         if updated.tools.messenger:
             # The directory says whether it answers now.
             await self._sync_handle(updated)
@@ -1027,11 +1035,18 @@ class AgentService:
 
     # ----------------------------------------------------------- schedule
 
+    def _count_from_now(self, name: str) -> None:
+        """The schedule of ``name`` counts from now on (issue #1388): what
+        would have been due while it was off, or by a schedule it did not
+        have yet, was not missed. Only a hub that was down makes up for a
+        run."""
+        self.journal.set_last_fired(name, self._clock())
+
     def _due(self, agent: AgentDefinition, now: datetime) -> str | None:
         """The schedule that is due for ``agent`` now, if any.
 
         Catch-up rule: measured from the last firing (or the agent's
-        creation), so slots missed while the hub was down fire **once**,
+        creation, or :meth:`_count_from_now`), so slots missed while the hub was down fire **once**,
         at the next look — never once per missed slot.
         """
         last = self.journal.last_fired(agent.name)

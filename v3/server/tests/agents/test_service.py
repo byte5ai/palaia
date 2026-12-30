@@ -455,6 +455,27 @@ async def test_a_schedule_fires_once_and_missed_slots_only_once(harness: Harness
     )
 
 
+async def test_switching_on_or_a_new_time_makes_up_for_nothing(harness: Harness) -> None:
+    """Issue #1388: it ran at once although the next run was said to be
+    tomorrow."""
+    service, clock = harness.service, harness.clock
+    clock.now = datetime(2026, 3, 2, 1, 0, tzinfo=UTC)
+    daily = spec(triggers={"schedule": ["16 2 * * *"]}, timezone="UTC")
+    await service.create("watcher", daily)
+    await service.set_enabled("watcher", False)
+    clock.now = datetime(2026, 3, 2, 2, 17, tzinfo=UTC)
+    await service.set_enabled("watcher", True)
+    assert await service.tick() == []
+    clock.now = datetime(2026, 3, 2, 2, 19, tzinfo=UTC)
+    await service.update("watcher", spec(triggers={"schedule": ["18 2 * * *"]}, timezone="UTC"))
+    assert await service.tick() == []
+    # Another change of the agent does not swallow a run that is due.
+    clock.now = datetime(2026, 3, 3, 2, 18, 5, tzinfo=UTC)
+    changed = spec(purpose="Other", triggers={"schedule": ["18 2 * * *"]}, timezone="UTC")
+    await service.update("watcher", changed)
+    assert await service.tick() == ["watcher"]
+
+
 async def test_a_disabled_agent_does_not_run_on_its_own(harness: Harness) -> None:
     service = harness.service
     await service.create("watcher", spec(triggers={"schedule": ["* * * * *"]}, enabled=False))

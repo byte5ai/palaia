@@ -521,6 +521,12 @@ Every delivery outcome fires `automation.fired` (delivered) or
 `automation.failed` (dead-lettered), `origin: "automations"` — additive to
 the v1 vocabulary, same as the curator's own events.
 
+The first failure after a success also posts one notification to the
+notification center, and `GET /api/automations` carries the reason as
+`failure` until a delivery (or a test) works again. Webhooks do the same
+under `GET /api/hooks`. The dashboard shows both on the row, with the reason
+of every failed run in the history.
+
 **Fixed rule, enforced twice:** an automation never triggers on its own
 kind of event. A create/update call is refused outright if the trigger
 event starts with `automation.`; independently, the dispatcher's runtime

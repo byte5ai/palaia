@@ -5,15 +5,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type { AgentView, AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { LocaleContext, type Locale } from "../lib/i18n";
 import { Automations } from "./Automations";
 
-function mount(path = "/automations") {
+function mount(path = "/automations", locale: Locale = "en") {
   return render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <Automations />
-      </MemoryRouter>
-    </ToastProvider>,
+    <LocaleContext.Provider value={locale}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Automations />
+        </MemoryRouter>
+      </ToastProvider>
+    </LocaleContext.Provider>,
   );
 }
 
@@ -388,6 +391,60 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByText("Details you can insert"));
     expect(dialog).toHaveTextContent("{{data}}");
+  });
+
+  it("marks a failing automation and says why, on the row and in the history (issue 1389)", async () => {
+    const reason = "The external agent refused the credential (401).";
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listAutomations").mockResolvedValue([{ ...ENABLED, failure: reason }]);
+    vi.spyOn(api, "automationDeliveries").mockResolvedValue([
+      {
+        id: 1,
+        automation_id: "a1",
+        event_id: "e1",
+        event_name: "doctor.finding",
+        status: "dead",
+        attempts: 5,
+        last_error: reason,
+        created_at: "2026-08-24T00:00:00Z",
+        test: false,
+      },
+    ]);
+    mount();
+    expect(await screen.findByText("Failing")).toBeInTheDocument();
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
+  });
+
+  it("lists the events an address never got (issue 1389)", async () => {
+    vi.spyOn(api, "listHooks").mockResolvedValue([{ ...A_HOOK, failure: "answered with error 500" }]);
+    vi.spyOn(api, "hookDeadLetters").mockResolvedValue([
+      {
+        id: 1,
+        hook_id: "h1",
+        event_id: "e1",
+        event_name: "inbox.captured",
+        attempts: 5,
+        last_error: "could not be reached",
+        created_at: "2026-08-24T00:00:00Z",
+      },
+    ]);
+    mount(WEBHOOKS);
+    expect(await screen.findByText("Failing")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dropped events" }));
+    expect(await screen.findByText("inbox.captured")).toBeInTheDocument();
+    expect(screen.getByText("could not be reached")).toBeInTheDocument();
+  });
+
+  it("says when an automation runs as a sentence of its language (issue 1371)", async () => {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([
+      { ...ENABLED, trigger_event: "memory.entry.created" },
+    ]);
+    mount("/automations", "de");
+    expect(
+      await screen.findByText("Wenn eine Notiz erstellt wird: mir eine Benachrichtigung schicken"),
+    ).toBeInTheDocument();
   });
 
   it("describes each kind of automation in one plain line", async () => {

@@ -10,7 +10,10 @@
 .automations-hook__url { overflow-wrap: anywhere; word-break: break-all; }
 
 .automations-log { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--type-secondary-size); }
-.automations-log li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.automations-log li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+
+/* Issue 1389: why it did not work, on the row and in the history. */
+.automations-reason { flex-basis: 100%; overflow-wrap: anywhere; color: var(--text-secondary); }
 
 .automations-condition { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .automations-condition .input { width: auto; flex: 1 1 140px; }

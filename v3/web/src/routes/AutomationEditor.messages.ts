@@ -19,6 +19,13 @@ const deliveryWords =
   (status: DeliveryStatus): string =>
     table[status] ?? status;
 
+/** The start of an automation's row. Each language says it as its own
+ * sentence (issue 1371): word order differs from the select's label. */
+const rowTriggers =
+  (table: Record<string, string>, other: (event: string) => string) =>
+  (event: string): string =>
+    table[event] ?? other(event);
+
 export const automationEditorMessages = defineMessages("automationEditor", {
   en: {
     // Words for stored values
@@ -150,8 +157,22 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     historyLoading: "Loading the history…",
     notRunYet: "It hasn't run yet.",
     testSuffix: " · test",
+    rowTrigger: rowTriggers(
+      {
+        "memory.entry.created": "When a note is created",
+        "memory.entry.updated": "When a note is changed",
+        "inbox.captured": "When a note is captured",
+        "curator.capture.needs_review": "When palaia needs your review",
+        "curator.run.finished": "When palaia finishes sorting notes",
+        "doctor.finding": "When a problem is found",
+        "client.connected": "When an AI app connects for the first time",
+        "*": "When anything happens",
+      },
+      (event) => `When ${event} happens`,
+    ),
+    failing: "Failing",
     rowSummary: (trigger: string, action: string, hasCondition: boolean) =>
-      `When ${trigger}: ${action}${hasCondition ? " (with a condition)" : ""}`,
+      `${trigger}: ${action}${hasCondition ? " (with a condition)" : ""}`,
     on: "On",
     off: "Off",
     testIt: "Test it",
@@ -293,8 +314,22 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     historyLoading: "Verlauf wird geladen …",
     notRunYet: "Sie ist noch nicht gelaufen.",
     testSuffix: " · Test",
+    rowTrigger: rowTriggers(
+      {
+        "memory.entry.created": "Wenn eine Notiz erstellt wird",
+        "memory.entry.updated": "Wenn eine Notiz geändert wird",
+        "inbox.captured": "Wenn eine Notiz erfasst wird",
+        "curator.capture.needs_review": "Wenn palaia deine Prüfung braucht",
+        "curator.run.finished": "Wenn palaia mit dem Sortieren der Notizen fertig ist",
+        "doctor.finding": "Wenn ein Problem gefunden wird",
+        "client.connected": "Wenn sich eine KI-App zum ersten Mal verbindet",
+        "*": "Wenn irgendetwas passiert",
+      },
+      (event) => `Wenn ${event} passiert`,
+    ),
+    failing: "Schlägt fehl",
     rowSummary: (trigger: string, action: string, hasCondition: boolean) =>
-      `Wenn ${trigger}: ${action}${hasCondition ? " (mit Bedingung)" : ""}`,
+      `${trigger}: ${action}${hasCondition ? " (mit Bedingung)" : ""}`,
     on: "An",
     off: "Aus",
     testIt: "Testen",
@@ -435,8 +470,22 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     historyLoading: "Cargando el historial…",
     notRunYet: "Todavía no se ha ejecutado.",
     testSuffix: " · prueba",
+    rowTrigger: rowTriggers(
+      {
+        "memory.entry.created": "Cuando se crea una nota",
+        "memory.entry.updated": "Cuando se modifica una nota",
+        "inbox.captured": "Cuando se captura una nota",
+        "curator.capture.needs_review": "Cuando palaia necesita tu revisión",
+        "curator.run.finished": "Cuando palaia termina de ordenar las notas",
+        "doctor.finding": "Cuando se encuentra un problema",
+        "client.connected": "Cuando una app de IA se conecta por primera vez",
+        "*": "Cuando ocurre cualquier cosa",
+      },
+      (event) => `Cuando ocurre ${event}`,
+    ),
+    failing: "Falla",
     rowSummary: (trigger: string, action: string, hasCondition: boolean) =>
-      `Cuando ${trigger}: ${action}${hasCondition ? " (con una condición)" : ""}`,
+      `${trigger}: ${action}${hasCondition ? " (con una condición)" : ""}`,
     on: "Activada",
     off: "Desactivada",
     testIt: "Probar",
@@ -577,8 +626,22 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     historyLoading: "Chargement de l'historique…",
     notRunYet: "Elle ne s'est pas encore exécutée.",
     testSuffix: " · test",
+    rowTrigger: rowTriggers(
+      {
+        "memory.entry.created": "Quand une note est créée",
+        "memory.entry.updated": "Quand une note est modifiée",
+        "inbox.captured": "Quand une note est capturée",
+        "curator.capture.needs_review": "Quand palaia a besoin de ta relecture",
+        "curator.run.finished": "Quand palaia a fini de ranger les notes",
+        "doctor.finding": "Quand un problème est détecté",
+        "client.connected": "Quand une app d'IA se connecte pour la première fois",
+        "*": "Quand n'importe quoi se produit",
+      },
+      (event) => `Quand ${event} se produit`,
+    ),
+    failing: "En échec",
     rowSummary: (trigger: string, action: string, hasCondition: boolean) =>
-      `Quand ${trigger} : ${action}${hasCondition ? " (avec une condition)" : ""}`,
+      `${trigger} : ${action}${hasCondition ? " (avec une condition)" : ""}`,
     on: "Activée",
     off: "Désactivée",
     testIt: "Tester",
@@ -719,8 +782,22 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     historyLoading: "Caricamento della cronologia…",
     notRunYet: "Non è ancora stata eseguita.",
     testSuffix: " · test",
+    rowTrigger: rowTriggers(
+      {
+        "memory.entry.created": "Quando viene creata una nota",
+        "memory.entry.updated": "Quando una nota viene modificata",
+        "inbox.captured": "Quando viene catturata una nota",
+        "curator.capture.needs_review": "Quando palaia ha bisogno della tua revisione",
+        "curator.run.finished": "Quando palaia finisce di riordinare le note",
+        "doctor.finding": "Quando viene trovato un problema",
+        "client.connected": "Quando un'app di AI si collega per la prima volta",
+        "*": "Quando succede qualsiasi cosa",
+      },
+      (event) => `Quando succede ${event}`,
+    ),
+    failing: "Non riesce",
     rowSummary: (trigger: string, action: string, hasCondition: boolean) =>
-      `Quando ${trigger}: ${action}${hasCondition ? " (con una condizione)" : ""}`,
+      `${trigger}: ${action}${hasCondition ? " (con una condizione)" : ""}`,
     on: "Attivata",
     off: "Disattivata",
     testIt: "Prova",

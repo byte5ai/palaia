@@ -567,6 +567,8 @@ export interface HookInfo {
   events: string[];
   enabled: boolean;
   created_at: string;
+  /** Why the last delivery did not work, null when it did (issue 1389). */
+  failure?: string | null;
 }
 
 export interface CreatedHook {
@@ -659,6 +661,8 @@ export interface AutomationInfo {
   action: AutomationAction;
   enabled: boolean;
   created_at: string;
+  /** Why the last delivery did not work, null when it did (issue 1389). */
+  failure?: string | null;
 }
 
 /** Issue 1103's agent targets — the outside agents and services palaia hands

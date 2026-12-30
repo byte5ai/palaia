@@ -745,6 +745,7 @@ function DeliveryLog({ automationId }: { automationId: string }) {
           <StatusPill tone={DELIVERY_TONE[entry.status]}>
             {t.deliveryWord(entry.status)}
           </StatusPill>
+          {entry.last_error ? <p className="automations-reason">{entry.last_error}</p> : null}
         </li>
       ))}
     </ul>
@@ -804,6 +805,8 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
     } finally {
       setTesting(false);
     }
+    // A test that works clears the mark of a failing automation.
+    onChanged();
   }
 
   return (
@@ -815,19 +818,21 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
           </span>
           <span className="listrow__desc">
             {t.rowSummary(
-              lowerFirst(t.trigger(automation.trigger_event)),
+              t.rowTrigger(automation.trigger_event),
               actionSummary(t, automation.action, locale),
               automation.condition.length > 0,
             )}
           </span>
         </div>
         <div className="automations-row__actions">
+          {automation.failure ? <StatusPill tone="error">{t.failing}</StatusPill> : null}
           <span className="t-sm t-muted" aria-hidden="true">
             {automation.enabled ? t.on : t.off}
           </span>
           <Switch checked={automation.enabled} onChange={(on) => void toggle(on)} labelledBy={labelId} />
         </div>
       </div>
+      {automation.failure ? <p className="t-sm automations-reason">{automation.failure}</p> : null}
       <div className="automations-row__tools">
         <Button size="sm" onClick={() => void testFire()} loading={testing}>
           {t.testIt}

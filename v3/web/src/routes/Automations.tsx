@@ -19,17 +19,18 @@ import {
   LabeledInput,
   LoadingState,
   PageHeader,
+  StatusPill,
   Switch,
   TabPanel,
   Tabs,
   useToast,
 } from "../components";
-import type { AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
+import type { AutomationInfo, CreatedHook, DeadLetter, HookInfo, TargetInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { exactTime, shortDate } from "../lib/format";
+import { exactTime, shortDate, timeAgo } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
 import { useTabParam } from "../lib/useTabParam";
@@ -85,6 +86,7 @@ function HookRow({
   const locale = useLocale();
   const labelId = useId();
   const allEvents = hook.events.length === 0 || hook.events.includes("*");
+  const [showDropped, setShowDropped] = useState(false);
   return (
     <div className="automations-row">
       <div className="automations-row__head">
@@ -100,6 +102,7 @@ function HookRow({
           </span>
         </div>
         <div className="automations-row__actions">
+          {hook.failure ? <StatusPill tone="error">{t.failing}</StatusPill> : null}
           <span className="t-sm t-muted" aria-hidden="true">
             {hook.enabled ? t.on : t.off}
           </span>
@@ -109,7 +112,54 @@ function HookRow({
           </IconButton>
         </div>
       </div>
+      {hook.failure ? <p className="t-sm automations-reason">{hook.failure}</p> : null}
+      <div className="automations-row__tools">
+        <Button
+          size="sm"
+          variant="plain"
+          onClick={() => setShowDropped((shown) => !shown)}
+          aria-expanded={showDropped}
+        >
+          {showDropped ? t.hideDropped : t.showDropped}
+        </Button>
+      </div>
+      {showDropped ? <DroppedEvents hookId={hook.id} /> : null}
     </div>
+  );
+}
+
+/** The events palaia gave up on, newest first (issue 1389). */
+function DroppedEvents({ hookId }: { hookId: string }) {
+  const t = useMessages(automationsMessages);
+  const locale = useLocale();
+  const [dropped, setDropped] = useState<DeadLetter[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api
+      .hookDeadLetters(hookId)
+      .then((list) => {
+        setDropped(list);
+        setError(null);
+      })
+      .catch((err: unknown) => setError(describeApiError(err)));
+  }, [hookId]);
+  useEffect(load, [load]);
+
+  if (error) return <ErrorState title={t.droppedErrorTitle} details={error} onRetry={load} />;
+  if (dropped === null) return <p className="t-sm t-muted">{t.droppedLoading}</p>;
+  if (dropped.length === 0) return <p className="t-sm t-muted">{t.noneDropped}</p>;
+  return (
+    <ul className="automations-log">
+      {dropped.map((event) => (
+        <li key={event.id}>
+          <span title={exactTime(event.created_at, locale)}>
+            {timeAgo(event.created_at, undefined, locale)}
+          </span>
+          <span className="t-mono">{event.event_name}</span>
+          <p className="automations-reason">{event.last_error}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
