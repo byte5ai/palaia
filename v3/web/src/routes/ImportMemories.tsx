@@ -99,9 +99,8 @@ export function ImportMemories() {
   const [tidyFor, setTidyFor] = useState<{ vault: string; tidy: Tidy | null } | null>(null);
   /** One start at a time: a second click waits for the first (issue 923). */
   const starting = useRef(false);
-  /** Entered for an import whose access key ran out. */
-  const [newKey, setNewKey] = useState("");
-  useEffect(() => setNewKey(""), [jobId]);
+  /** The key entered for an import whose access key ran out, with its job. */
+  const [entered, setEntered] = useState<{ job: string; key: string } | null>(null);
   /** The upload the person gave up. */
   const stopped = useRef<string | null>(null);
 
@@ -359,10 +358,10 @@ export function ImportMemories() {
   /** Read a service on, with another access key when one was entered. */
   const readOn = (of: ImportJob) =>
     act(async () => {
-      const key = newKey.trim();
+      const key = entered?.job === of.id ? entered.key.trim() : "";
       if (key) {
         await api.replaceImportKey(of.id, key);
-        setNewKey("");
+        setEntered(null);
       }
       put(await api.previewImportJob(of.id, {}));
     });
@@ -605,9 +604,9 @@ export function ImportMemories() {
                 optional
                 type="password"
                 autoComplete="new-password"
-                value={newKey}
+                value={entered?.job === of.id ? entered.key : ""}
                 disabled={busy}
-                onChange={(event) => setNewKey(event.target.value)}
+                onChange={(event) => setEntered({ job: of.id, key: event.target.value })}
               />
             ) : undefined
           }
