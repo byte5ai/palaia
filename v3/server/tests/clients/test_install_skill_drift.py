@@ -2,7 +2,7 @@
 
 The install skill walks someone through setup by *reading* what
 ``v3/deploy`` ships — the cloud-init file, the ``get.palaia.ai`` installer,
-the deploy README and ``v3/VERSION`` — rather than restating it. That is the
+the deploy README — rather than restating it. That is the
 same "extract, don't copy" rule the onboarding page follows
 (``v3/site/docs/scripts/lib/deploy-snippets.mjs`` and
 ``v3/site/docs/tests/onboarding.test.ts``). A skill is prose, though, and it
@@ -17,9 +17,9 @@ about a file that can change underneath it, so this module checks every one:
   of the clean ``get.palaia.ai`` file addresses — or one of a short, reasoned
   list of literals that are not palaia's to ship (a generic ``tail``,
   Tailscale's key prefixes), whose palaia-specific parts are still checked;
-- the image tag is never hardcoded — the skill derives it from
-  ``v3/VERSION`` the same way the onboarding page and
-  ``test_version_drift.py`` do;
+- the image tag is never named — the installer and the setup file choose it —
+  and the version in download links comes from the address that names the
+  latest stable release, never from ``v3/VERSION``;
 - every palaia label Steps 4-6 quote is named in each language its page
   shows (the setup page's ``TEXT``, the dashboard's catalogs), read from
   those catalogs, so renaming a label in any language turns this red;
@@ -77,7 +77,6 @@ _CLEAN_URLS: dict[str, str] = {
     "https://get.palaia.ai/cloud-init": "v3/deploy/cloud-init.yaml",
     "https://get.palaia.ai/install": "v3/deploy/get-palaia.sh",
     "https://get.palaia.ai/deploy-notes": "v3/deploy/README.md",
-    "https://get.palaia.ai/version": "v3/VERSION",
     # Step 3b's password step, one line instead of shell code (#685).
     "https://get.palaia.ai/key": "v3/deploy/setup-key.sh",
     # The same step on Windows PowerShell hosts (#720).
@@ -86,6 +85,10 @@ _CLEAN_URLS: dict[str, str] = {
     # commands, to continue there (#653).
     "https://get.palaia.ai/skill": "v3/clients/skills/palaia-install/SKILL.md",
 }
+
+#: Names the latest stable release. No file in the repo says it: ``v3/VERSION``
+#: may be a test version, which has no extension or card image to download (#1396).
+_STABLE_VERSION_URL = "https://get.palaia.ai/version"
 
 #: Same header regex ``deploy-snippets.mjs``'s ``loadGetPalaiaCommand`` uses.
 _GET_PALAIA_HEADER_RE = re.compile(r"^#\s+(curl\s.*get\.palaia\.ai.*)$", re.MULTILINE)
@@ -320,6 +323,8 @@ def _check_literal(literal: str, corpus: str, header: str) -> str | None:
     """``None`` if ``literal`` is grounded in what ships, else why it is not."""
     if literal in corpus:
         return None
+    if literal == _STABLE_VERSION_URL:
+        return None
     if literal in _CLEAN_URLS:
         if not (REPO_ROOT / _CLEAN_URLS[literal]).exists():
             return f"serves {_CLEAN_URLS[literal]!r}, which is not in the repository"
@@ -388,13 +393,20 @@ def test_skill_points_at_every_file_it_derives_from() -> None:
         "v3/deploy/cloud-init.yaml",
         "v3/deploy/get-palaia.sh",
         "v3/deploy/README.md",
-        "v3/VERSION",
         "v3/deploy/setup-key.sh",
         "v3/deploy/setup-key.ps1",
     ):
         assert relative in literals, f"the skill no longer tells the assistant to read {relative}"
     for url, relative in _CLEAN_URLS.items():
         assert url in literals, f"the skill no longer gives the clean address for {relative}"
+
+
+def test_the_version_in_download_links_is_the_latest_stable_release() -> None:
+    """#1396: ``v3/VERSION`` can be a test version, and only a stable release
+    ships the setup extension and the card image the links name."""
+    body = _skill_body()
+    assert _STABLE_VERSION_URL in _quoted_literals(body)
+    assert "v3/VERSION" not in body
 
 
 def test_the_skill_never_points_at_raw_github() -> None:
@@ -411,7 +423,7 @@ def test_the_get_palaia_command_is_the_headers_own() -> None:
 
 
 def test_the_image_tag_is_never_named_by_the_skill() -> None:
-    """Issue #449: "the image tag must follow v3/VERSION". The installer and
+    """Issue #449: the skill hardcodes no image tag. The installer and
     the setup file choose it themselves (get-palaia.sh's resolve_image: the
     newest release, or the newest test version while there is none — issue
     #783, run for real in deploy/test_get_palaia_sh.py), so the skill names
@@ -419,7 +431,7 @@ def test_the_image_tag_is_never_named_by_the_skill() -> None:
     command installs the right release as it is."""
     body = _skill_body()
     assert not re.search(r"palaia:[A-Za-z0-9]", body), (
-        "the skill hardcodes an image tag — it must follow v3/VERSION instead"
+        "the skill hardcodes an image tag — the installer chooses it"
     )
     assert "PALAIA_CHANNEL" not in body
     get_palaia = GET_PALAIA_PATH.read_text(encoding="utf-8")

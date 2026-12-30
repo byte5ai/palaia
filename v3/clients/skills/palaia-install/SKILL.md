@@ -39,13 +39,13 @@ from memory, and never from this page alone. Read them from what palaia ships:
 | The setup file pasted in when a server is created | `v3/deploy/cloud-init.yaml` | `https://get.palaia.ai/cloud-init` |
 | The installer for a server that already exists | `v3/deploy/get-palaia.sh` | `https://get.palaia.ai/install` |
 | Notes on reboots, updates and backups | `v3/deploy/README.md` | `https://get.palaia.ai/deploy-notes` |
-| Which release this is | `v3/VERSION` | `https://get.palaia.ai/version` |
+| The `<version>` in download links: the latest stable release | none, always the address | `https://get.palaia.ai/version` |
 | The password step for an existing server (3b) | `v3/deploy/setup-key.sh` | `https://get.palaia.ai/key` |
 | The password step on Windows PowerShell (3b) | `v3/deploy/setup-key.ps1` | `https://get.palaia.ai/key.ps1` |
 
 In a copy of the palaia repository read the files there, else open the addresses, all
-six from one place; use or show no other addresses, and never make commands up (can you
-open neither? say so). Installer and setup file pick the image: never add or change one.
+from one place; use or show no other addresses, and never make commands up (can you open
+neither? say so). Installer and setup file pick the image: never add or change one.
 
 ## Step 1 — Where should palaia live?
 
