@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from palaia_hub.importers import ImportReport, ImportService, LoadResult, SourceItem
+from palaia_hub.importers.reasons import reason_kind
 from palaia_hub.vault.engine import VaultEngine
 
 pytestmark = pytest.mark.anyio
@@ -34,8 +36,14 @@ async def service(tmp_path: Path) -> ImportService:
     return ImportService(engine_for)
 
 
-async def _run(service: ImportService, source: str, files: dict[str, str]) -> ImportReport:
-    load = LoadResult(items=[SourceItem(path=p, content=t.encode()) for p, t in files.items()])
+async def _run(
+    service: ImportService, source: str, files: dict[str, str], *, day: int | None = 1
+) -> ImportReport:
+    """Import ``files``, last changed on ``day`` (``None``: nothing says when)."""
+    mtime = datetime(2025, 2, day, tzinfo=UTC) if day else None
+    load = LoadResult(
+        items=[SourceItem(path=p, content=t.encode(), mtime=mtime) for p, t in files.items()]
+    )
     preview = await service.preview(load, source=source, vault="work")
     report = await service.apply(load, source=source, vault="work")
     # The preview promises what the import does.
@@ -92,6 +100,65 @@ async def test_two_notes_that_say_the_same_both_come_in(service: ImportService) 
         "already-imported",
         "created",
     ]
+
+
+def _enex(created: str = "", tag: str = "") -> str:
+    created = f"<created>{created}</created>" if created else ""
+    tag = f"<tag>{tag}</tag>" if tag else ""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><en-export><note><title>Meeting</title>'
+        "<content><![CDATA[<en-note><div>Same text.</div></en-note>]]></content>"
+        f"{created}{tag}</note></en-export>"
+    )
+
+
+JANUARY, MARCH = "20240110T080000Z", "20250310T080000Z"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "outcome"),
+    [
+        ((JANUARY, "work"), (MARCH, "home"), "created"),
+        ((JANUARY, ""), (MARCH, ""), "created"),
+        ((JANUARY, "work"), (JANUARY, "home"), "created"),
+        (("", "work"), ("", "home"), "created"),
+        ((JANUARY, "to read"), (JANUARY, "to read"), "already-imported"),
+        (("", "work"), ("", "work"), "already-imported"),
+        # Tagged in palaia or in the source since: the time still says it.
+        ((JANUARY, ""), (JANUARY, "home"), "already-imported"),
+        (("", ""), ("", ""), "skipped"),
+        ((JANUARY, "work"), ("", ""), "skipped"),
+    ],
+)
+async def test_time_and_tags_tell_notes_that_say_the_same_apart(
+    service: ImportService, first: tuple[str, str], second: tuple[str, str], outcome: str
+) -> None:
+    """Issue #1421: two exports, each with a note of one title and text."""
+    await _run(service, "evernote", {"2024.enex": _enex(*first)}, day=None)
+    report = await _run(service, "evernote", {"2025.enex": _enex(*second)}, day=None)
+    [item] = report.items
+    assert item.outcome == outcome
+    if outcome == "skipped":
+        # Named in the report, with the note it may be.
+        assert item.detail.startswith("possible duplicate: 'imported/evernote/")
+        assert reason_kind(item.detail) == "duplicate"
+
+
+async def test_the_time_of_a_file_only_ever_confirms(service: ImportService) -> None:
+    text = "# Plan\n\nOne.\n"
+    await _run(service, "markdown", {"a/Plan.md": text}, day=1)
+    # A copy has another time: that does not make it another note.
+    copied = await _run(service, "markdown", {"b/Plan.md": text}, day=2)
+    assert _outcomes(copied) == {"b/Plan.md": "skipped"}
+    moved = await _run(service, "markdown", {"b/Plan.md": text}, day=1)
+    assert _outcomes(moved) == {"b/Plan.md": "already-imported"}
+
+
+async def test_the_note_with_the_same_time_goes_first(service: ImportService) -> None:
+    await _run(service, "evernote", {"a.enex": _enex()}, day=None)
+    await _run(service, "evernote", {"a.enex": _enex(), "b.enex": _enex(MARCH)}, day=None)
+    report = await _run(service, "evernote", {"c.enex": _enex(MARCH)}, day=None)
+    assert [item.outcome for item in report.items] == ["already-imported"]
 
 
 async def test_another_title_or_text_is_another_note(service: ImportService) -> None:
