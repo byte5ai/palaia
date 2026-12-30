@@ -39,7 +39,7 @@ import { HookDialog, HooksTab } from "./HooksTab";
 import { hooksTabMessages } from "./HooksTab.messages";
 import { ProjectDialog, ProjectsTab } from "./ProjectsTab";
 import { projectsTabMessages } from "./ProjectsTab.messages";
-import { ImportDialog, RuleDialog, RulesTab } from "./RulesTab";
+import { ImportDialog, PreviewCard, RuleDialog, RulesTab, SettingsCard } from "./RulesTab";
 import { rulesTabMessages } from "./RulesTab.messages";
 import "./agentRules.css";
 
@@ -55,7 +55,7 @@ type OpenDialog =
 type Load = "loading" | "ready" | "off" | "error";
 
 /** "How each app gets the rules": one row per app, honest about the apps
- * that read no files. */
+ * that read no files; what a session of an app gets; the settings for it. */
 function AppsTab() {
   const t = useMessages(agentRulesMessages);
   const { doc } = useAgentRules();
@@ -86,6 +86,8 @@ function AppsTab() {
         />
       </Card>
       <p className="t-sm t-muted">{t.appsFileNote}</p>
+      <PreviewCard />
+      <SettingsCard />
     </div>
   );
 }
@@ -156,9 +158,9 @@ export function AgentRules() {
   // The last read failed, so what is on screen may be older than what palaia
   // has (a save just before). Every save sends a whole rule, project or hook
   // and could take a newer one back: nothing can be changed until a read
-  // succeeds. The computers and the list of apps save nothing of it.
+  // succeeds. The computers save nothing of it.
   const stale = doc !== null && load === "error";
-  const locked = stale && view !== "computers" && view !== "apps";
+  const locked = stale && view !== "computers";
 
   const primary =
     context === null ? null : view === "rules" ? (

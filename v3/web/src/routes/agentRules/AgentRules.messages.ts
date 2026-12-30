@@ -124,7 +124,7 @@ export const agentRulesMessages = defineMessages("agentRules", {
     channelInstructions: (digest: boolean): string =>
       digest
         ? "Only through what palaia tells it when it connects (the rules for every app) and the rules_briefing tool. This app reads no files on your computer."
-        : "Only through the rules_briefing tool, when the app calls it. Sending the rules when it connects is turned off under Settings on the Rules tab. This app reads no files on your computer.",
+        : "Only through the rules_briefing tool, when the app calls it. Sending the rules when it connects is turned off in the settings below. This app reads no files on your computer.",
     textInFile: "In its instruction file on each computer",
     textNone: "Not delivered: this app reads no file on your computer",
     appsFileNote:
@@ -216,7 +216,7 @@ export const agentRulesMessages = defineMessages("agentRules", {
     channelInstructions: (digest: boolean): string =>
       digest
         ? "Nur über das, was palaia ihr beim Verbinden sagt (die Regeln für jede App), und über das Tool rules_briefing. Diese App liest keine Dateien auf deinem Computer."
-        : "Nur über das Tool rules_briefing, wenn die App es aufruft. Das Senden der Regeln beim Verbinden ist unter Einstellungen im Tab Regeln ausgeschaltet. Diese App liest keine Dateien auf deinem Computer.",
+        : "Nur über das Tool rules_briefing, wenn die App es aufruft. Das Senden der Regeln beim Verbinden ist unten in den Einstellungen ausgeschaltet. Diese App liest keine Dateien auf deinem Computer.",
     textInFile: "In ihrer Anweisungsdatei auf jedem Computer",
     textNone: "Wird nicht geliefert: Diese App liest keine Datei auf deinem Computer",
     appsFileNote:
@@ -307,7 +307,7 @@ export const agentRulesMessages = defineMessages("agentRules", {
     channelInstructions: (digest: boolean): string =>
       digest
         ? "Solo a través de lo que palaia le dice al conectarse (las reglas para todas las apps) y de la herramienta rules_briefing. Esta app no lee archivos en tu ordenador."
-        : "Solo a través de la herramienta rules_briefing, cuando la app la llama. El envío de las reglas al conectarse está desactivado en Ajustes, en la pestaña Reglas. Esta app no lee archivos en tu ordenador.",
+        : "Solo a través de la herramienta rules_briefing, cuando la app la llama. El envío de las reglas al conectarse está desactivado abajo, en Ajustes. Esta app no lee archivos en tu ordenador.",
     textInFile: "En su archivo de instrucciones en cada ordenador",
     textNone: "No se entrega: esta app no lee ningún archivo en tu ordenador",
     appsFileNote:
@@ -398,7 +398,7 @@ export const agentRulesMessages = defineMessages("agentRules", {
     channelInstructions: (digest: boolean): string =>
       digest
         ? "Seulement par ce que palaia lui dit à la connexion (les règles pour toutes les apps) et par l'outil rules_briefing. Cette app ne lit aucun fichier sur ton ordinateur."
-        : "Seulement par l'outil rules_briefing, quand l'app l'appelle. L'envoi des règles à la connexion est désactivé dans Réglages, onglet Règles. Cette app ne lit aucun fichier sur ton ordinateur.",
+        : "Seulement par l'outil rules_briefing, quand l'app l'appelle. L'envoi des règles à la connexion est désactivé plus bas, dans Réglages. Cette app ne lit aucun fichier sur ton ordinateur.",
     textInFile: "Dans son fichier d'instructions sur chaque ordinateur",
     textNone: "Non remis : cette app ne lit aucun fichier sur ton ordinateur",
     appsFileNote:
@@ -489,7 +489,7 @@ export const agentRulesMessages = defineMessages("agentRules", {
     channelInstructions: (digest: boolean): string =>
       digest
         ? "Solo tramite ciò che palaia le dice quando si collega (le regole per tutte le app) e lo strumento rules_briefing. Questa app non legge file sul tuo computer."
-        : "Solo tramite lo strumento rules_briefing, quando l'app lo chiama. L'invio delle regole al collegamento è disattivato in Impostazioni, nella scheda Regole. Questa app non legge file sul tuo computer.",
+        : "Solo tramite lo strumento rules_briefing, quando l'app lo chiama. L'invio delle regole al collegamento è disattivato più sotto, in Impostazioni. Questa app non legge file sul tuo computer.",
     textInFile: "Nel suo file di istruzioni su ogni computer",
     textNone: "Non consegnato: questa app non legge file sul tuo computer",
     appsFileNote:

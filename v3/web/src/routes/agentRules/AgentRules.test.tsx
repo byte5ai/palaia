@@ -353,7 +353,7 @@ describe("Agent rules › Rules", () => {
 
   it("shows the briefing with its length against the limit", async () => {
     vi.spyOn(api, "previewAgentRules").mockResolvedValue(preview({ chars: 5500, budget: 6000 }));
-    mount();
+    mount("/agent-rules?view=apps");
 
     const meter = await screen.findByTestId("agentrules-meter");
     expect(meter).toHaveTextContent("5500 of 6000 characters");
@@ -778,6 +778,16 @@ describe("Agent rules › states", () => {
     const row = (name: string) => within(table).getByText(name).closest("tr")!;
     expect(row("Codex")).toHaveTextContent("by palaia's hook");
     expect(row("ChatGPT")).toHaveTextContent("reads no files on your computer");
+  });
+
+  it("shows the rules on their own, the preview and settings with the way to the apps", async () => {
+    mount();
+    await screen.findByText(GLOBAL.text);
+    expect(screen.queryByRole("heading", { name: "Preview" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "How each app gets the rules" }));
+    expect(await screen.findByRole("heading", { name: "Preview" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
   });
 });
 
