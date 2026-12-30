@@ -129,6 +129,8 @@ class _Pending:
     detail: str
     inputs: list[UntrustedInput] = field(default_factory=list)
     asking: AskingChat | None = None
+    #: The earlier messages of that chat folded into this run (issue #1437).
+    folded: list[AskingChat] = field(default_factory=list)
     reply_hint: str = ""
     test: bool = False
     done: asyncio.Future[TestOutcome] | None = None
@@ -731,17 +733,17 @@ class AgentService:
             if pending.test:
                 raise AgentError(T("busy_dry_run", name=name))
             for waiting in queue.pending:
-                same_chat = (
+                if (
                     pending.kind == "message"
                     and waiting.kind == "message"
                     and waiting.asking is not None
                     and pending.asking is not None
                     and (waiting.asking.bot, waiting.asking.chat)
                     == (pending.asking.bot, pending.asking.chat)
-                )
-                if same_chat:
+                ):
                     waiting.inputs.extend(pending.inputs)
                     waiting.dropped += _trim_waiting(waiting.inputs)
+                    waiting.folded.append(waiting.asking)
                     waiting.asking = pending.asking
                     waiting.reply_hint = pending.reply_hint
                     return "collapsed"
@@ -875,9 +877,10 @@ class AgentService:
         return T.later("msg_limit", name=agent.name, count=agent.limits.max_runs_per_day)
 
     def _refuse_message(self, pending: _Pending, reason: Text) -> None:
-        """The Telegram message ``pending`` waited with starts no run."""
-        asking = pending.asking
-        if asking is not None and self.message_refused is not None:
+        """The Telegram messages ``pending`` waited with start no run."""
+        if pending.asking is None or self.message_refused is None:
+            return
+        for asking in (*pending.folded, pending.asking):
             self.message_refused(asking.bot, int(asking.chat), asking.message_id, reason)
 
     def _skip(self, agent: AgentDefinition, pending: _Pending, day: str) -> RunRecord:

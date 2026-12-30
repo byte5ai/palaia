@@ -258,6 +258,24 @@ async def test_messages_from_one_chat_merge_into_the_queued_run(harness: Harness
     assert "reply_to_message_id=2" in prompt
 
 
+async def test_every_message_of_a_waiting_run_is_refused_when_it_is_dropped(
+    harness: Harness,
+) -> None:
+    """Issue #1437: only the last one stopped saying "Delivered"."""
+    gate, service = _blocked(harness), harness.service
+    refused: list[int] = []
+    service.message_refused = lambda bot, chat, message_id, reason: refused.append(message_id)
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    for number in (1, 2, 3):
+        await service.on_telegram_message(["watcher"], _message("hi", message_id=number))
+    await service.set_enabled("watcher", False)
+    gate.set()
+    await until(lambda: _idle(service))
+    assert refused == [1, 2, 3]
+
+
 async def test_the_runs_per_day_limit_skips_and_says_why(harness: Harness) -> None:
     service = harness.service
     await service.create("watcher", spec(limits={"max_runs_per_day": 1}))
