@@ -2948,12 +2948,12 @@ export const api = {
   // ---- SPEC-704's palaia agents ----
   listAgents: () => getJson<AgentView[]>("/api/agents"),
   agentToolsAvailable: () => getJson<AgentToolsAvailable>("/api/agents/_tools"),
-  previewAgent: (name: string, changes: AgentSpecIn) =>
-    postJson<{ summary: string }>("/api/agents/_preview", {
-      name,
-      update: false,
-      changes,
-    }),
+  /** `update`: what a change would make of the agent; else a new one. */
+  previewAgent: (name: string, changes: AgentSpecIn, update = false) =>
+    postJson<{ summary: string }>("/api/agents/_preview", { name, update, changes }),
+  /** A field left out stays as it is; one that is sent is replaced whole. */
+  updateAgent: (name: string, changes: AgentSpecIn) =>
+    putJson<AgentView>(`/api/agents/${seg(name)}`, changes),
   createAgent: (name: string, spec: AgentSpecIn) =>
     postJson<AgentView>("/api/agents", { name, ...spec }),
   setAgentEnabled: (name: string, enabled: boolean) =>

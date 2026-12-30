@@ -598,6 +598,8 @@ class AgentService:
         model = agent.model
         if agent.mode == "script_only":
             lines.append(T("sum_model_script_only"))
+        elif self._model_missing(agent):
+            lines.append(T("sum_model_missing"))
         elif model is None:
             lines.append(T("sum_model_settings"))
         elif model.choice == "tool":
@@ -800,10 +802,12 @@ class AgentService:
         return current
 
     async def run_now(self, name: str) -> TriggerState:
+        self._require_model(name)
         return await self.trigger(name, _Pending(kind="manual", detail="started by hand"))
 
     async def test(self, name: str, message: str | None = None) -> TestOutcome:
         """One dry run: its Telegram messages are kept for the caller."""
+        self._require_model(name)
         loop = asyncio.get_running_loop()
         done: asyncio.Future[TestOutcome] = loop.create_future()
         inputs = [UntrustedInput("test message", message)] if message else []
@@ -1349,6 +1353,18 @@ class AgentService:
         if result.limit_hit:
             return "limit", reason
         return "failed", reason
+
+    def _model_missing(self, agent: AgentDefinition) -> bool:
+        """Whether ``agent`` needs a model and none is chosen (issue #1377)."""
+        if agent.mode == "script_only" or agent.model is not None:
+            return False
+        hub = self._current_hub_model()
+        return hub is not None and hub.choice == "none"
+
+    def _require_model(self, name: str) -> None:
+        """Said to the person who starts a run, not only in its journal."""
+        if self._model_missing(self.store.require(name)):
+            raise AgentError(T("no_model", name=name))
 
     def _current_hub_model(self) -> Any:
         if self._hub_model is None:

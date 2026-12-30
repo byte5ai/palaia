@@ -24,19 +24,21 @@ export function Options({ options }: { options: Option[] }) {
 export function Choice({
   label,
   hint,
+  error,
   value,
   onValue,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  error?: ReactNode;
   value: string;
   onValue: (value: string) => void;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <Field label={label} hint={hint} controlId={id}>
+    <Field label={label} hint={hint} error={error} controlId={id}>
       <select id={id} className="input" value={value} onChange={(event) => onValue(event.target.value)}>
         {children}
       </select>
@@ -47,12 +49,14 @@ export function Choice({
 /** Choose a chat that palaia knows, or "Another chat…" and type it. */
 export function ChatField({
   hint,
+  error,
   every,
   known,
   value,
   onValue,
 }: {
-  hint?: string;
+  hint?: ReactNode;
+  error?: ReactNode;
   /** What choosing every chat is called; left out where one chat is needed. */
   every?: string;
   known: Option[];
@@ -72,6 +76,7 @@ export function ChatField({
       <Choice
         label={t.chat}
         hint={hint}
+        error={typing ? undefined : error}
         value={typing ? OTHER : value}
         onValue={(next) => {
           setTyping(next === OTHER);
@@ -100,6 +105,7 @@ export function ChatField({
           // "*" would mean every chat, which is a choice of its own.
           convert={(raw) => raw.replace(/[\s*]+/g, "")}
           problem={(text) => (isChat(text) ? undefined : t.chatInvalid)}
+          error={error}
           value={value}
           onValue={onValue}
         />

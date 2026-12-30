@@ -169,6 +169,13 @@ _EN = {
     "chat_limit": "{name} has done all its runs for today. Please try again tomorrow.",
     "skip_title": "Agent {name} skipped a run",
     "in_use": "The agent {name} is still used by: {users}. Change or remove those first.",
+    "no_model": (
+        "no model is chosen, so {name} cannot run. Fix: choose one under Settings › Model, then "
+        "run it again."
+    ),
+    "sum_model_missing": (
+        "Model: none is chosen yet, so it cannot run. Choose one under Settings › Model."
+    ),
 }
 
 _DE = {
@@ -342,6 +349,14 @@ _DE = {
     "chat_limit": "{name} hat alle Läufe für heute gemacht. Versuch es morgen noch einmal.",
     "skip_title": "Agent {name} hat einen Lauf übersprungen",
     "in_use": "Der Agent {name} wird noch genutzt von: {users}. Ändere oder entferne diese zuerst.",
+    "no_model": (
+        "Es ist kein Modell gewählt, deshalb kann {name} nicht laufen. Lösung: Wähle eins unter "
+        "Einstellungen › Modell und starte ihn noch einmal."
+    ),
+    "sum_model_missing": (
+        "Modell: Es ist noch keins gewählt, deshalb kann er nicht laufen. Wähle eins unter "
+        "Einstellungen › Modell."
+    ),
 }
 
 _ES = {
@@ -507,6 +522,14 @@ _ES = {
     "chat_limit": "{name} ya ha hecho todas sus ejecuciones de hoy. Inténtalo mañana.",
     "skip_title": "El agente {name} omitió una ejecución",
     "in_use": "El agente {name} todavía lo usan: {users}. Cámbialos o quítalos primero.",
+    "no_model": (
+        "No hay ningún modelo elegido, así que {name} no puede ejecutarse. Solución: elige uno "
+        "en Ajustes › Modelo y vuelve a ejecutarlo."
+    ),
+    "sum_model_missing": (
+        "Modelo: todavía no hay ninguno elegido, así que no puede ejecutarse. Elige uno en "
+        "Ajustes › Modelo."
+    ),
 }
 
 _FR = {
@@ -671,6 +694,14 @@ _FR = {
     "chat_limit": "{name} a fait toutes ses exécutions pour aujourd'hui. Réessaie demain.",
     "skip_title": "L'agent {name} a sauté une exécution",
     "in_use": "L'agent {name} est encore utilisé par : {users}. Modifie-les ou retire-les d'abord.",
+    "no_model": (
+        "Aucun modèle n'est choisi, donc {name} ne peut pas s'exécuter. Solution : choisis-en un "
+        "dans Réglages › Modèle, puis relance-le."
+    ),
+    "sum_model_missing": (
+        "Modèle : aucun n'est encore choisi, il ne peut donc pas s'exécuter. Choisis-en un dans "
+        "Réglages › Modèle."
+    ),
 }
 
 _IT = {
@@ -835,6 +866,14 @@ _IT = {
     "chat_limit": "{name} ha fatto tutte le esecuzioni di oggi. Riprova domani.",
     "skip_title": "L'agente {name} ha saltato un'esecuzione",
     "in_use": "L'agente {name} è ancora usato da: {users}. Prima modificali o rimuovili.",
+    "no_model": (
+        "Non è scelto alcun modello, quindi {name} non può essere eseguito. Soluzione: scegline "
+        "uno in Impostazioni › Modello, poi eseguilo di nuovo."
+    ),
+    "sum_model_missing": (
+        "Modello: non ne è ancora scelto uno, quindi non può essere eseguito. Scegline uno in "
+        "Impostazioni › Modello."
+    ),
 }
 
 T = define_messages("agents", {"en": _EN, "de": _DE, "es": _ES, "fr": _FR, "it": _IT})

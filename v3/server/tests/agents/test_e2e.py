@@ -228,6 +228,10 @@ async def _running_hub(
     await registry.create("watch", tmp_path / "vaults" / "watch", purpose="The watcher's notes.")
     (tmp_path / "config.yaml").write_text(
         "mode: locked\n"
+        # The run itself is scripted, but one has to be chosen to start it.
+        "model:\n"
+        "  choice: tool\n"
+        "  tool: claude\n"
         "gateway:\n"
         "  profiles:\n"
         "    - path: default\n"
