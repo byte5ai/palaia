@@ -172,7 +172,9 @@ async def test_another_hubs_sign_in_address_fails() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_tunnel_pointed_at_the_dashboard_is_caught() -> None:
+async def test_a_tunnel_pointed_at_the_dashboard_is_caught(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The tunnel forwards to port 8420 instead of the cloud entry: the AI
     connection works, and so does the admin API — which must not."""
 
@@ -183,12 +185,15 @@ async def test_a_tunnel_pointed_at_the_dashboard_is_caught() -> None:
             return httpx.Response(200, html=DASHBOARD_HTML)
         return _healthy(request) if _cloud_entry(request.url.path) is None else httpx.Response(404)
 
+    monkeypatch.setenv("PALAIA_CLOUD_HOST_PORT", "9422")
     result = await _run(handler)
 
     assert result.reachable is False
     failed = {check.id: check.code for check in result.checks if not check.passed}
     assert failed == {"admin_private": "exposed", "dashboard_private": "exposed"}
-    assert "port 8422" in result.error
+    assert "port 9422" in result.error
+    [check, _] = [check for check in result.checks if not check.passed]
+    assert check.params == {"port": "9422", "hub_port": "8420"}
 
 
 @pytest.mark.anyio

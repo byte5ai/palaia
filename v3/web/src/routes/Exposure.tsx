@@ -447,7 +447,13 @@ function PublicAddressSetup({
       />
 
       <Disclosure summary={t.noAddressYet}>
-        <TunnelGuide mode={mode} kind={kind} onKind={setKind} hostname={hostname} />
+        <TunnelGuide
+          mode={mode}
+          kind={kind}
+          onKind={setKind}
+          hostname={hostname}
+          cloudPort={setup?.cloud_port ?? 8422}
+        />
       </Disclosure>
 
       {mode === "open" ? (
@@ -496,11 +502,13 @@ function TunnelGuide({
   kind,
   onKind,
   hostname,
+  cloudPort,
 }: {
   mode: "cloud" | "open";
   kind: "tailscale" | "cloudflared" | "reverse_proxy";
   onKind: (kind: "tailscale" | "cloudflared" | "reverse_proxy") => void;
   hostname: string;
+  cloudPort: number;
 }) {
   const toast = useToast();
   const t = useMessages(exposureMessages);
@@ -541,7 +549,7 @@ function TunnelGuide({
         ]}
       />
       {kind === "reverse_proxy" ? (
-        <p>{t.pointProxy(mode === "cloud" ? "8422" : "8420")}</p>
+        <p>{t.pointProxy(mode === "cloud" ? String(cloudPort) : "8420")}</p>
       ) : guidance ? (
         <>
           <div className="command-list">

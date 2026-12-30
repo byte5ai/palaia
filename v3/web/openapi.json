@@ -3560,6 +3560,10 @@
             ],
             "title": "Cloud Port Commands"
           },
+          "cloud_port": {
+            "type": "integer",
+            "title": "Cloud Port"
+          },
           "restart_required": {
             "type": "boolean",
             "title": "Restart Required"
@@ -3626,6 +3630,7 @@
           "configured_dashboard_sign_in",
           "public_url",
           "cloud_url_hint",
+          "cloud_port",
           "restart_required",
           "restart_supported",
           "cloud_ready",

@@ -37,8 +37,10 @@ export type SelfTestResult =
 /** issues 559/561: where first-run setup stands, read from the hub. */
 export type SetupStatus = Omit<
   paths["/api/setup"]["get"]["responses"][200]["content"]["application/json"],
-  "consolidation_unanswered" | "cloud_port_commands"
+  "consolidation_unanswered" | "cloud_port_commands" | "cloud_port"
 > & {
+  /** Where a tunnel points at on the server. Absent on an older hub. */
+  cloud_port?: number;
   /** Docker Desktop, started without the port a tunnel needs: what starts
    * palaia again with it (issue 1395), as steps, each only once the one before
    * worked. Absent on an older hub. */
