@@ -366,6 +366,38 @@ async def test_an_entry_that_needs_a_newer_palaia_keeps_this_releases_version(
     assert result.status.held_back == ["palaia.browser", "palaia.new"]
 
 
+@pytest.mark.parametrize("needs", [{"min_hub_version": "3.2.0"}, {}])
+async def test_one_entry_this_hub_cannot_read_costs_only_that_entry(
+    tmp_path: Path,
+    hosts: Hosts,
+    key: tuple[Ed25519PrivateKey, str],
+    sign: Callable,
+    needs: dict[str, str],
+) -> None:
+    """Issue #1363: a field of a newer palaia made older hubs refuse the
+    whole catalog, although ``min_hub_version`` already said so."""
+    container = {"port": 8931, "path": "/mcp", "from_the_future": 1}
+    hosts.serve[FIRST] = sign(
+        _document(
+            "2026-12-20T10:00:00Z",
+            [
+                _entry(version="0.9.0", container=container, **needs),
+                _entry("palaia.new", version="1.0.0", container=container, **needs),
+                _entry("palaia.x", version="1.0.0"),
+            ],
+        )
+    )
+    client = _client(tmp_path, hosts, key[1], hub_version="3.1.0")
+    # The second answer comes from the saved copy.
+    for result in (await client.get(force=True), await client.get()):
+        assert result.status.ok and result.status.source == "online"
+        assert {entry.id: entry.source.value for entry in result.entries} == {
+            "palaia.browser": "ghcr.io/byte5ai/palaia-browser:0.2.0",
+            "palaia.x": "ghcr.io/byte5ai/palaia-browser:1.0.0",
+        }
+        assert result.status.held_back == ["palaia.browser", "palaia.new"]
+
+
 # --------------------------------------------------------- never installed
 
 
