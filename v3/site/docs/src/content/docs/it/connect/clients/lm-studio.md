@@ -9,11 +9,10 @@ Tempo: circa un comando · 1 min.
 
 ## Copia una riga {#copy-one-line}
 
-In LM Studio apri `mcp.json` (Program › mcp.json) e aggiungi la voce `palaia` dentro la sua sezione `mcpServers`.
+In LM Studio apri `mcp.json` (Program › mcp.json) e aggiungi la voce `palaia` dentro la sua sezione `mcpServers`. Separala con una virgola dalle altre voci.
 
 ```text
-# LM Studio → Program → mcp.json
-{"mcpServers": {"palaia": {"type": "streamable-http", "url": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}}}
+"palaia": {"type": "streamable-http", "url": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}
 ```
 
 Sostituisci `<paste-your-token>` con la chiave che la dashboard mostra quando clicchi su **Crea chiave di accesso** nella sua pagina **App di AI**: viene mostrata una sola volta, quindi copiala subito. Ogni richiesta ne ha bisogno; senza, l'hub respinge lo strumento. Sostituisci `http://palaia.local:8420` con l'indirizzo del tuo hub, quello con cui apri la dashboard (spesso `http://palaia` dopo un'installazione con `get.palaia.ai`). Oppure copia la riga dalla pagina **App di AI**, che li ha già entrambi compilati.

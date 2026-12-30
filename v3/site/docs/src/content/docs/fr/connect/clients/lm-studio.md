@@ -9,11 +9,10 @@ Durée : environ une commande · 1 min.
 
 ## Copier une ligne {#copy-one-line}
 
-Dans LM Studio, ouvre `mcp.json` (Program › mcp.json) et ajoute l'entrée `palaia` à l'intérieur de sa section `mcpServers`.
+Dans LM Studio, ouvre `mcp.json` (Program › mcp.json) et ajoute l'entrée `palaia` à l'intérieur de sa section `mcpServers`. Sépare-la des autres entrées par une virgule.
 
 ```text
-# LM Studio → Program → mcp.json
-{"mcpServers": {"palaia": {"type": "streamable-http", "url": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}}}
+"palaia": {"type": "streamable-http", "url": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}
 ```
 
 Remplace `<paste-your-token>` par la clé que le tableau de bord affiche quand tu cliques sur **Créer une clé d'accès** sur sa page **Apps d'IA** — elle n'est affichée qu'une fois, copie-la donc à ce moment-là. Chaque requête en a besoin ; sans elle, le hub refuse l'outil. Remplace `http://palaia.local:8420` par l'adresse de ton hub, celle à laquelle tu ouvres le tableau de bord (souvent `http://palaia` après une installation avec `get.palaia.ai`). Ou copie la ligne depuis la page **Apps d'IA**, où les deux sont déjà remplies.

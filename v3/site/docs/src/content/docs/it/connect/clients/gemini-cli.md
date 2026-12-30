@@ -9,11 +9,10 @@ Tempo: circa un comando · 1 min.
 
 ## Copia una riga {#copy-one-line}
 
-Aggiungi la voce `palaia` a `~/.gemini/settings.json`, dentro la sua sezione `mcpServers` (aggiungi quella sezione se il file non ce l'ha), poi riavvia Gemini CLI.
+Aggiungi la voce `palaia` a `~/.gemini/settings.json`, dentro la sua sezione `mcpServers` (aggiungi quella sezione se il file non ce l'ha). Separala con una virgola dalle altre voci. Poi riavvia Gemini CLI.
 
 ```text
-# add to ~/.gemini/settings.json under "mcpServers"
-{"palaia": {"httpUrl": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}}
+"palaia": {"httpUrl": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}
 ```
 
 Sostituisci `<paste-your-token>` con la chiave che la dashboard mostra quando clicchi su **Crea chiave di accesso** nella sua pagina **App di AI**: viene mostrata una sola volta, quindi copiala subito. Ogni richiesta ne ha bisogno; senza, l'hub respinge lo strumento. Sostituisci `http://palaia.local:8420` con l'indirizzo del tuo hub, quello con cui apri la dashboard (spesso `http://palaia` dopo un'installazione con `get.palaia.ai`). Oppure copia la riga dalla pagina **App di AI**, che li ha già entrambi compilati.
