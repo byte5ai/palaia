@@ -413,8 +413,7 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
 3. **Your account** (de: **Dein Konto**, es: **Tu cuenta**, fr: **Ton compte**, it: **Il tuo account**) — a username and a password of 12+ characters,
    typed by them, never in the chat. Needed for cloud access; optional on a private hub:
    **Skip** (de: **Überspringen**, es: **Omitir**, fr: **Passer**, it: **Salta**). Suggest their usual browser for it, whose password
-   manager saves a strong password: the same address there resumes at this step. Then one
-   restart, on that page, makes the dashboard ask for the account.
+   manager saves a strong password: the same address there resumes at this step. A restart on that page then makes the dashboard ask for it.
 4. **Cloud access** (de: **Cloud-Zugang**, es: **Acceso en la nube**, fr: **Accès cloud**, it: **Accesso cloud**) — filled in when the setup page turned on
    Funnel. Otherwise, with a shell on the server, run
    `sudo tailscale funnel --bg http://127.0.0.1:8422` and use the `https://` address it
