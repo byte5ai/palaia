@@ -1,10 +1,12 @@
 """Value types of the recall API — and the tool payloads they become.
 
-Pydantic rather than dataclasses, unlike the vault and index packages: these
-objects *are* the ``recall``/``build_context`` tools' structured output
-(:mod:`palaia_hub.gateway.memory_tools` returns them verbatim as
-``structured_content``), so defining them once here is what keeps the tool
-schema and the recall layer from drifting apart. Field names mirror
+Pydantic rather than dataclasses, unlike the vault and index packages:
+:class:`ContextResult` *is* the ``build_context`` tool's structured output
+(:mod:`palaia_hub.gateway.memory_tools` returns it verbatim as
+``structured_content``), so defining it once here is what keeps the tool
+schema and the recall layer from drifting apart. ``recall`` answers with the
+text :func:`~palaia_hub.recall.service.recall_text` makes of a
+:class:`RecallResult`. Field names mirror
 ``docs/vault-format.md`` on purpose.
 """
 
@@ -47,7 +49,11 @@ class RecallEntry(BaseModel):
     access: float = 0.0
     significance: float = 0.0
     body: str = ""
-    """The note's body with value references resolved and variants applied."""
+    """The note's body with value references resolved and variants applied,
+    its best passages only when ``shortened``."""
+
+    shortened: bool = False
+    """True when the body did not fit the answer's budget (issue #1379)."""
 
     observations: list[RecallObservation] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -69,12 +75,6 @@ class RecallResult(BaseModel):
     degraded: bool = False
     degraded_reason: str = ""
     warnings: list[str] = Field(default_factory=list)
-
-    pick_tool: str = ""
-    """SPEC-208: this vault's mounted ``recall_pick`` tool name, filled in
-    by :mod:`palaia_hub.gateway.memory_tools` (not by the recall service
-    itself, which has no notion of a mount namespace) — the recall-explorer
-    app's "add to context" action calls this tool name back."""
 
 
 class ContextNode(BaseModel):

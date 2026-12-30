@@ -1272,7 +1272,9 @@ def create_app(
     if oauth_server is None:
         # Issue #561: the account can be created before the sign-in server
         # runs, straight into the store it reads once it is switched on.
-        app.include_router(build_owner_router(None, home=hub_home))
+        app.include_router(
+            build_owner_router(None, home=hub_home, session_ttl=config.oauth.session_ttl)
+        )
     if oauth_server is not None:
         app.include_router(build_oauth_router(oauth_server))
         # Issue #342: the wizard's owner-account step. Creates the one owner

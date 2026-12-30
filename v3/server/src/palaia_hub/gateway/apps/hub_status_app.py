@@ -7,9 +7,8 @@ needs, in one hub-level tool (``hub_status``) rather than one per vault
 mounting it once per hub, at ``/mcp/hub``, mirrors the stash tool family's
 own hub-level mount in :mod:`palaia_hub.gateway.stash_tools`).
 
-Unlike the recall-explorer/review-queue apps, ``hub_status`` needs no
-"which tool do I call back" indirection: the app's own refresh action just
-calls ``hub_status`` again by its fixed, un-namespaced name.
+The panel shows the moment it was asked for and has no control of its own:
+asking again shows it again.
 """
 
 from __future__ import annotations
@@ -24,7 +23,8 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from .shell import render_app_page
+from ...i18n import define_messages
+from .shell import PANEL_PAGE, render_app_page
 
 RESOURCE_URI = "ui://palaia/hub_status.html"
 
@@ -66,91 +66,102 @@ class HubStatusResult(BaseModel):
     clients: list[ClientStatus] = Field(default_factory=list)
 
 
-_BODY_HTML = '<div id="root" class="stack"><div class="empty">Loading…</div></div>'
+_TEXTS = define_messages(
+    "app_hub_status",
+    {
+        "en": {
+            "running": "palaia is running",
+            "no_memory": "No memory yet.",
+            "notes_one": "{count} note",
+            "notes_other": "{count} notes",
+            "indexing": "search index {percent} % ready",
+            "apps_one": "{count} AI app",
+            "apps_other": "{count} AI apps",
+            "no_apps": "No AI app has connected yet.",
+            "last_used": "last used {ago}",
+        },
+        "de": {
+            "running": "palaia läuft",
+            "no_memory": "Noch kein Gedächtnis.",
+            "notes_one": "{count} Notiz",
+            "notes_other": "{count} Notizen",
+            "indexing": "Suchindex zu {percent} % fertig",
+            "apps_one": "{count} KI-App",
+            "apps_other": "{count} KI-Apps",
+            "no_apps": "Noch keine KI-App verbunden.",
+            "last_used": "zuletzt genutzt {ago}",
+        },
+        "es": {
+            "running": "palaia está en marcha",
+            "no_memory": "Todavía no hay ninguna memoria.",
+            "notes_one": "{count} nota",
+            "notes_other": "{count} notas",
+            "indexing": "índice de búsqueda listo al {percent} %",
+            "apps_one": "{count} app de IA",
+            "apps_other": "{count} apps de IA",
+            "no_apps": "Todavía no se ha conectado ninguna app de IA.",
+            "last_used": "último uso {ago}",
+        },
+        "fr": {
+            "running": "palaia fonctionne",
+            "no_memory": "Pas encore de mémoire.",
+            "notes_one": "{count} note",
+            "notes_other": "{count} notes",
+            "indexing": "index de recherche prêt à {percent} %",
+            "apps_one": "{count} app d'IA",
+            "apps_other": "{count} apps d'IA",
+            "no_apps": "Aucune app d'IA connectée pour l'instant.",
+            "last_used": "dernière utilisation {ago}",
+        },
+        "it": {
+            "running": "palaia è in funzione",
+            "no_memory": "Ancora nessuna memoria.",
+            "notes_one": "{count} nota",
+            "notes_other": "{count} note",
+            "indexing": "indice di ricerca pronto al {percent} %",
+            "apps_one": "{count} app di AI",
+            "apps_other": "{count} app di AI",
+            "no_apps": "Nessuna app di AI ancora collegata.",
+            "last_used": "ultimo uso {ago}",
+        },
+    },
+)
 
+#: One line that answers "is everything okay?", then each memory with its
+#: size. The search index is named only while it is not ready, the AI apps
+#: open on a click.
 _SCRIPT_JS = r"""
-(function () {
-  var app = new window.McpAppLib.App({ name: "palaia-status", version: "1.0.0" }, {});
-  var transport = new window.McpAppLib.PostMessageTransport(window.parent, window.parent);
-  var root = document.getElementById("root");
+palaiaPanel("palaia-status", function (data, ui) {
+  var t = ui.t;
+  var used = function (app) { return app.last_used_at ? Date.parse(app.last_used_at) : 0; };
+  var apps = data.clients.slice().sort(function (a, b) { return used(b) - used(a); });
+  var title = ui.el("div", "head__title is-ok", t("running"));
 
-  function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
+  function memory(entry) {
+    var percent = entry.embed_progress_percent;
+    var indexing = typeof percent === "number" && percent < 100;
+    return ui.row(entry.key, indexing ? t("indexing", { percent: percent }) : "",
+      t("notes", { count: entry.note_count }));
+  }
+  function app(entry) {
+    return ui.row(entry.name, "", used(entry) ? ui.relative(used(entry)) : t("never"));
   }
 
-  // The dashboard's names for the modes (v3/web/src/lib/mode.ts).
-  var MODE_LABEL = { locked: "Private", cloud: "Cloud", open: "Public" };
-
-  function render(sc) {
-    sc = sc || {};
-    var vaults = Array.isArray(sc.vaults) ? sc.vaults : [];
-    var clients = Array.isArray(sc.clients) ? sc.clients : [];
-    var html = '<div class="row--between">'
-      + '<span class="badge badge--ok"><span class="dot"></span>'
-      + escapeHtml(MODE_LABEL[sc.mode] || sc.mode || "")
-      + " · v" + escapeHtml(sc.version || "") + "</span>"
-      + '<button class="btn" id="refresh">Refresh</button></div>';
-
-    html += '<div class="card"><div class="card__head">'
-      + '<span class="card__title">Memories</span></div><div>';
-    if (!vaults.length) {
-      html += '<div class="empty">No memory yet.</div>';
-    }
-    for (var i = 0; i < vaults.length; i++) {
-      var v = vaults[i];
-      var backlog = typeof v.embed_progress_percent === "number"
-        ? v.embed_summary || (v.embed_progress_percent + "% embedded")
-        : "";
-      html += '<div class="listrow"><div style="flex:1;min-width:0">'
-        + '<div class="listrow__title">' + escapeHtml(v.key) + "</div>"
-        + '<div class="listrow__meta">' + escapeHtml(v.purpose || "") + "</div>"
-        + "</div><div style=\"text-align:right\">"
-        + '<div class="t-muted">' + v.note_count
-        + (v.note_count === 1 ? " note" : " notes") + "</div>"
-        + (backlog ? '<div class="listrow__meta">' + escapeHtml(backlog) + "</div>" : "")
-        + "</div></div>";
-    }
-    html += "</div></div>";
-
-    html += '<div class="card"><div class="card__head">'
-      + '<span class="card__title">Connected AI apps</span></div><div>';
-    if (!clients.length) {
-      html += '<div class="empty">No AI app has connected yet.</div>';
-    }
-    for (var j = 0; j < clients.length; j++) {
-      var c = clients[j];
-      html += '<div class="listrow"><div style="flex:1;min-width:0">'
-        + '<div class="listrow__title">' + escapeHtml(c.name) + "</div>"
-        + '<div class="listrow__meta">' + escapeHtml(c.profile) + "</div>"
-        + "</div><div class=\"t-mono t-subtle\">"
-        + escapeHtml(c.last_used_at || "never used") + "</div></div>";
-    }
-    html += "</div></div>";
-
-    root.innerHTML = html;
-    var refresh = document.getElementById("refresh");
-    if (refresh) {
-      refresh.addEventListener("click", function () {
-        app.callServerTool({ name: "hub_status", arguments: {} }).then(function (result) {
-          if (!result.isError) render(result.structuredContent);
-        });
-      });
-    }
-  }
-
-  app.addEventListener("toolresult", function (params) {
-    render(params.structuredContent);
-  });
-
-  app.connect(transport);
-})();
+  ui.show(
+    ui.head(title, data.version),
+    data.vaults.length ? ui.list(data.vaults, 5, memory) : ui.line(t("no_memory")),
+    apps.length
+      ? ui.disclosure(t("apps", { count: apps.length }),
+          used(apps[0]) ? t("last_used", { ago: ui.relative(used(apps[0])) }) : "",
+          ui.list(apps, 8, app))
+      : ui.line(t("no_apps"))
+  );
+});
 """
 
 
 def render_hub_status_html() -> str:
-    return render_app_page(title=_TITLE, body_html=_BODY_HTML, script_js=_SCRIPT_JS)
+    return render_app_page(title=_TITLE, messages=_TEXTS, script_js=_SCRIPT_JS)
 
 
 class HubStatusDeps:
@@ -257,7 +268,7 @@ def build_hub_status_server(deps: HubStatusDeps, *, auth: AuthProvider | None = 
         )
         return ToolResult(content=text, structured_content=result)
 
-    @server.resource(RESOURCE_URI, name="hub_status_app")
+    @server.resource(RESOURCE_URI, name="hub_status_app", app=PANEL_PAGE)
     def _hub_status_resource() -> str:
         return render_hub_status_html()
 

@@ -35,9 +35,8 @@ Permission = Literal["read", "write"]
 # vault content and cannot change what any note says — the same reason both
 # tools also carry `readOnlyHint`.
 #
-# SPEC-208's `review_queue` (lists review/ proposals) and `recall_pick`
-# (re-reads notes the recall-explorer app's user already selected) are read
-# actions by the same reasoning; `review_decide` (flips a proposal's
+# SPEC-208's `review_queue` (lists review/ proposals) is a read action by
+# the same reasoning; `review_decide` (flips a proposal's
 # status) is deliberately NOT on this list, so it falls through to the
 # fail-closed `write` default below.
 READ_ACTIONS: frozenset[str] = frozenset(
@@ -49,7 +48,6 @@ READ_ACTIONS: frozenset[str] = frozenset(
         "recall",
         "build_context",
         "review_queue",
-        "recall_pick",
         # SPEC-207's `inbox_status` only counts what is waiting in inbox/; it
         # writes nothing. `capture` (the other SPEC-207 tool) is deliberately
         # NOT listed — it creates a note, so it falls through to `write`

@@ -207,6 +207,20 @@ describe("Overview — the verdict comes first (issue 570)", () => {
     expect(await screen.findByText("Waiting for first use")).toBeInTheDocument();
   });
 
+  it("says when the AI apps did not load, never that none is connected (#1376)", async () => {
+    mockApi();
+    vi.spyOn(api, "listTokens")
+      .mockRejectedValueOnce(new ApiError("/api/tokens", 503, {}))
+      .mockResolvedValue([USED_TOKEN]);
+    mount();
+
+    expect(await screen.findByText("Couldn't load your AI apps")).toBeInTheDocument();
+    expect(screen.queryByText("No AI app connected yet.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect an AI app" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Claude Code CLI")).toBeInTheDocument();
+  });
+
   it("counts an AI app that signs in, with no access key at all, as connected", async () => {
     // ChatGPT or Claude over cloud access: no key, but the hub saw its
     // first request while its sign-in runs.

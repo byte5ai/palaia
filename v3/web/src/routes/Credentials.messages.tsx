@@ -151,6 +151,7 @@ export const credentialsMessages = defineMessages("credentials", {
     connectionsHint: "They get two tools: one to see this credential, one to call the service with it.",
     noConnections: "No AI app connection yet.",
 
+    defaultConnection: "every AI app you gave no tool set of its own",
     // Rules
     rulesTitle: "Rules",
     rulesSaved: "Rules saved.",
@@ -286,6 +287,7 @@ export const credentialsMessages = defineMessages("credentials", {
       "Sie bekommen zwei Tools: eins, um diese Zugangsdaten zu sehen, eins, um den Dienst damit aufzurufen.",
     noConnections: "Noch keine Verbindung einer KI-App.",
 
+    defaultConnection: "jede KI-App, für die du kein eigenes Tool-Set gewählt hast",
     rulesTitle: "Regeln",
     rulesSaved: "Regeln gespeichert.",
     rulesIntro:
@@ -417,6 +419,7 @@ export const credentialsMessages = defineMessages("credentials", {
       "Reciben dos herramientas: una para ver esta credencial y otra para llamar al servicio con ella.",
     noConnections: "Aún no hay ninguna conexión de app de IA.",
 
+    defaultConnection: "todas las apps de IA a las que no diste un conjunto de herramientas propio",
     rulesTitle: "Reglas",
     rulesSaved: "Reglas guardadas.",
     rulesIntro:
@@ -548,6 +551,7 @@ export const credentialsMessages = defineMessages("credentials", {
       "Elles reçoivent deux outils : un pour voir cet identifiant, un pour appeler le service avec lui.",
     noConnections: "Aucune connexion d'app d'IA pour l'instant.",
 
+    defaultConnection: "toutes les apps d'IA auxquelles tu n'as pas donné leur propre jeu d'outils",
     rulesTitle: "Règles",
     rulesSaved: "Règles enregistrées.",
     rulesIntro:
@@ -679,6 +683,7 @@ export const credentialsMessages = defineMessages("credentials", {
       "Ricevono due strumenti: uno per vedere questa credenziale, uno per chiamare il servizio con essa.",
     noConnections: "Ancora nessuna connessione di app di AI.",
 
+    defaultConnection: "tutte le app di AI a cui non hai dato un set di strumenti proprio",
     rulesTitle: "Regole",
     rulesSaved: "Regole salvate.",
     rulesIntro:

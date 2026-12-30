@@ -47,6 +47,22 @@ describe("NotificationBell (SPEC-307)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("says when the list did not load, and loads it on Try again (#1376)", async () => {
+    vi.spyOn(api, "unreadNotificationCount").mockResolvedValue({ count: 1 });
+    const list = vi
+      .spyOn(api, "listNotifications")
+      .mockRejectedValueOnce(new ApiError("/api/notifications", 503, undefined));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /1/ }));
+    expect(await screen.findByText("Couldn't load the notifications")).toBeInTheDocument();
+    expect(screen.queryByText(/^No notifications/)).not.toBeInTheDocument();
+
+    list.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^No notifications/)).toBeInTheDocument();
+  });
+
   it("hides entirely when the hub has no notification center mounted", async () => {
     vi.spyOn(api, "unreadNotificationCount").mockRejectedValue(
       new ApiError("/api/notifications/unread_count", 404, undefined),

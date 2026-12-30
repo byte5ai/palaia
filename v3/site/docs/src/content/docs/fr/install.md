@@ -4,7 +4,7 @@ description: Cinq minutes, une commande, puis ton navigateur — installer palai
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "854c23b83c"
+  the-one-command: "d7cd542379"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -95,10 +95,12 @@ seule et te guide, une étape à la fois :
    peut en créer un solide et le garder. Pas de gestionnaire de mots de passe ?
    **Suggérer un mot de passe** met un mot de passe long et facile à lire dans
    les deux champs et l'affiche, avec un bouton **Copier**. Enregistre-le avant
-   de continuer : palaia ne peut pas le réafficher.
+   de continuer : palaia ne peut pas le réafficher. Ensuite, palaia redémarre
+   une fois et, à partir de là, le tableau de bord demande ce compte.
 4. **Accès cloud** — seulement pour ChatGPT et Claude : l'adresse publique
-   `https://` de palaia. palaia redémarre une fois, te demande de te connecter,
-   puis vérifie cette adresse comme ChatGPT et Claude l'atteignent.
+   `https://` de palaia. palaia redémarre encore une fois, puis vérifie cette
+   adresse comme ChatGPT et Claude l'atteignent. Avec **Pas maintenant**, la
+   connexion au tableau de bord reste activée.
 5. **Connecter une app d'IA** — les étapes pour l'app que tu utilises, jusqu'à
    ce que palaia reçoive sa première requête.
 6. **Rangement** — si palaia range tes mémoires en arrière-plan avec un modèle

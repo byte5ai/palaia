@@ -36,6 +36,7 @@ Defenses, and why each is here:
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -147,11 +148,12 @@ class LoginThrottle:
         with self._lock:
             state = self._states.get(username)
             if state is not None and state.locked_until > moment:
-                remaining = int(state.locked_until - moment) + 1
+                remaining = math.ceil(state.locked_until - moment)
                 raise OAuthError(
                     "access_denied",
                     f"too many failed sign-in attempts; try again in {remaining}s.",
                     status_code=429,
+                    headers={"Retry-After": str(remaining)},
                 )
 
     def record_failure(self, username: str, *, now: float | None = None) -> None:
@@ -227,9 +229,12 @@ def verify_owner_password(
     """Verify a sign-in attempt; return the account's username.
 
     Raises:
-        OAuthError: ``access_denied`` for a wrong username, a wrong password,
-            a hub with no owner account yet, or a throttled account — one
-            message for all of them, so the form reveals nothing.
+        OAuthError: ``access_denied`` for a wrong username, a wrong password or
+            a hub with no owner account yet — one message for all of them, so
+            the form reveals nothing. A throttled name gets status 429 with a
+            ``Retry-After`` header instead. Every name is counted and locked
+            alike, whether or not it is an account, so that answer reveals
+            nothing either (issue #1370).
     """
     throttle.check(username)
     owner = store.get_owner()
@@ -244,6 +249,7 @@ def verify_owner_password(
         # No account configured: cost the same as a real verify so the form
         # cannot be used to detect an un-provisioned hub.
         spend_constant_time_miss()
+        throttle.record_failure(username)
         raise denied
     stored_username, password_hash = owner
     if username != stored_username:

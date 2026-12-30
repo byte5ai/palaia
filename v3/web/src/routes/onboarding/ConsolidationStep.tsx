@@ -31,10 +31,12 @@ interface Draft {
   schedule: ConsolidationSchedule;
 }
 
-function startDraft(status: ConsolidationStatus): Draft {
+/** `declined`: the model step was answered with "No model – don't tidy up".
+ * That answer is preselected here instead of asked for again (issue 1399). */
+function startDraft(status: ConsolidationStatus, declined: boolean): Draft {
   const { mode, schedule } = status.settings;
   return {
-    mode: mode === "unset" ? null : mode,
+    mode: mode !== "unset" ? mode : declined && !status.model_active ? "off" : null,
     // A memory that is tidied up after an import is the usual wish; the
     // person can untick it right here.
     after_import: true,
@@ -53,6 +55,7 @@ export function ConsolidationStep({
   const locale = useLocale();
   const keys = status.consolidation_unanswered ?? [];
   const wanted = keys.join("\n");
+  const declined = status.skipped.includes("model");
   const [loaded, setLoaded] = useState<Record<string, ConsolidationStatus>>({});
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function ConsolidationStep({
         setLoaded((before) => ({ ...before, ...Object.fromEntries(answers) }));
         setDrafts((before) => {
           const next = { ...before };
-          for (const [key, answer] of answers) next[key] ??= startDraft(answer);
+          for (const [key, answer] of answers) next[key] ??= startDraft(answer, declined);
           return next;
         });
         setLoadError(null);
@@ -87,7 +90,7 @@ export function ConsolidationStep({
     return () => {
       cancelled = true;
     };
-  }, [wanted, attempt, locale]);
+  }, [wanted, declined, attempt, locale]);
 
   if (keys.length === 0) {
     return (

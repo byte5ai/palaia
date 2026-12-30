@@ -54,9 +54,12 @@ stolen key from pointing a hub at someone else's image (threat model,
 "Official add-on catalog").
 
 **The CI lane** `official-catalog` (`.github/workflows/v3-ci.yml`, part of
-the required `v3-ci-required`) runs `official_catalog.py check --main
-<main's copy>` whenever the catalog, its pinned key or this script change.
-It fails unless the committed catalog verifies, follows the rules above and,
+the required `v3-ci-required`) runs whenever the catalog, its pinned key or
+this script change. First `official_catalog.py published` loads the catalog
+with every published stable version (its own source from the git tag, in its
+own locked environment). If one of them refuses it, the lane fails and signs
+nothing: that version would get no add-on update anymore. Then
+`official_catalog.py check --main <main's copy>` runs. It fails unless the committed catalog verifies, follows the rules above and,
 when its content differs from `main`'s, is newer than `main`'s. On a branch
 of this repository it then signs the catalog with the secret
 (`official_catalog.py sign --key-env OFFICIAL_CATALOG_SIGNING_KEY`: stamps
@@ -77,6 +80,17 @@ with its `catalog-entry.json` on the release tag):
    palaia feature that older hubs lack, add `"min_hub_version": "<first palaia
    version that has it>"` to the entry: older hubs keep their bundled entry
    for that add-on.
+
+   `min_hub_version` alone does not cover a new **field**. Hubs up to
+   3.1.0-rc8 parse every entry before they look at it, and refuse the whole
+   catalog for a field they do not know inside `container`, `source` or
+   `translations`. They ignore one on the entry itself, so a new field goes
+   there. The memory limit is such a field: write `"memory_mb": 2048` next to
+   `container`, not in it, also when the `catalog-entry.json` has it inside.
+   An entry with a memory limit needs at least `"min_hub_version":
+   "3.1.0-rc9"`: 3.1.0-rc7 and rc8 do not read the field there and keep the
+   Phone entry they came with, which has the limit. Later hubs leave out only
+   the entry they cannot read.
 2. Open the pull request. The `official-catalog` lane fails, signs and
    uploads the signed catalog; its run summary shows the commands:
 
@@ -100,6 +114,8 @@ To check a catalog by hand, from `v3/`:
 ```bash
 git show origin/main:v3/server/src/palaia_hub/market/data/starter-index.json > /tmp/main-catalog.json
 uv run python tools/official_catalog.py check --main /tmp/main-catalog.json
+git fetch origin 'refs/tags/v3.*:refs/tags/v3.*'
+uv run python tools/official_catalog.py published
 ```
 
 **Rotating the key** is a palaia release: generate a new pair with

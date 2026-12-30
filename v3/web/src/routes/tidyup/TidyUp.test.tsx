@@ -33,6 +33,8 @@ function setUp(overrides: Partial<SetupStatus> = {}): SetupStatus {
     configured_mode: "locked",
     configured_sign_in: true,
     configured_issuer: null,
+    dashboard_sign_in: false,
+    configured_dashboard_sign_in: false,
     public_url: null,
     cloud_url_hint: null,
     restart_required: false,

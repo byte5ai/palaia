@@ -332,6 +332,15 @@ export function KeyIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function DevicesIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 16V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10" />
+      <path d="M2.5 19h19" />
+    </Icon>
+  );
+}
+
 export function LockIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>

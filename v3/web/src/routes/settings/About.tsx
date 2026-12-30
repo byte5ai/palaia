@@ -21,6 +21,7 @@ import { docsUrl } from "../../lib/docs";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { __version__ } from "../../version";
 import { aboutMessages } from "./About.messages";
+import { settingsHubMessages } from "./SettingsHub.messages";
 
 type AboutText = ReturnType<typeof useMessages<(typeof aboutMessages.byLocale)["en"]>>;
 
@@ -42,10 +43,21 @@ export function About() {
   const locale = useLocale();
   const header = <PageHeader title={t.title} back={{ to: "/settings", label: t.settings }} />;
   const [info, setInfo] = useState<InfoResponse | null | undefined>(undefined);
+  // Issue 1364: an account exists, but does the dashboard ask for it?
+  const [owner, setOwner] = useState<boolean | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const tHub = useMessages(settingsHubMessages);
 
   useEffect(() => {
     let cancelled = false;
+    api
+      .ownerAccount()
+      .then((value) => {
+        if (!cancelled) setOwner(value.configured);
+      })
+      .catch(() => {
+        if (!cancelled) setOwner(null);
+      });
     api
       .info()
       .then((value) => {
@@ -79,6 +91,7 @@ export function About() {
   }
 
   const signIn = (info as { sign_in?: SignInInfo }).sign_in ?? null;
+  const accountUnused = signIn !== null && !signIn.required && owner === true;
   const version = typeof info.version === "string" ? info.version : __version__;
 
   return (
@@ -102,14 +115,18 @@ export function About() {
         <CardHeader
           title={t.signInTitle}
           actions={
-            signIn ? (
+            accountUnused ? (
+              <StatusPill tone="warn">{tHub.off}</StatusPill>
+            ) : signIn ? (
               <StatusPill tone={signIn.method === "none" ? "warn" : "ok"}>
                 {signIn.method === "none" ? t.notSetUp : t.setUp}
               </StatusPill>
             ) : undefined
           }
         />
-        {signIn ? (
+        {accountUnused ? (
+          <ListRow to="/settings/access" title={tHub.signInOff} description={t.accountUnused} />
+        ) : signIn ? (
           <ListRow
             title={signInSummary(signIn, t).label}
             description={

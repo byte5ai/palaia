@@ -304,7 +304,9 @@ actions. Errors never render as "No memories yet".
 | A generated default description shown as if the person wrote it | "No description yet — Add one" |
 | "Pick a note from the list" in a memory that has none | "No notes in work yet", how notes get there, and **Connect an AI app** while none is connected |
 
-**Rule 8:** yes — the recall explorer and the review queue are the in-chat apps.
+**Rule 8:** yes for the review queue, a decision with two buttons. No for
+search and recall: their answer is for the assistant, and a panel per lookup
+buries the conversation.
 
 ### 3.5 Settings
 
@@ -330,7 +332,7 @@ dashboard only (§5.7).
 | Surface | In-chat app? | Reasoning |
 |---|---|---|
 | Memories › Needs review | **Yes — first** | Decisions with actions; the phone is where this happens (§5.7) |
-| Memories › Browse (recall) | **Yes** | Explore, then select; only picked notes enter the chat |
+| Memories › Browse (recall) | **No** | The assistant looks up and uses the notes itself; the person reads its answer, not a result list |
 | Overview (hub status) | **Yes** | A welcome panel on the first tool call |
 | Add-ons | Yes | Browse in the chat, install in the dashboard |
 | AI apps › connect | Partly | Adding a second app, not the first |

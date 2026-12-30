@@ -108,6 +108,7 @@ jobs:
               - 'v3/server/src/palaia_hub/market/official.py'
               - 'v3/server/src/palaia_hub/market/curated.py'
               - 'v3/tools/official_catalog.py'
+              - 'v3/tools/catalog_on_published_hub.py'
               - '.github/workflows/v3-*.yml'
 
   python-lint:
@@ -513,12 +514,14 @@ jobs:
   # OFFICIAL_CATALOG_SIGNING_KEY secret and uploads it as the artifact
   # `official-catalog`; the author commits that file and the lane passes.
   # Nothing pushes on its own (v3/tools/README.md, "The official add-on
-  # catalog").
+  # catalog"). Before that, every published stable version has to load the
+  # catalog with its own code: they all read this one file, and a version
+  # that refuses it gets no add-on update anymore (issue #1363).
   official-catalog:
     needs: changes
     if: ${{ needs.changes.outputs.catalog == 'true' }}
     runs-on: ubuntu-24.04
-    # Hang protection only: the lane takes about a minute.
+    # Hang protection only: the lane takes a few minutes.
     timeout-minutes: 10
     permissions:
       contents: read
@@ -552,6 +555,11 @@ jobs:
 
       - name: uv sync
         run: uv sync --all-packages
+
+      - name: every published stable version loads the catalog
+        run: |
+          git fetch --no-tags --depth=1 origin '+refs/tags/v3.*:refs/tags/v3.*'
+          uv run python tools/official_catalog.py published
 
       - name: the catalog is signed and newer than main's
         id: check

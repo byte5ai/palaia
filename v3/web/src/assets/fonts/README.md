@@ -14,8 +14,7 @@ The Inter files and their licence text come from the npm package
 `@fontsource-variable/inter` 5.3.0 (`files/inter-<subset>-wght-<style>.woff2`,
 renamed to `inter-<style>-<subset>.woff2`; `LICENSE`), which repackages the
 Google Fonts subsets of rsms/inter. The docs site carries the same files under
-`v3/site/docs/src/fonts/`, plus the Cyrillic and Vietnamese subsets, and the
-in-chat panels embed the latin file, so every surface renders the same face.
+`v3/site/docs/src/fonts/`, plus the Cyrillic and Vietnamese subsets.
 Days One is byte-identical to the file the palaia website self-hosts. Code uses
 the system monospace stack; no mono font is bundled.
 

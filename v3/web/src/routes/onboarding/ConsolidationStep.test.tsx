@@ -15,6 +15,7 @@ import type {
   SetupStatus,
 } from "../../lib/api/client";
 import { Onboarding } from "./Onboarding";
+import { stepViews } from "./steps";
 
 function setUp(overrides: Partial<SetupStatus> = {}): SetupStatus {
   return {
@@ -30,6 +31,8 @@ function setUp(overrides: Partial<SetupStatus> = {}): SetupStatus {
     configured_mode: "locked",
     configured_sign_in: true,
     configured_issuer: null,
+    dashboard_sign_in: false,
+    configured_dashboard_sign_in: false,
     public_url: null,
     cloud_url_hint: null,
     restart_required: false,
@@ -241,6 +244,21 @@ describe("first-run setup: the tidy-up step", () => {
         schedule: { kind: "weekly", time: "21:30", weekday: 4 },
       },
     });
+  });
+
+  it("is still to do while there is no memory to answer for (issue 1399)", () => {
+    const state = (status: SetupStatus) =>
+      stepViews(status).find((view) => view.id === "consolidation")?.state;
+    expect(state(setUp({ vaults: [], consolidation_unanswered: [] }))).toBe("todo");
+    expect(state(setUp({ consolidation_unanswered: [] }))).toBe("done");
+  });
+
+  it("preselects Don't tidy up after No model, and nothing when a model runs (issue 1399)", async () => {
+    fakeHub(setUp({ skipped: ["model"] }), { modelActive: false });
+    renderWizard();
+
+    expect(await screen.findByRole("radio", { name: /Don't tidy up/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /Save and continue/ })).toBeEnabled();
   });
 
   it("says nothing runs until a model is chosen, and still saves the answer", async () => {

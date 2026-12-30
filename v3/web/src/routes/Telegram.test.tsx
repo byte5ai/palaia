@@ -315,6 +315,9 @@ describe("Telegram screen", () => {
     await screen.findByText(/No bots yet\./);
     expect(screen.getByText(/@BotFather/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a bot" })).toBeInTheDocument();
+    // Without a bot nothing is dropped, and a rule can't be added yet (#1400).
+    expect(screen.getByText(/^Add a bot first\./)).toBeInTheDocument();
+    expect(screen.queryByText("Messages dropped")).not.toBeInTheDocument();
     const guide = screen.getByRole("link", { name: "Setup guide" });
     expect(guide).toHaveAttribute(
       "href",
@@ -961,6 +964,22 @@ describe("editing (issue 463)", () => {
         chats: ["-1001", "@opsroom"],
       }),
     );
+  });
+
+  it("says when the tool sets did not load, and loads them on Try again (#1376)", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(EMPTY_STATUS);
+    const list = vi
+      .spyOn(api, "listGatewayProfiles")
+      .mockRejectedValueOnce(new ApiError("/api/gateway/profiles", 503, undefined));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Let a tool set send" }));
+    expect(await screen.findByText("Couldn't load the tool sets")).toBeInTheDocument();
+    expect(screen.queryByText(/Every tool set can already send/)).not.toBeInTheDocument();
+
+    list.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Every tool set can already send/)).toBeInTheDocument();
   });
 
   it("lists who may send, in plain words", async () => {
