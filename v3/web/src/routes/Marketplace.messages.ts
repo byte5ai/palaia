@@ -177,8 +177,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     colActions: "Actions",
     groupAddons: "Add-ons",
     groupOthers: "Connected directly",
-    updatesSummary: (updates: number) =>
-      updates === 1 ? "1 update available" : `${updates} updates available`,
     addTool: "Add a tool",
     addToolTitle: "Add a tool by its address",
     addToolText: "For a tool that runs an MCP server on the internet. palaia hasn't reviewed it. You install it in the next step.",
@@ -363,8 +361,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     colActions: "Aktionen",
     groupAddons: "Add-ons",
     groupOthers: "Direkt verbunden",
-    updatesSummary: (updates: number) =>
-      updates === 1 ? "1 Update verfügbar" : `${updates} Updates verfügbar`,
     addTool: "Tool hinzufügen",
     addToolTitle: "Tool über seine Adresse hinzufügen",
     addToolText: "Für ein Tool, das einen MCP-Server im Internet anbietet. palaia hat es nicht geprüft. Installiert wird es im nächsten Schritt.",
@@ -550,8 +546,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     colActions: "Acciones",
     groupAddons: "Complementos",
     groupOthers: "Conectados directamente",
-    updatesSummary: (updates: number) =>
-      updates === 1 ? "1 actualización disponible" : `${updates} actualizaciones disponibles`,
     addTool: "Añadir una herramienta",
     addToolTitle: "Añadir una herramienta por su dirección",
     addToolText:
@@ -735,8 +729,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     colActions: "Actions",
     groupAddons: "Modules",
     groupOthers: "Connectés directement",
-    updatesSummary: (updates: number) =>
-      updates < 2 ? `${updates} mise à jour disponible` : `${updates} mises à jour disponibles`,
     addTool: "Ajouter un outil",
     addToolTitle: "Ajouter un outil par son adresse",
     addToolText:
@@ -923,8 +915,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     colActions: "Azioni",
     groupAddons: "Componenti aggiuntivi",
     groupOthers: "Collegati direttamente",
-    updatesSummary: (updates: number) =>
-      updates === 1 ? "1 aggiornamento disponibile" : `${updates} aggiornamenti disponibili`,
     addTool: "Aggiungi uno strumento",
     addToolTitle: "Aggiungi uno strumento tramite il suo indirizzo",
     addToolText:

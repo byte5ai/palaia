@@ -22,6 +22,7 @@ capability a user would notice.
   under Advanced.
 - **A Telegram rule for all AI apps reaches them.** Before, it was saved but delivered
   only with the message type "broadcast".
+- **Add-ons › Installed** has no heading above the add-ons when nothing else is listed.
 
 ## 3.1.0-rc7 — 2026-12-29
 
