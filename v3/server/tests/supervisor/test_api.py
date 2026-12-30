@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from palaia_hub.market.install import _T as install_texts
+from palaia_hub.market.install import _reason
 from palaia_hub.market.supervisor_client import (
     IMAGE_PULL_FAILED,
     SupervisorBusy,
@@ -420,5 +422,9 @@ async def test_an_older_supervisor_reports_no_memory_and_refuses_a_limit(tmp_pat
     assert await client.memory() is None
     await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
     assert "memory_mb" not in bodies[0]
-    with pytest.raises(SupervisorRequestError, match="Update palaia"):
+    with pytest.raises(SupervisorRequestError, match="Update palaia") as refused:
         await client.apply("phone", AddonSpec(image=IMAGE, port=8000, memory_mb=2048))
+    # #1354: inside the install's sentence, both in the reader's language.
+    text = install_texts.later("could_not_start", name="phone", reason=_reason(refused.value))
+    said = text.render("fr")
+    assert "n'a pas pu être démarré" in said and "trop ancien" in said

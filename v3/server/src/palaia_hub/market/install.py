@@ -2160,7 +2160,9 @@ async def _start_and_wait(
     try:
         status = await runtime.apply(addon_key, spec, volume=record.volume, owner=record.entry_id)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
-        raise MarketInstallError(_T.later("could_not_start", name=name, reason=str(exc))) from exc
+        raise MarketInstallError(
+            _T.later("could_not_start", name=name, reason=_reason(exc))
+        ) from exc
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
@@ -2194,8 +2196,14 @@ async def _start_and_wait(
             status = await runtime.status(addon_key)
         except (SupervisorUnavailable, SupervisorRequestError) as exc:
             raise MarketInstallError(
-                _T.later("could_not_start", name=name, reason=str(exc))
+                _T.later("could_not_start", name=name, reason=_reason(exc))
             ) from exc
+
+
+def _reason(exc: Exception) -> object:
+    """What ``exc`` says, kept as a text of the message catalogue where it is
+    one: the refusal may be read later in another language (#1354)."""
+    return exc.reason if isinstance(exc, SupervisorRequestError) else str(exc)
 
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
@@ -5408,7 +5416,7 @@ class InstallService:
             env = await self.route_provider.addon_route_env(addon_key, mode)
         except Exception as exc:  # noqa: BLE001 - the provider's own plain words
             raise MarketInstallError(
-                _T.later("could_not_start", name=name, reason=str(exc))
+                _T.later("could_not_start", name=name, reason=_reason(exc))
             ) from exc
         base = spec.model_dump(exclude={"route"})
         try:
