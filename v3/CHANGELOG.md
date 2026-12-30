@@ -46,6 +46,9 @@ capability a user would notice.
   at a time.
 - **`palaia backup` works while palaia is stopped.**
 - **Hubs on 3.0.x can load the official add-on catalog again.**
+- **Browser 0.2.1** gives your AI app the content of a page again when it opens one or
+  clicks. **Phone 0.0.1-beta.7** greets ChatGPT in the test call instead of playing a
+  tone, so ChatGPT has something to answer.
 
 ## 3.1.0-rc8 — 2026-12-30
 
