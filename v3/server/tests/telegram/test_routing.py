@@ -9,8 +9,11 @@ below, asserted end to end through the service against the fake Bot API.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from palaia_hub.agents.texts import T as AGENT_TEXTS
 from palaia_hub.telegram.models import TelegramSettings
 from palaia_hub.telegram.routing import RoutingTable
 from palaia_hub.telegram.service import EVENT_DROPPED, EVENT_RECEIVED, EVENT_ROUTED, TelegramService
@@ -199,3 +202,31 @@ async def test_only_an_event_route_puts_the_text_on_the_bus(
         {**routed[0], "label": "ops", "text": "hello"}
     ]  # the label and the text are both there
     assert bus.named(EVENT_RECEIVED)[0].get("text") is None
+
+
+@pytest.mark.anyio
+async def test_messages_given_up_later_are_not_delivered_and_their_sender_is_told_once(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """An agent switched off or deleted while two messages waited for it:
+    both said "Delivered", and who wrote them heard nothing."""
+    ada = {"id": 7, "first_name": "Ada", "language_code": "de"}
+    for number in (1, 2):
+        outcome = await service.handle_update(
+            "support", message_update(number, chat_id=-1001, message_id=number, sender=ada)
+        )
+        assert outcome.delivered and outcome.message is not None
+        service.refuse_later(
+            outcome.message,
+            AGENT_TEXTS.later("msg_no_agent", name="watcher"),
+            AGENT_TEXTS.later("chat_off", name="watcher"),
+        )
+    async with asyncio.timeout(2):
+        while not api.sent:
+            await asyncio.sleep(0)
+    await service.aclose()
+
+    assert [entry.delivered for entry in service.recent_messages()] == [False, False]
+    assert [(sent["chat_id"], sent["text"], sent["reply_to_message_id"]) for sent in api.sent] == [
+        ("-1001", "watcher ist gerade ausgeschaltet.", 1)
+    ]

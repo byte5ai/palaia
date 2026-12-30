@@ -36,6 +36,7 @@ credential.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections import OrderedDict, deque
@@ -641,6 +642,8 @@ class TelegramService:
         # only, gone on restart — ADR-006's "no message store" holds.
         self._last_update_at: dict[str, float] = {}
         self._recent: deque[RecentMessage] = deque(maxlen=DEFAULT_RECENT_SIZE)
+        #: Answers of :meth:`refuse_later` on their way to Telegram.
+        self._answers: set[asyncio.Task[None]] = set()
         # Issue #494: the Claude Code sessions a `kind: session` route hands
         # messages to. In memory, like the recent list.
         self._channels = (
@@ -1063,7 +1066,7 @@ class TelegramService:
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
 
         async def failed(reason: str | Text) -> None:
-            self.refuse_later(message.bot, message.chat_id, message.message_id, reason)
+            self.refuse_later(message, reason)
             if name not in self._failing_targets:
                 self._failing_targets.add(name)
                 self._notify_owner(_T.later("target_failing", target=name), reason)
@@ -1157,11 +1160,20 @@ class TelegramService:
                 exc,
             )
 
-    def refuse_later(self, bot: str, chat_id: int, message_id: int, reason: str | Text) -> None:
+    def refuse_later(
+        self, message: InboundMessage, reason: str | Text, answer: Text | None = None
+    ) -> None:
         """A message handed on before was not delivered after all (issue
-        #1387): the recent list says so, with the reason."""
+        #1387): the recent list says so, with the reason, and who wrote is
+        told ``answer`` in the chat. That is sent in the background: what
+        gave the message up does not wait for Telegram."""
+        if answer is not None:
+            task = asyncio.create_task(self._tell_chat(message, answer))
+            self._answers.add(task)
+            task.add_done_callback(self._answers.discard)
+        where = (message.bot, message.chat_id, message.message_id)
         for entry in reversed(self._recent):
-            if (entry.bot, entry.chat_id, entry.message_id) == (bot, chat_id, message_id):
+            if (entry.bot, entry.chat_id, entry.message_id) == where:
                 entry.delivered = False
                 entry.explain(_clipped(reason))
                 self._emit(
@@ -1174,6 +1186,13 @@ class TelegramService:
                     },
                 )
                 return
+
+    async def aclose(self) -> None:
+        """Drop the answers that are still on their way."""
+        answers = list(self._answers)
+        for task in answers:
+            task.cancel()
+        await asyncio.gather(*answers, return_exceptions=True)
 
     def _notify_owner(self, title: Text, body: str | Text) -> None:
         if self.notify is None:
