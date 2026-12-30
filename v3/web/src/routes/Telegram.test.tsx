@@ -708,7 +708,7 @@ describe("editing (issue 463)", () => {
     fireEvent.blur(senders);
     expect(screen.getByText(/numbers, separated by commas/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
-    fireEvent.change(senders, { target: { value: "7, 42" } });
+    fireEvent.change(senders, { target: { value: "7, 42, 7" } });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
     await waitFor(() =>
@@ -802,6 +802,13 @@ describe("editing (issue 463)", () => {
     fireEvent.blur(typed);
     expect(screen.getByText(/or a public @name\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    // Issue 1362: "*" would mean every chat, 20 digits are no chat, and an
+    // empty field says what is missing.
+    fireEvent.change(typed, { target: { value: "*" } });
+    expect(typed).toHaveValue("");
+    expect(screen.getByText(/or a public @name\./)).toBeInTheDocument();
+    fireEvent.change(typed, { target: { value: "-10012345678901234567" } });
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
     fireEvent.change(typed, { target: { value: "-1009" } });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
     await waitFor(() =>
@@ -854,6 +861,26 @@ describe("editing (issue 463)", () => {
         expect.objectContaining({ destination: { kind: "agent", agents: ["support"] } }),
       ),
     );
+  });
+
+  it("says that a list could not be loaded instead of calling it empty (issue 1362)", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    const agents = vi.spyOn(api, "listAgents").mockRejectedValue(new ApiError("/x", 503, { detail: "busy" }));
+    const targets = vi.spyOn(api, "listTargets").mockRejectedValue(new ApiError("/x", 503, { detail: "busy" }));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "agent" } });
+    expect(await screen.findByText(/couldn't load the choices/)).toBeInTheDocument();
+    expect(screen.queryByText("There is no palaia agent yet.")).toBeNull();
+    agents.mockResolvedValue([{ agent: { name: "research" } } as AgentView]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText("Agent")).toHaveValue("research");
+
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "target" } });
+    expect(await screen.findByText(/couldn't load the choices/)).toBeInTheDocument();
+    targets.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("There is no external agent yet.")).toBeInTheDocument();
   });
 
   it("leads to creating an agent when there is none", async () => {

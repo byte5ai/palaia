@@ -26,13 +26,14 @@ import {
   useToast,
 } from "../components";
 import type { AutomationInfo, CreatedHook, DeadLetter, HookInfo, TargetInfo } from "../lib/api/client";
-import { api, ApiError } from "../lib/api/client";
+import { api } from "../lib/api/client";
 import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import { exactTime, shortDate, timeAgo } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
+import { type Load, useList } from "../lib/useList";
 import { useTabParam } from "../lib/useTabParam";
 import { CopyIcon, LinkIcon, TrashIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
@@ -45,33 +46,6 @@ const EVENTS_ADDRESS_EXAMPLE = "https://example.com/palaia-events";
 
 const VIEWS = ["automations", "targets", "webhooks"] as const;
 type View = (typeof VIEWS)[number];
-
-/** A list that is loading, ready, turned off on this server (404) or
- * failed — with the failure's own words. */
-type Load<T> = { data: T | null; state: "loading" | "ready" | "off" | "error"; error: string | null };
-
-/** `active` false holds the first load back until the list's tab is opened. */
-function useList<T>(load: () => Promise<T>, active = true): [Load<T>, () => void] {
-  const [value, setValue] = useState<Load<T>>({ data: null, state: "loading", error: null });
-  const refresh = useCallback(() => {
-    load()
-      .then((data) => setValue({ data, state: "ready", error: null }))
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 404) {
-          setValue({ data: null, state: "off", error: null });
-          return;
-        }
-        // Issue 378: any other failure is said, never shown as empty.
-        setValue((prev) => ({ data: prev.data, state: "error", error: describeApiError(err) }));
-      });
-    // `load` is a stable module-level call in both uses below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (active) refresh();
-  }, [active, refresh]);
-  return [value, refresh];
-}
 
 function HookRow({
   hook,

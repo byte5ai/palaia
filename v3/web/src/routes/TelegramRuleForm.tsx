@@ -4,10 +4,11 @@
  * wrote to the bot, the palaia agents, the open Claude Code sessions, the AI
  * apps. Typing is left for what palaia has not seen yet.
  */
-import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   Button,
+  ChoicesPending,
   Disclosure,
   Field,
   IconButton,
@@ -19,21 +20,22 @@ import {
   wholeNumber,
 } from "../components";
 import type {
-  TargetInfo,
   TelegramBotStatus,
   TelegramChannelSession,
   TelegramDestination,
   TelegramDestinationKind,
   TelegramMessageType,
-  TelegramRecentMessage,
   TelegramRouteInput,
   TelegramStatus,
   TelegramUrgency,
 } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
+import { isPending, type Load, useList } from "../lib/useList";
 import { TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
+import { ChatField, Choice, Options } from "./TelegramChatField";
+import { byNumber, chatsOf, EVERY, isChat } from "./telegramChats";
 import { telegramRuleMessages } from "./TelegramRule.messages";
 import { MessengerRecipient } from "./MessengerRecipient";
 import { isGroup, namesSomebody } from "./MessengerRecipient.messages";
@@ -41,15 +43,10 @@ import { parseSenders, telegramSendersMessages } from "./TelegramSenders.message
 import { SessionFields } from "./TelegramSession";
 import { DEFAULT_CHANNEL } from "./telegramSessionNames";
 
-/** The routing wildcard: every chat the bot receives from, or every AI app. */
-const EVERY = "*";
-/** The choice that opens the text field; no chat or session is called so. */
+/** The choice that opens the fields to type a session; none is called so. */
 const OTHER = " other";
 /** How many calls a rule makes to an external agent per hour unless told otherwise. */
 const DEFAULT_TARGET_CALLS = 20;
-/** What the hub accepts as a chat: a numeric id or a public name. */
-const CHAT_RE = /^(-?[1-9]\d*|@[A-Za-z0-9_]{5,32})$/;
-
 /** The rule being written: a fresh one (possibly started from a dropped
  * message), or an existing one addressed by its bot and chat. */
 export interface RouteDraft {
@@ -58,112 +55,6 @@ export interface RouteDraft {
   chat: string;
   destination: TelegramDestination;
   senders: number[];
-}
-
-interface Option {
-  value: string;
-  label: string;
-}
-
-function Options({ options }: { options: Option[] }) {
-  return options.map((option) => (
-    <option key={option.value} value={option.value}>
-      {option.label}
-    </option>
-  ));
-}
-
-function Choice({
-  label,
-  hint,
-  value,
-  onValue,
-  children,
-}: {
-  label: string;
-  hint?: ReactNode;
-  value: string;
-  onValue: (value: string) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <Field label={label} hint={hint} controlId={id}>
-      <select id={id} className="input" value={value} onChange={(event) => onValue(event.target.value)}>
-        {children}
-      </select>
-    </Field>
-  );
-}
-
-/** Choose one that palaia knows, or "Another…" and type it. */
-function KnownOrTyped({
-  label,
-  hint,
-  every,
-  known,
-  knownLabel,
-  other,
-  typedLabel,
-  placeholder,
-  convert,
-  problem,
-  value,
-  onValue,
-}: {
-  label: string;
-  hint?: string;
-  every: string;
-  known: Option[];
-  knownLabel?: string;
-  other: string;
-  typedLabel: string;
-  placeholder: string;
-  convert?: (raw: string) => string;
-  problem?: (value: string) => ReactNode;
-  value: string;
-  onValue: (value: string) => void;
-}) {
-  const [typing, setTyping] = useState(false);
-  // What a rule names although palaia has not seen it stays choosable, so
-  // editing the rule never silently points it elsewhere.
-  const all =
-    typing || value === "" || value === EVERY || known.some((option) => option.value === value)
-      ? known
-      : [{ value, label: value }, ...known];
-  return (
-    <>
-      <Choice
-        label={label}
-        hint={hint}
-        value={typing ? OTHER : value}
-        onValue={(next) => {
-          setTyping(next === OTHER);
-          onValue(next === OTHER ? "" : next);
-        }}
-      >
-        <option value={EVERY}>{every}</option>
-        {knownLabel && all.length > 0 ? (
-          <optgroup label={knownLabel}>
-            <Options options={all} />
-          </optgroup>
-        ) : (
-          <Options options={all} />
-        )}
-        <option value={OTHER}>{other}</option>
-      </Choice>
-      {typing ? (
-        <RestrictedInput
-          label={typedLabel}
-          placeholder={placeholder}
-          convert={convert}
-          problem={problem}
-          value={value}
-          onValue={onValue}
-        />
-      ) : null}
-    </>
-  );
 }
 
 /** What is missing is created in a tab of its own, so the half-filled rule
@@ -182,38 +73,12 @@ function Missing({ label, text, to, action }: { label: string; text: string; to:
   );
 }
 
-/** The chats that wrote to `bot`, newest first. A rule names a chat by its
- * number; the public name is only what a person reads, because it can move to
- * somebody else (issue 1391). */
-function chatsOf(recent: TelegramRecentMessage[], bot: string, named: (type: string, chat: string) => string): Option[] {
-  const found = new Map<string, string>();
-  for (const entry of recent) {
-    if (entry.bot !== bot) continue;
-    const id = String(entry.chat_id);
-    if (!found.has(id)) found.set(id, named(entry.chat_type, entry.chat_username ? `@${entry.chat_username}` : id));
-  }
-  return [...found].map(([value, label]) => ({ value, label }));
-}
-
-/** The number of the chat a rule goes by its public name for, if exactly one
- * chat that wrote to the bot had that name; else `chat` as it is. */
-function byNumber(recent: TelegramRecentMessage[], bot: string, chat: string): string {
-  if (!chat.startsWith("@")) return chat;
-  const name = chat.slice(1).toLowerCase();
-  const ids = new Set(
-    recent
-      .filter((entry) => entry.bot === bot && entry.chat_username?.toLowerCase() === name)
-      .map((entry) => String(entry.chat_id)),
-  );
-  return ids.size === 1 ? [...ids][0]! : chat;
-}
-
 const sessionKey = (profile: string, name: string) => `${profile}/${name}`;
 
 export function TelegramRuleForm({
   draft,
   status,
-  agents,
+  agents: loadedAgents,
   grantedProfiles,
   explain,
   onReturn,
@@ -223,7 +88,7 @@ export function TelegramRuleForm({
   draft: RouteDraft;
   status: TelegramStatus;
   /** The names of the palaia agents. */
-  agents: string[];
+  agents: Load<string[]>;
   /** Tool sets with a send permission: only their sessions can receive (issue 494). */
   grantedProfiles: string[];
   explain: (error: unknown) => string;
@@ -254,7 +119,9 @@ export function TelegramRuleForm({
   const [targetCalls, setTargetCalls] = useState(
     String(start.max_calls_per_hour ?? DEFAULT_TARGET_CALLS),
   );
-  const [targets, setTargets] = useState<TargetInfo[] | null>(null);
+  const agents = loadedAgents.data ?? [];
+  const [loadedTargets, loadTargets] = useList(() => api.listTargets(), kind === "target");
+  const targets = loadedTargets.data ?? [];
   const [senders, setSenders] = useState(draft.senders.join(", "));
   const senderIds = parseSenders(senders);
   const [saving, setSaving] = useState(false);
@@ -272,9 +139,8 @@ export function TelegramRuleForm({
   const sessionOpen = open.some((s) => s.name === channel && s.profile === profile);
   const typedSession = typingSession || !sessionOpen;
 
-  const [returned, setReturned] = useState(0);
   const back = useEffectEvent(() => {
-    setReturned((count) => count + 1);
+    if (kind === "target") loadTargets();
     onReturn();
   });
   useEffect(() => {
@@ -282,19 +148,6 @@ export function TelegramRuleForm({
     window.addEventListener("focus", listener);
     return () => window.removeEventListener("focus", listener);
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (kind === "target") {
-      api
-        .listTargets()
-        .then((list) => !cancelled && setTargets(list))
-        .catch(() => !cancelled && setTargets([]));
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, returned]);
 
   const kinds: { value: TelegramDestinationKind; label: string; hint: string }[] = [
     { value: "agent", label: t.agent, hint: t.agentHint },
@@ -313,12 +166,12 @@ export function TelegramRuleForm({
   const rows = chosenAgents.length > 0 ? chosenAgents : agents.slice(0, 1);
   const free = agents.filter((name) => !rows.includes(name));
   const vaults = vault && !status.vaults.includes(vault) ? [...status.vaults, vault] : status.vaults;
-  const target = targets?.find((info) => info.target.name === targetName) ?? null;
+  const target = targets.find((info) => info.target.name === targetName) ?? null;
   const group = isGroup(to);
   // An older rule may look for several AI apps by a word of its own.
   const ownGroup = start.message_type === "broadcast" && to === start.to;
   const sentAs = group ? "broadcast" : messageType === "broadcast" && !ownGroup ? "inform" : messageType;
-  const chatValid = chat === EVERY || CHAT_RE.test(chat);
+  const chatValid = chat === EVERY || isChat(chat);
 
   function destination(): TelegramDestination {
     switch (kind) {
@@ -377,17 +230,10 @@ export function TelegramRuleForm({
       <Choice label={t.bot} value={bot} onValue={setBot}>
         <Options options={status.bots.map((b: TelegramBotStatus) => ({ value: b.key, label: b.label }))} />
       </Choice>
-      <KnownOrTyped
-        label={t.chat}
+      <ChatField
         hint={chat === EVERY ? t.everyChatHint : chat.startsWith("@") && chat === draft.original?.chat ? t.byName : undefined}
         every={t.everyChat}
         known={chatsOf(status.recent, bot, t.chatNamed)}
-        knownLabel={t.wroteToBot}
-        other={t.otherChat}
-        typedLabel={t.chatField}
-        placeholder="-1001234567890"
-        convert={(raw) => raw.replace(/\s+/g, "")}
-        problem={(value) => (CHAT_RE.test(value) ? undefined : t.chatInvalid)}
         value={chat}
         onValue={setChat}
       />
@@ -400,7 +246,9 @@ export function TelegramRuleForm({
         <Options options={kinds} />
       </Choice>
 
-      {kind === "agent" && rows.length === 0 ? (
+      {kind === "agent" && rows.length === 0 && isPending(loadedAgents) ? (
+        <ChoicesPending label={t.agentField} load={loadedAgents} onRetry={onReturn} />
+      ) : kind === "agent" && rows.length === 0 ? (
         <Missing label={t.agentField} text={t.noAgents} to="/agents" action={t.createAgent} />
       ) : null}
       {kind === "agent" && rows.length > 0 ? (
@@ -483,7 +331,9 @@ export function TelegramRuleForm({
         />
       ) : null}
 
-      {kind === "target" && targets?.length === 0 ? (
+      {kind === "target" && isPending(loadedTargets) ? (
+        <ChoicesPending label={t.target} load={loadedTargets} onRetry={loadTargets} />
+      ) : kind === "target" && targets.length === 0 ? (
         <Missing
           label={t.target}
           text={t.noTargets}
@@ -491,7 +341,7 @@ export function TelegramRuleForm({
           action={t.createTarget}
         />
       ) : null}
-      {kind === "target" && targets?.length !== 0 ? (
+      {kind === "target" && targets.length > 0 ? (
         <Choice
           label={t.target}
           hint={target ? (target.capabilities.can_reply ? t.targetReplies : t.targetNoReply) : undefined}
@@ -500,7 +350,7 @@ export function TelegramRuleForm({
         >
           <option value="">{t.chooseTarget}</option>
           <Options
-            options={(targets ?? []).map((info) => ({
+            options={targets.map((info) => ({
               value: info.target.name,
               label: info.target.label || info.target.name,
             }))}

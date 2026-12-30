@@ -11,6 +11,7 @@
 import { useEffect, useId, useState } from "react";
 
 import {
+  ChoicesPending,
   Button,
   ConfirmDialog,
   Dialog,
@@ -40,6 +41,7 @@ import { api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
+import { isPending, type Load, useList } from "../lib/useList";
 import { AutomationsIcon, TrashIcon } from "../shell/icons";
 import { automationEditorMessages } from "./AutomationEditor.messages";
 import { MessengerRecipient } from "./MessengerRecipient";
@@ -148,6 +150,8 @@ function recipesFor(t: EditorTexts): Recipe[] {
   ];
 }
 
+const agentNames = () => api.listAgents().then((list) => list.map((view) => view.agent.name));
+
 function defaultActionFor(kind: AutomationAction["kind"]): AutomationAction {
   if (kind === "memory_write") {
     return { kind, vault: "", what_it_concerns_template: "", why_keep_template: "", content_template: "" };
@@ -208,10 +212,10 @@ function ActionFields({
 }: {
   action: AutomationAction;
   memories: string[] | null;
-  /** The agent targets, `null` until they are loaded (or when they cannot be). */
-  targets: TargetInfo[] | null;
-  /** The palaia agents' names, `null` likewise. */
-  agents: string[] | null;
+  /** The agent targets, and how to load them again. */
+  targets: [Load<TargetInfo[]>, () => void];
+  /** The palaia agents' names, likewise. */
+  agents: [Load<string[]>, () => void];
   onChange: (action: AutomationAction) => void;
 }) {
   const t = useMessages(automationEditorMessages);
@@ -224,18 +228,22 @@ function ActionFields({
   if (action.kind === "target" || action.kind === "agent") {
     const choices =
       action.kind === "target"
-        ? (targets ?? []).map((info) => ({
+        ? (targets[0].data ?? []).map((info) => ({
             value: info.target.name,
             label: info.target.label || info.target.name,
           }))
-        : (agents ?? []).map((name) => ({ value: name, label: name }));
+        : (agents[0].data ?? []).map((name) => ({ value: name, label: name }));
     const chosen = action.kind === "target" ? action.target : action.agent;
     const none = action.kind === "target" ? t.noTargets : t.noAgents;
-    const loaded = action.kind === "target" ? targets !== null : agents !== null;
+    const [load, reload] = action.kind === "target" ? targets : agents;
+    const label = action.kind === "target" ? t.targetField : t.agentField;
     return (
       <div className="stack stack--4">
-        <Field label={action.kind === "target" ? t.targetField : t.agentField} controlId={choiceId}>
-          {loaded && choices.length === 0 ? (
+        {isPending(load) ? (
+          <ChoicesPending label={label} load={load} onRetry={reload} />
+        ) : (
+        <Field label={label} controlId={choiceId}>
+          {choices.length === 0 ? (
             <span className="t-sm t-muted">{none}</span>
           ) : (
             <select
@@ -261,6 +269,7 @@ function ActionFields({
             </select>
           )}
         </Field>
+        )}
         <Field label={t.textToSend} hint={t.textToSendHint} controlId={textId}>
           <textarea
             id={textId}
@@ -555,11 +564,11 @@ export function AutomationDialog({
     prefill?.action ?? defaultActionFor("notification"),
   );
   const [memories, setMemories] = useState<string[] | null>(null);
-  const [targets, setTargets] = useState<TargetInfo[] | null>(null);
-  const [agents, setAgents] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const actionKind = action.kind;
+  // What an action can pick from is fetched when it is first chosen.
+  const targets = useList(() => api.listTargets(), open && action.kind === "target");
+  const agents = useList(agentNames, open && action.kind === "agent");
 
   useEffect(() => {
     if (!open) return;
@@ -576,39 +585,6 @@ export function AutomationDialog({
       cancelled = true;
     };
   }, [open]);
-
-  // What an action can pick from is fetched when it is first chosen.
-  useEffect(() => {
-    if (!open || actionKind !== "target" || targets !== null) return;
-    let cancelled = false;
-    api
-      .listTargets()
-      .then((list) => {
-        if (!cancelled) setTargets(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTargets([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, actionKind, targets]);
-
-  useEffect(() => {
-    if (!open || actionKind !== "agent" || agents !== null) return;
-    let cancelled = false;
-    api
-      .listAgents()
-      .then((list) => {
-        if (!cancelled) setAgents(list.map((view) => view.agent.name));
-      })
-      .catch(() => {
-        if (!cancelled) setAgents([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, actionKind, agents]);
 
   async function submit() {
     setError(null);

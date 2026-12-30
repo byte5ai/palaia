@@ -29,7 +29,34 @@ export function toNumberText(raw: string): string {
 
 /** Whether `text` is an amount of 0 or more, with at most one decimal point or comma. */
 export function isAmount(text: string): boolean {
-  return /^(\d+([.,]\d*)?|[.,]\d+)$/.test(text.trim());
+  return /^(\d+([.,]\d*)?|[.,]\d+)$/.test(text.trim()) && twoAmounts(text) === null;
+}
+
+/** The two readings of an amount such as "1,000", where the separator can
+ * mark thousands or decimals (issue 1362); `null` when there is only one. */
+export function twoAmounts(text: string): { whole: string; decimal: string } | null {
+  const found = /^([1-9]\d{0,2})([.,])(\d{3})$/.exec(text.trim());
+  if (!found) return null;
+  const [, front, separator, back] = found as unknown as [string, string, string, string];
+  // Never three digits again, or the suggestion would be asked about too.
+  const digits = back.replace(/0$/, "");
+  return {
+    whole: front + back,
+    decimal: `${front}${separator}${digits.length === 3 ? `${digits}0` : digits}`,
+  };
+}
+
+/** The amount in `text`: `null` when it is empty, `NaN` when it is none. */
+export function amountOf(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return isAmount(trimmed) ? Number(trimmed.replace(",", ".")) : Number.NaN;
+}
+
+/** `value` as an amount field shows it, never in a way it would ask about. */
+export function amountText(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  return twoAmounts(String(value))?.decimal ?? String(value);
 }
 
 /** The whole number in `text` if it lies between `min` and `max`, else `null`. */

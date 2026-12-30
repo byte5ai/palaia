@@ -28,7 +28,7 @@
  * (system.md §0). The status read never reaches Telegram; "Check
  * connection" is the one thing on this screen that does.
  */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import type { BadgeVariant, Column } from "../components";
@@ -77,6 +77,8 @@ import {
 import { EditIcon, TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
+import { useList } from "../lib/useList";
+import { EVERY } from "./telegramChats";
 import { telegramSessionMessages } from "./TelegramSession.messages";
 import { recipientName } from "./MessengerRecipient.messages";
 import { type RouteDraft, TelegramRuleForm } from "./TelegramRuleForm";
@@ -88,8 +90,7 @@ import { telegramSendersMessages } from "./TelegramSenders.messages";
 const SETUP_GUIDE_URL =
   "https://github.com/byte5ai/palaia/blob/main/v3/docs/telegram.md";
 
-/** The routing wildcard: every chat the bot receives from. */
-const EVERY = "*";
+const agentNames = () => api.listAgents().then((list) => list.map((view) => view.agent.name));
 
 type T = (typeof telegramMessages)["byLocale"]["en"];
 
@@ -1042,14 +1043,7 @@ export function Telegram() {
   }, [activity]);
 
   // Whom a rule can hand a chat to. Without the list the form says so.
-  const [agents, setAgents] = useState<string[]>([]);
-  const loadAgents = useCallback(() => {
-    api
-      .listAgents()
-      .then((list) => setAgents(list.map((view) => view.agent.name)))
-      .catch(() => {});
-  }, []);
-  useEffect(loadAgents, [loadAgents]);
+  const [agents, loadAgents] = useList(agentNames);
 
   const bots = status?.bots ?? [];
   const labels = new Map(bots.map((bot) => [bot.key, bot.label]));
@@ -1060,8 +1054,8 @@ export function Telegram() {
       original: null,
       bot,
       chat,
-      destination: agents.length
-        ? { kind: "agent", agents: [agents[0]!] }
+      destination: agents.data?.length
+        ? { kind: "agent", agents: [agents.data[0]!] }
         : status?.vaults.length
           ? { kind: "inbox", vault: status.vaults[0] }
           : { kind: "event" },

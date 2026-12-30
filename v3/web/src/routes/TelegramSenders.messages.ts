@@ -52,12 +52,11 @@ export const telegramSendersMessages = defineMessages("telegramSenders", {
 });
 
 /** The editor's text as user ids, or `null` when something in it is not
- * one. Empty text is the empty list: everyone in the chat. */
+ * one. Empty text is the empty list: everyone in the chat. A person named
+ * twice counts once (issue 1362). */
 export function parseSenders(text: string): number[] | null {
-  const items = text
-    .split(/[\s,]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (!items.every((item) => /^[1-9][0-9]*$/.test(item))) return null;
-  return items.map(Number);
+  const items = text.split(/[\s,]+/).filter(Boolean);
+  const ids = items.map(Number);
+  if (!items.every((item, at) => /^[1-9][0-9]*$/.test(item) && Number.isSafeInteger(ids[at]))) return null;
+  return [...new Set(ids)];
 }
