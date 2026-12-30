@@ -14,16 +14,26 @@ compared for equality only: a similar title or text recognises nothing.
 
 An item without an id of its own goes by its path or file name, which a move
 or a new export changes. :func:`moved` finds its note by what it says: the
-same title and the same text (issue #1339).
+same title and the same text (issue #1339), unless its creation time or its
+tags say that it is another one (issue #1421).
 """
 
 from __future__ import annotations
 
 from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from .compose import IMPORTED_ROOT, INBOX_ROOT, content_digest, permalink_identity
+from palaia_hub.vault import frontmatter as fm
+
+from .compose import (
+    IMPORTED_ROOT,
+    INBOX_ROOT,
+    content_digest,
+    one_word_tags,
+    permalink_identity,
+)
+from .timestamps import normalize_time
 
 if TYPE_CHECKING:
     from palaia_hub.vault.engine import VaultEngine
@@ -181,24 +191,42 @@ class Movable(Protocol):
     def properties_digest(self) -> str | None: ...
     @property
     def unlinked_digest(self) -> str | None: ...
+    @property
+    def created(self) -> str | None: ...
+    @property
+    def created_stated(self) -> bool: ...
+    @property
+    def tags(self) -> frozenset[str]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Moved:
+    """What :func:`moved` found."""
+
+    #: Position of an item -> the permalink of the note it was imported as.
+    known: Mapping[int, str]
+    #: Those of them that only title and text speak for: they can be another
+    #: note that says the same.
+    unsure: frozenset[int]
 
 
 def moved(
     engine: VaultEngine, source: str, items: Mapping[int, Movable], taken: Container[str]
-) -> dict[int, str]:
-    """Position of each of ``items`` that ``source`` imported before from
-    another place -> the permalink of its note.
+) -> Moved:
+    """Each of ``items`` that ``source`` imported before from another place.
 
     ``taken`` are the notes other items of this run were imported as: two
     different notes that say the same are both in the source, so both come
-    in. Each note is found for one item only, for the same reason.
+    in. Each note is found for one item only, for the same reason. An item
+    whose time or tags are a note's goes before one that has neither.
     """
     wanted: dict[tuple[Destination, str], list[int]] = {}
     for index, item in items.items():
         wanted.setdefault((item.destination, item.title), []).append(index)
     found: dict[int, str] = {}
+    possible: list[tuple[str, list[int]]] = []
     if not wanted:
-        return found
+        return Moved(found, frozenset())
     for path, entry in sorted(engine.catalog.items()):
         permalink = entry.permalink
         if permalink is None or permalink in taken or permalink_identity(permalink) is None:
@@ -225,10 +253,48 @@ def moved(
             continue
         meta = note.frontmatter.get("import")
         recorded = meta if isinstance(meta, Mapping) else {}
-        same = next((i for i in sorted(waiting) if _says(items[i], recorded, note.body)), None)
+        alike = [
+            (index, _same_origin(items[index], recorded, note.frontmatter))
+            for index in sorted(waiting)
+            if _says(items[index], recorded, note.body)
+        ]
+        same = next((index for index, origin in alike if origin == "same"), None)
         if same is not None:
             found[same] = permalink
-    return found
+        elif unsure := [index for index, origin in alike if origin == "unknown"]:
+            possible.append((permalink, unsure))
+    guessed: set[int] = set()
+    for permalink, candidates in possible:
+        guess = next((index for index in candidates if index not in found), None)
+        if guess is not None:
+            found[guess] = permalink
+            guessed.add(guess)
+    return Moved(found, frozenset(guessed))
+
+
+def tag_set(frontmatter: Mapping[str, Any]) -> frozenset[str]:
+    """The tags of a note to compare, without the one every capture has."""
+    tags = one_word_tags(fm.string_list(frontmatter.get("tags")))
+    return frozenset(tag.casefold() for tag in tags) - {"inbox"}
+
+
+def _same_origin(
+    item: Movable, recorded: Mapping[str, Any], frontmatter: Mapping[str, Any]
+) -> Literal["same", "other", "unknown"]:
+    """Whether a note that says what ``item`` says was made from it, by the
+    time it was created and its tags, where both have them. A time taken from
+    a file changes with a copy: another one says nothing."""
+    tags = tag_set(frontmatter)
+    both_tagged = bool(tags and item.tags)
+    if both_tagged and tags != item.tags:
+        return "other"
+    created, _ = normalize_time(frontmatter.get("created"))
+    if created is not None and item.created is not None:
+        if created == item.created:
+            return "same"
+        if item.created_stated and "created_from" not in recorded:
+            return "other"
+    return "same" if both_tagged else "unknown"
 
 
 def _says(item: Movable, recorded: Mapping[str, Any], body: str) -> bool:
@@ -312,10 +378,12 @@ def _ends(addresses: Iterable[str], lengths: Iterable[int]) -> set[str]:
 
 __all__ = [
     "EarlierNote",
+    "Moved",
     "Recognisable",
     "earlier_notes",
     "filed_since",
     "moved",
     "recognise",
     "renamed_links",
+    "tag_set",
 ]

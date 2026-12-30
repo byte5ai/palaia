@@ -23,7 +23,7 @@ import logging
 import os
 import posixpath
 import threading
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -42,6 +42,9 @@ Severity = Literal["info", "warning", "error"]
 #: Format spec §1 layout guidance: keep directories under ~500 files, because
 #: git's tree-object cost per commit scales with directory size (SPEC-003).
 MAX_NOTES_PER_DIRECTORY = 500
+
+#: How many of the files palaia cannot read the finding names.
+UNREADABLE_NAMED = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,15 +107,17 @@ class VaultDoctor:
     def _verify_sync(self, index: IndexView | None) -> list[Finding]:
         engine = self.engine
         findings: list[Finding] = []
+        unreadable = engine.unreadable_paths()
         findings.extend(self._check_manifest())
-        findings.extend(self._check_git())
+        findings.extend(self._check_unreadable(unreadable))
+        findings.extend(self._check_git(unreadable))
         findings.extend(self._check_identity())
         findings.extend(self._check_encoding())
         findings.extend(self._check_links())
         findings.extend(self._check_directory_sizes())
         findings.extend(self._check_temp_files())
         if index is not None:
-            findings.extend(self._check_index(index))
+            findings.extend(self._check_index(index, unreadable))
         logger.debug("doctor: %d finding(s) for vault %s", len(findings), engine.name)
         return findings
 
@@ -176,7 +181,32 @@ class VaultDoctor:
             ]
         return []
 
-    def _check_git(self) -> list[Finding]:
+    def _check_unreadable(self, paths: Sequence[str]) -> list[Finding]:
+        """Report what palaia has no access to (issue #1426): one finding,
+        since a folder copied in as another user brings many at once."""
+        if not paths:
+            return []
+        named = ", ".join(paths[:UNREADABLE_NAMED])
+        if len(paths) > UNREADABLE_NAMED:
+            named += f" and {len(paths) - UNREADABLE_NAMED} more"
+        return [
+            Finding(
+                code="unreadable-file",
+                severity="error",
+                detail=(
+                    f"palaia is not allowed to read {len(paths)} file(s) or folder(s): {named}. "
+                    f"They are left as they are, but palaia cannot find what is in them, "
+                    f"and changes to them are not in the history."
+                ),
+                fix=(
+                    "Make the user palaia runs as the owner of these files, for example "
+                    "with `chown`. palaia then takes them in by itself."
+                ),
+                path=paths[0],
+            )
+        ]
+
+    def _check_git(self, unreadable: Collection[str] = ()) -> list[Finding]:
         engine = self.engine
         findings: list[Finding] = []
         if not engine.git.initialized:
@@ -214,7 +244,7 @@ class VaultDoctor:
                         fix="Re-run the doctor; if it persists, stop other git clients.",
                     )
                 )
-        dirty = engine.git.dirty_paths()
+        dirty = [path for path in engine.git.dirty_paths() if path not in unreadable]
         if dirty:
             findings.append(
                 Finding(
@@ -322,7 +352,7 @@ class VaultDoctor:
                 break
             try:
                 raw = (self.engine.root / path).read_bytes()
-            except OSError:  # pragma: no cover - vanished under us
+            except OSError:  # vanished under us, or reported as unreadable
                 continue
             try:
                 raw.decode("utf-8")
@@ -481,7 +511,9 @@ class VaultDoctor:
         return findings
 
     def _check_temp_files(self) -> list[Finding]:
-        leftovers = [path for path in self.engine.root.rglob(f"*{TEMP_SUFFIX}") if path.is_file()]
+        leftovers = [
+            path for path in self.engine.root.rglob(f"*{TEMP_SUFFIX}") if os.path.isfile(path)
+        ]
         if not leftovers:
             return []
         return [
@@ -497,12 +529,14 @@ class VaultDoctor:
             )
         ]
 
-    def _check_index(self, index: IndexView) -> list[Finding]:
+    def _check_index(self, index: IndexView, unreadable: Collection[str] = ()) -> list[Finding]:
         findings: list[Finding] = []
         catalog = self.engine.catalog
         indexed: dict[str, IndexEntry] = {}
         for entry in index.index_entries():
             indexed[entry.path] = entry
+            if entry.path in unreadable:
+                continue  # it is there, and a rebuild could not read it either
             if entry.path not in catalog:
                 findings.append(
                     Finding(
@@ -614,6 +648,9 @@ class VaultDoctor:
                 except NoteNotFoundError:
                     # Deleted between the catalog snapshot and this read: the
                     # delete's own event removes it from the index (#332).
+                    continue
+                except OSError as exc:
+                    logger.warning("%s cannot be read, so it is not indexed: %s", path, exc)
                     continue
                 sink.emit(note)
                 count += 1

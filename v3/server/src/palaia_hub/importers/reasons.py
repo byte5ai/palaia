@@ -29,7 +29,7 @@ _PATTERNS: tuple[tuple[ReasonKind, str], ...] = (
     ("changed", r"^imported before as "),
     # Before the others: it quotes the service's own words.
     ("failed", r"^could not be read: "),
-    ("duplicate", r"same permalink as|same source item as|listed twice"),
+    ("duplicate", r"^possible duplicate|same permalink as|same source item as|listed twice"),
     ("missing", r"did not return it"),
     ("outdated", r"superseded|expired on|stopped holding|holds until|forgotten"),
     ("unreadable", r": expected |is not bear's metadata"),

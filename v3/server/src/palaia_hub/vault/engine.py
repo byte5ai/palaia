@@ -26,11 +26,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import stat
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -74,7 +76,7 @@ from .events import (
     NoteMoved,
 )
 from .gitlayer import DEFAULT_POLICY, GitPolicy, GitRepo, LockRecovery
-from .links import iter_links, path_forms, rewrite_targets, split_path_target
+from .links import iter_links, link_changes, path_forms, rewrite_targets, split_path_target
 from .models import (
     ENGINE,
     HUMAN,
@@ -135,6 +137,16 @@ GITIGNORE_BLOCK = (
 #: same vault (issue #398). The doctor's explicit ``repair()`` still sweeps
 #: everything: it is the owner asking for a clean-up, not a startup path.
 OPEN_RESIDUE_MIN_AGE_SECONDS = 60.0
+
+#: From this many files changed outside palaia on, the operation that found
+#: them does not wait until all of them are indexed (issue #1425): after a
+#: large copy into the vault that takes many seconds.
+OUTSIDE_EVENTS_AWAITED = 20
+
+#: The operations that update the links in other notes, and how far back
+#: :meth:`VaultEngine.text_before_link_updates` looks for them.
+_LINK_UPDATES = frozenset({"move", "rename"})
+_LINK_UPDATE_DEPTH = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,6 +346,12 @@ class VaultEngine:
         self._tables = _Lookups()
         self._snapshot: _CatalogSnapshot = _EMPTY_SNAPSHOT
         self._deferring_publish = False
+        #: Changes made outside palaia that an operation found before the
+        #: watcher did (issue #1425); :meth:`_locked` publishes them.
+        self._found_outside: list[ChangeEvent] = []
+        self._publishing: set[asyncio.Task[None]] = set()
+        #: Files the last sweep left out, to say so once and not per write.
+        self._left_out: frozenset[str] = frozenset()
         # Writes that reached disk but whose commit failed (issue #333):
         # path -> (message, attribution), committed at the next opportunity.
         self._uncommitted: dict[str, tuple[str, Attribution]] = {}
@@ -460,7 +478,7 @@ class VaultEngine:
         self._opened = True
 
         if create and self.git.head() is None:
-            paths = self.git.dirty_paths()
+            paths = [path for path in self.git.dirty_paths() if not self._unreadable(path)]
             if paths:
                 # A random id in the first commit makes the vault's identity
                 # (:meth:`identity`, that commit) its own: a vault created
@@ -544,6 +562,8 @@ class VaultEngine:
 
     async def close(self) -> None:
         """Release in-memory state. Files and git are already durable."""
+        for task in self._publishing:
+            task.cancel()  # the index reads the files again at its next start
         async with self._lock:
             self._entries = {}
             self._tables = _Lookups()
@@ -553,9 +573,12 @@ class VaultEngine:
     # ------------------------------------------------------------------ catalog
 
     async def refresh(self) -> int:
-        """Rebuild the identity catalog from files; return the note count."""
-        async with self._lock:
-            return await asyncio.to_thread(self._refresh_sync)
+        """Rebuild the identity catalog from files; return the note count.
+
+        What changed outside palaia since is published: the watcher takes a
+        file the catalog knows already for palaia's own write.
+        """
+        return await self._locked(lambda: (self._refresh_sync(), []))
 
     def read_note_at(self, relative: str) -> Note:
         """Blocking read of the note at an exact vault-relative path."""
@@ -569,8 +592,16 @@ class VaultEngine:
             if entry is not None:
                 entries[entry.path] = entry
                 tables.add(entry)
-        self._entries = entries
+        known, self._entries = self._entries, entries
         self._tables = tables
+        if self._opened:
+            changed = [(known.get(path), entry) for path, entry in entries.items()]
+            gone = [
+                (entry, None)
+                for path, entry in known.items()
+                if path not in entries and not self._unreadable(path)
+            ]
+            self._note_outside_changes([*changed, *gone])
         self._publish_catalog()
         return len(entries)
 
@@ -584,12 +615,12 @@ class VaultEngine:
             except OSError:  # pragma: no cover - vanished under us
                 continue
             for entry in entries:
-                if entry.is_symlink():
+                if os.path.islink(entry):
                     # Issue #398: a link pointing outside the vault made
                     # `_relative` raise for the whole open(); a link loop
                     # walked ~40 levels deep. Links are not vault content.
                     continue
-                if entry.is_dir():
+                if os.path.isdir(entry):
                     if entry.name in IGNORED_DIRS:
                         continue
                     stack.append(entry)
@@ -597,6 +628,45 @@ class VaultEngine:
                 if entry.name.endswith(TEMP_SUFFIX) or not entry.name.endswith(NOTE_SUFFIX):
                     continue
                 found.append(entry)
+        return sorted(found)
+
+    def _unreadable(self, relative: str) -> bool:
+        """Whether something is at ``relative`` that palaia has no access to
+        (issue #1426), for example a file another user copied in. Not for a
+        file that is gone, nor for a link, which git keeps as such."""
+        path = self.root / relative
+        try:
+            mode = os.lstat(path).st_mode
+            if stat.S_ISDIR(mode):
+                return not os.access(path, os.R_OK | os.X_OK)
+            if stat.S_ISREG(mode):
+                with path.open("rb") as handle:
+                    handle.read(1)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return True
+        return False
+
+    def unreadable_paths(self) -> list[str]:
+        """The notes and folders palaia cannot read, and the other files whose
+        changes it cannot record for that reason. Walks the whole vault."""
+        found: set[str] = set()
+
+        def denied(error: OSError) -> None:
+            relative = os.path.relpath(error.filename, self.root)
+            if self._unreadable(relative):
+                found.add(relative)
+
+        for folder, folders, files in os.walk(self.root, onerror=denied):
+            folders[:] = [name for name in folders if name not in IGNORED_DIRS]
+            for name in files:
+                if name.endswith(NOTE_SUFFIX):
+                    relative = os.path.relpath(os.path.join(folder, name), self.root)
+                    if self._unreadable(relative):
+                        found.add(relative)
+        if self.git.initialized:
+            found.update(path for path in self._outside_paths() if self._unreadable(path))
         return sorted(found)
 
     def _read_entry(self, path: Path) -> CatalogEntry | None:
@@ -939,6 +1009,41 @@ class VaultEngine:
         entry = self.resolve(reference)
         return await asyncio.to_thread(lambda: self.git.log(entry.path, limit=limit))
 
+    async def text_before_link_updates(
+        self, reference: str, checksum: str, *, version: str | None = None
+    ) -> str | None:
+        """The text the note had as ``checksum``, if since then only its links
+        followed other notes that palaia moved or renamed (issue #1423).
+
+        ``None`` when anything else changed, by whomever. ``version`` is the
+        checksum to look back from instead of the note as it is now.
+        """
+        self._require_open()
+        entry = self.resolve(reference)
+        return await asyncio.to_thread(
+            self._text_before_link_updates, entry.path, checksum, version
+        )
+
+    def _text_before_link_updates(
+        self, path: str, checksum: str, version: str | None
+    ) -> str | None:
+        reached = version or sha256_bytes(self._read_note_bytes(path))
+        versions = self.git.versions(path, limit=_LINK_UPDATE_DEPTH)
+        for (commit, after), (_, before) in pairwise(versions):
+            if after is None or before is None or sha256_bytes(after) != reached:
+                continue
+            if commit.trailers.get("operation") not in _LINK_UPDATES:
+                continue
+            text = before.decode("utf-8", errors="surrogateescape")
+            # The texts decide, not the commit alone: an edit that slipped
+            # into it stays a person's.
+            if link_changes(text, after.decode("utf-8", errors="surrogateescape")) is None:
+                continue
+            reached = sha256_bytes(before)
+            if reached == checksum:
+                return text
+        return None
+
     # ------------------------------------------------------------------- writes
 
     async def write_note(
@@ -1109,6 +1214,80 @@ class VaultEngine:
             events=[event],
         )
         return WriteResult(note=note, commit=sha, operation="edit"), [event]
+
+    async def follow_links(
+        self,
+        reference: str,
+        links: Mapping[str, str],
+        *,
+        expected_checksum: str,
+        attribution: Attribution = ENGINE,
+        summary: str | None = None,
+    ) -> WriteResult:
+        """Point links of a note to where their notes are now, for an earlier
+        text put back after those were moved. ``links`` maps a target as
+        written to the one that leads there; a link that still does is left
+        as its author wrote it."""
+        self._require_writable()
+        entry = self.resolve(reference)
+        return await self._locked(
+            lambda: self._follow_links_sync(
+                entry.path, links, expected_checksum, attribution, summary
+            )
+        )
+
+    def _follow_links_sync(
+        self,
+        relative: str,
+        links: Mapping[str, str],
+        expected_checksum: str,
+        attribution: Attribution,
+        summary: str | None,
+    ) -> tuple[WriteResult, list[ChangeEvent]]:
+        existing = self._read_note_sync(relative)
+        self._refuse_undecodable(existing)
+        if existing.checksum != expected_checksum:
+            raise ChecksumConflictError(
+                f"note {relative!r} changed since you read it. "
+                f"Fix: re-read the note and decide again."
+            )
+
+        def leads_to(target: str) -> str | None:
+            return self._note_meant(split_path_target(target)[1], self._tables, self._entries)
+
+        def follow(target: str) -> str | None:
+            new = links.get(target)
+            if new is None or leads_to(new) in (None, leads_to(target)):
+                return None
+            return new
+
+        text, count = rewrite_targets(existing.text, follow)
+        if count == 0:
+            return WriteResult(note=existing, commit=None, operation="move"), []
+        self._sweep_external_edits()
+        target = self._note_file(relative)
+        note = self._note_from_bytes(relative, atomic_write_text(target, text))
+        self._catalog_put(_entry_from_note(note, target))
+        event: ChangeEvent = NoteModified(
+            vault=self.name,
+            path=relative,
+            permalink=note.permalink,
+            checksum=note.checksum,
+            previous_checksum=existing.checksum,
+            actor=attribution.actor,
+        )
+        sha = self._commit_changes(
+            [relative],
+            build_commit_message(
+                attribution,
+                summary or f"update links in {note.permalink or relative}",
+                operation="move",
+                permalinks=[note.permalink] if note.permalink else [],
+            ),
+            attribution,
+            events=[event],
+        )
+        return WriteResult(note=note, commit=sha, operation="move"), [event]
 
     async def create_notes(
         self,
@@ -1443,7 +1622,10 @@ class VaultEngine:
         if only is not None:
             pending = {only: self._uncommitted[only]} if only in self._uncommitted else {}
         else:
-            pending = dict(self._uncommitted)
+            # One that cannot be read right now keeps its place in the queue.
+            pending = {
+                path: key for path, key in self._uncommitted.items() if not self._unreadable(path)
+            }
         groups: dict[tuple[str, Attribution], list[str]] = {}
         for path, key in pending.items():
             groups.setdefault(key, []).append(path)
@@ -1618,10 +1800,10 @@ class VaultEngine:
 
         links: _PathLinks = {}
         for path in list(entries):
-            if self._linked_part(path) is not None:
-                # A note behind a link is not vault content (issue #606).
-                continue
             try:
+                if self._linked_part(path) is not None:
+                    # A note behind a link is not vault content (issue #606).
+                    continue
                 raw = (self.root / path).read_bytes()
             except OSError:
                 continue  # gone or not readable: nothing to rewrite there
@@ -1750,7 +1932,7 @@ class VaultEngine:
                     )
                 except (VaultError, OSError) as exc:
                     failed.append((reference, _as_vault_error(source, exc)))
-                    events += self._note_if_gone(source)
+                    events += self._note_if_gone(source) or []
                     continue
                 assert result.note is not None
                 moved.append(result.note.path)
@@ -1842,10 +2024,11 @@ class VaultEngine:
                 try:
                     _, note_events = self._delete_note_sync(path, attribution, None, commit=False)
                 except (VaultError, OSError) as exc:
-                    if gone := self._note_if_gone(path):
-                        events += gone
-                    else:
+                    gone = self._note_if_gone(path)
+                    if gone is None:
                         failed.append((reference, _as_vault_error(path, exc)))
+                    else:
+                        events += gone
                     continue
                 removed.append(path)
                 events += note_events
@@ -1869,20 +2052,16 @@ class VaultEngine:
             return reference
         return self.resolve(reference).path
 
-    def _note_if_gone(self, path: str) -> list[ChangeEvent]:
+    def _note_if_gone(self, path: str) -> list[ChangeEvent] | None:
         """Forget the note at ``path`` if its file was deleted outside palaia:
-        the event tells the search index, which would keep showing it."""
+        the event tells the search index, which would keep showing it. No
+        event when the sweep noticed it first, ``None`` when it is there."""
         if os.path.lexists(self.root / path):
+            return None
+        known = self._catalog_drop(path)
+        if known is None:
             return []
-        known = self._catalog_drop(path) or self.catalog.get(path)
-        return [
-            NoteDeleted(
-                vault=self.name,
-                path=path,
-                permalink=known.permalink if known else None,
-                external=True,
-            )
-        ]
+        return [NoteDeleted(vault=self.name, path=path, permalink=known.permalink, external=True)]
 
     # ---------------------------------------------------------- identity rename
 
@@ -2063,13 +2242,15 @@ class VaultEngine:
 
         rewritten: dict[str, int] = {}
         for path in list(self._entries):
-            if path == skip or self._linked_part(path) is not None:
-                # A note behind a link is not vault content (issue #606).
+            if path == skip:
                 continue
             file_path = self.root / path
             try:
+                if self._linked_part(path) is not None:
+                    # A note behind a link is not vault content (issue #606).
+                    continue
                 raw = file_path.read_bytes()
-            except OSError:  # pragma: no cover - vanished under us
+            except OSError:  # vanished under us, or not readable
                 continue
             # `surrogateescape` round-trips bytes that are not UTF-8 exactly
             # (issue #355): a Latin-1 note's links are rewritten like any
@@ -2103,23 +2284,36 @@ class VaultEngine:
         # Engine writes whose commit failed earlier are committed first, with
         # their own message and attribution — they are not external edits.
         self._recover_uncommitted()
-        # Editor state (`.obsidian/`), editor trash and engine storage are not
-        # vault content whatever the vault's `.gitignore` says (issue #359).
-        dirty = [
-            path for path in self.git.dirty_paths() if path.split("/", 1)[0] not in IGNORED_DIRS
-        ]
+        outside = self._outside_paths()
+        # `git add` refuses all paths over one it cannot read (issue #1426).
+        # Such a file waits, as it is, and the doctor names it.
+        left_out = frozenset(path for path in outside if self._unreadable(path))
+        if left_out - self._left_out:
+            logger.warning(
+                "vault %s: %d path(s) cannot be read, so their changes are not recorded: %s",
+                self.name,
+                len(left_out),
+                ", ".join(sorted(left_out)[:5]),
+            )
+        self._left_out = left_out
+        dirty = [path for path in outside if path not in left_out]
         if not dirty:
             return None
+        changes: list[tuple[CatalogEntry | None, CatalogEntry | None]] = []
         for path in dirty:
-            if not path.endswith(NOTE_SUFFIX):
+            if not path.endswith(NOTE_SUFFIX) or not IGNORED_DIRS.isdisjoint(path.split("/")):
                 continue
+            if self._linked_part(path) is not None:
+                continue  # links are not vault content (issue #398)
             candidate = self.root / path
             if candidate.exists():
                 entry = self._read_entry(candidate)
                 if entry is not None:
+                    changes.append((self._entries.get(path), entry))
                     self._catalog_put(entry)
             else:
-                self._catalog_drop(path)
+                changes.append((self._catalog_drop(path), None))
+        self._note_outside_changes(changes)
         commit = self.git.commit_paths(
             dirty,
             build_commit_message(
@@ -2133,15 +2327,84 @@ class VaultEngine:
             logger.info("committed %d external change(s) in %s", len(dirty), self.root)
         return commit
 
+    def _outside_paths(self) -> list[str]:
+        """The uncommitted paths that are vault content. Editor state
+        (`.obsidian/`), editor trash and engine storage are not, whatever the
+        vault's `.gitignore` says (issue #359)."""
+        return [
+            path for path in self.git.dirty_paths() if path.split("/", 1)[0] not in IGNORED_DIRS
+        ]
+
+    def _note_outside_changes(
+        self, changes: Iterable[tuple[CatalogEntry | None, CatalogEntry | None]]
+    ) -> None:
+        """Queue the events of notes changed outside palaia, each given as
+        ``(before, now)``, for :meth:`_locked` to publish (issue #1425).
+
+        The catalog knows these files now, so the watcher takes its own
+        report of them for an echo: without the events the search index would
+        never hear of them. A file gone and one with the same content that
+        appeared are one move, as the watcher sees it.
+        """
+        created: list[CatalogEntry] = []
+        gone: dict[str, list[CatalogEntry]] = {}
+        modified: list[ChangeEvent] = []
+        for before, now in changes:
+            if now is None:
+                if before is not None:
+                    gone.setdefault(before.checksum, []).append(before)
+            elif before is None:
+                created.append(now)
+            elif before.checksum != now.checksum:
+                modified.append(
+                    NoteModified(
+                        vault=self.name,
+                        external=True,
+                        path=now.path,
+                        permalink=now.permalink,
+                        checksum=now.checksum,
+                        previous_checksum=before.checksum,
+                    )
+                )
+        events: list[ChangeEvent] = []
+        for entry in created:
+            if sources := gone.get(entry.checksum):
+                source = sources.pop(0)
+                if entry.permalink is None and source.permalink is not None:
+                    entry = replace(entry, permalink=source.permalink)
+                    self._catalog_put(entry)
+                events.append(
+                    NoteMoved(
+                        vault=self.name,
+                        external=True,
+                        path=entry.path,
+                        previous_path=source.path,
+                        permalink=entry.permalink,
+                        checksum=entry.checksum,
+                    )
+                )
+                continue
+            events.append(
+                NoteCreated(
+                    vault=self.name,
+                    external=True,
+                    path=entry.path,
+                    permalink=entry.permalink,
+                    checksum=entry.checksum,
+                )
+            )
+        events += modified
+        events += [
+            NoteDeleted(vault=self.name, external=True, path=entry.path, permalink=entry.permalink)
+            for entries in gone.values()
+            for entry in entries
+        ]
+        self._found_outside += events
+
     async def commit_external_changes(self) -> str | None:
         """Commit any external edits now, without writing anything else."""
         self._require_writable()
-        async with self._lock:
-            return await asyncio.to_thread(self._sweep_and_publish)
-
-    def _sweep_and_publish(self) -> str | None:
-        with self.catalog_batch():
-            return self._sweep_external_edits()
+        return await self._locked(lambda: (self._sweep_external_edits(), []))
 
     @property
     def lock(self) -> asyncio.Lock:
@@ -2240,7 +2503,11 @@ class VaultEngine:
         changed: list[str] = []
         events: list[ChangeEvent] = []
         for entry in missing:
-            note = self._read_note_sync(entry.path)
+            try:
+                note = self._read_note_sync(entry.path)
+            except (OSError, NoteNotFoundError) as exc:
+                logger.warning("not assigning a permalink to %s: %s", entry.path, exc)
+                continue
             if note.malformed_frontmatter:
                 # Its permalink is "missing" only because the block did not
                 # parse; rewriting it would destroy the block (issue #335).
@@ -2313,23 +2580,42 @@ class VaultEngine:
             )
 
     async def _locked(self, operation: Callable[[], tuple[T, list[ChangeEvent]]]) -> T:
+        outside: list[ChangeEvent] = []
+
         def run() -> tuple[T, list[ChangeEvent]]:
-            # One published snapshot per operation, whatever it touched.
-            with self.catalog_batch():
-                return operation()
+            try:
+                # One published snapshot per operation, whatever it touched.
+                with self.catalog_batch():
+                    return operation()
+            finally:
+                outside.extend(self._found_outside)
+                self._found_outside = []
 
         try:
             async with self._lock:
                 result, events = await asyncio.to_thread(run)
-        except UncommittedWriteError as exc:
-            # The files changed even though the commit did not (issue #333):
-            # subscribers — the index above all — must learn about it.
-            if self.bus is not None and exc.events:
+        except Exception as exc:
+            # The files changed even though the operation or its commit did
+            # not succeed (issues #333, #1425): subscribers — the index above
+            # all — must learn about it.
+            await self._publish_outside(outside)
+            if self.bus is not None and isinstance(exc, UncommittedWriteError) and exc.events:
                 await self.bus.publish_all(cast("list[ChangeEvent]", list(exc.events)))
             raise
+        await self._publish_outside(outside)
         if self.bus is not None and events:
             await self.bus.publish_all(events)
         return result
+
+    async def _publish_outside(self, events: list[ChangeEvent]) -> None:
+        if self.bus is None or not events:
+            return
+        if len(events) <= OUTSIDE_EVENTS_AWAITED:
+            await self.bus.publish_all(events)
+            return
+        task = asyncio.create_task(self.bus.publish_all(events))
+        self._publishing.add(task)
+        task.add_done_callback(self._publishing.discard)
 
 
 def resolve_among(

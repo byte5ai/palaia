@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,24 @@ async def test_a_note_of_the_same_title_is_still_the_one_to_edit(tmp_path: Path)
         await service.write(title, "Text.")
     with pytest.raises(VaultServiceError, match=r"'c-2\.md' already exists"):
         await service.write("c#", "Again.")
+
+
+async def test_notes_written_at_the_same_time_each_get_a_name(tmp_path: Path) -> None:
+    """Issue #1424: the name is chosen before the write has its turn."""
+    service = EngineVaultService(await _engine(tmp_path / "work"))
+    titles = ["D#", "D++", "D", "d"]
+    results = await asyncio.gather(
+        *(service.write(title, f"About {title}.") for title in titles), return_exceptions=True
+    )
+
+    notes = [result for result in results if not isinstance(result, BaseException)]
+    assert [note.title for note in notes] == ["D#", "D++", "D"]
+    assert len({note.permalink for note in notes}) == 3
+    for note in notes:
+        assert (await service.read(note.permalink)).body.strip() == f"About {note.title}."
+    # "d" is the title of a note that is there now: the one to edit.
+    assert isinstance(results[3], VaultServiceError)
+    assert "already exists" in str(results[3])
 
 
 class _NoNotes:

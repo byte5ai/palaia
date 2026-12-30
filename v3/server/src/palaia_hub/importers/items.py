@@ -910,9 +910,10 @@ def _entries(
 
     Notion splits a large export into several zips inside one (issue #1386):
     they are parts of one export, so their files are taken together. A path
-    two parts both have is kept twice, the later one in a folder named after
-    its part. Only that one level is opened; a zip in a part, or next to
-    other files, is an attachment (:data:`NESTED_ARCHIVE_REASON`).
+    several parts have is kept for each, the later ones in a folder named after
+    their part (numbered when parts share a name, too). Only that one level is
+    opened; a zip in a part, or next to other files, is an attachment
+    (:data:`NESTED_ARCHIVE_REASON`).
 
     Each part is copied to ``parts`` first, all of them together within
     the size cap; the caller closes them with what this returns.
@@ -927,12 +928,12 @@ def _entries(
     merged = _Entries(parts=len(outer.files))
     taken: set[str] = set()
     total = 0
-    for number, (path, info, _) in enumerate(sorted(outer.files, key=lambda file: file[0])):
+    for position, (path, info, _) in enumerate(sorted(outer.files, key=lambda file: file[0])):
         reason = _unreadable_entry(info)
         if reason is not None:
             skipped.append(SkippedItem(path, reason))
             continue
-        copy = parts / f"{number}.zip"
+        copy = parts / f"{position}.zip"
         try:
             with archive.open(info) as handle, copy.open("wb") as out:
                 while chunk := handle.read(_READ_CHUNK):
@@ -948,7 +949,10 @@ def _entries(
         inner = _list_entries(part, skipped)
         name = PurePosixPath(path).stem
         for file, header, holder in inner.files:
-            place = file if file not in taken else f"{name}/{file}"
+            place, number = file, 1
+            while place in taken:
+                place = f"{name}/{file}" if number == 1 else f"{name}-{number}/{file}"
+                number += 1
             taken.add(place)
             merged.files.append((place, header, holder))
         merged.folders += inner.folders

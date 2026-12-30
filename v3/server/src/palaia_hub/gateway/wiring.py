@@ -597,21 +597,30 @@ class EngineVaultService:
         type: str = "note",  # noqa: A002 - matches the vault-format field name
         tags: list[str] | None = None,
     ) -> NoteRecord:
-        relative = self._free_path_for(title, existing_folder(self._engine, folder))
+        home = existing_folder(self._engine, folder)
+        relative = self._free_path_for(title, home)
         frontmatter: dict[str, Any] = {"type": type}
         if tags is not None:
             frontmatter["tags"] = list(tags)
-        try:
-            result = await self._engine.write_note(
-                relative,
-                body=body,
-                title=title,
-                frontmatter=frontmatter,
-                must_create=True,
-                attribution=self._who(),
-            )
-        except _ENGINE_CALLER_ERRORS as exc:
-            raise VaultServiceError(str(exc)) from exc
+        while True:
+            try:
+                result = await self._engine.write_note(
+                    relative,
+                    body=body,
+                    title=title,
+                    frontmatter=frontmatter,
+                    must_create=True,
+                    attribution=self._who(),
+                )
+                break
+            except _ENGINE_CALLER_ERRORS as exc:
+                if isinstance(exc, NoteExistsError):
+                    # A note written at the same moment took the name (issue
+                    # #1424). The same name again: that note has this title.
+                    taken, relative = relative, self._free_path_for(title, home)
+                    if relative != taken:
+                        continue
+                raise VaultServiceError(str(exc)) from exc
         assert result.note is not None  # write_note always returns a note
         return _note_to_record(result.note)
 
