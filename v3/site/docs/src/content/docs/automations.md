@@ -55,6 +55,11 @@ test it. Every time a rule fires, live or as a test, it's logged with the
 outcome, so you can tell at a glance whether a rule you set up a while ago
 is still doing anything.
 
+When a rule fails, the list marks it **Failing** and says why, and palaia
+sends you one notification. It does not repeat that with every further
+failure. The mark goes away as soon as the rule works again.
+[Webhooks](#webhooks) show it the same way.
+
 ## Agent targets
 
 An agent target is an outside agent or service palaia can hand work to.

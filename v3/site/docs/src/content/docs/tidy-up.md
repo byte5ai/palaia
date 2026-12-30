@@ -35,7 +35,8 @@ every week at a time you pick, or only when you press **Run now**. Your AI
 can start a run too when you ask it to (`<memory>_memory_consolidate_run`), and on
 the command line `palaia consolidate <memory>` does the same.
 
-Times are your palaia server's local time and follow daylight saving. A run
+Times are in the time zone chosen under **Settings › Time zone** (without a
+choice, your palaia server's own) and follow daylight saving. A run
 that comes up while an import into the memory is still running waits for
 it, and the answer you gave for that import decides first: with "don't
 tidy up" the waiting run stops, with "suggest" it only suggests. If the

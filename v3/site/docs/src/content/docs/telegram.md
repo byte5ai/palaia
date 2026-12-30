@@ -76,6 +76,14 @@ anyone else in that chat are not delivered; *Recent messages* shows their
 id, so you can add them if they should get through. Leave the field empty
 to accept everyone in the chat.
 
+A rule belongs to the chat itself, not to its public `@name`: palaia saves
+the chat's number, so nobody gets your messages by taking over the name.
+
+**The messenger of an AI app.** Choose an AI app or a project, and palaia
+hands each message to the session that is open there right then. With
+several open it takes the one used last. With none open the message is not
+delivered and nothing is kept for later.
+
 ## Let an AI tool answer
 
 Sending is **off by default**. Under *Who can send*, click **Let a tool
@@ -92,6 +100,10 @@ last error, switched off, or missing its token), when it last received a
 message, and the last 50 messages across all bots: where each one went, or
 why it was not delivered. It never stores or shows the text of a message,
 and the list starts over when the hub restarts.
+
+When a message reaches nobody, for example because the agent is switched off
+or the outside agent refuses it, the entry says why. If an agent should have
+answered, the bot also says so in the chat.
 
 ## Talk to a Claude Code session
 

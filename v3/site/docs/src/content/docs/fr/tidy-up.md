@@ -4,7 +4,7 @@ description: Comment palaia fusionne les doublons, classe les notes importées e
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "5621e17972"
+  you-decide-per-memory: "64f98e216b"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "845504508a"
   the-journal-and-undo: "9e578bc1d5"
@@ -47,8 +47,8 @@ sur **Lancer maintenant**. Ton IA peut aussi lancer un passage quand tu le
 lui demandes (`<memory>_memory_consolidate_run`), et en ligne de commande
 `palaia consolidate <memory>` fait la même chose.
 
-Les heures sont l'heure locale de ton serveur palaia et suivent l'heure
-d'été. Un passage qui tombe pendant qu'un import dans la mémoire est encore
+Les heures valent dans le fuseau horaire choisi sous **Réglages › Fuseau
+horaire** (sans choix, celui de ton serveur palaia) et suivent l'heure d'été. Un passage qui tombe pendant qu'un import dans la mémoire est encore
 en cours l'attend, et c'est d'abord ta réponse pour cet import qui décide :
 avec « Ne pas ranger », le passage en attente s'arrête, avec « Suggérer des
 modifications, je décide », il ne fait que suggérer. Si l'import tourne

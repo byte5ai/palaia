@@ -4,7 +4,7 @@ description: Come palaia unisce i doppioni, sistema le note importate e segna qu
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "5621e17972"
+  you-decide-per-memory: "64f98e216b"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "845504508a"
   the-journal-and-undo: "9e578bc1d5"
@@ -43,7 +43,8 @@ a un'ora che scegli tu, oppure solo quando premi **Esegui ora**. Anche la tua AI
 avviare un'esecuzione quando glielo chiedi (`<memory>_memory_consolidate_run`), e sulla
 riga di comando `palaia consolidate <memory>` fa lo stesso.
 
-Gli orari sono l'ora locale del tuo server palaia e seguono l'ora legale.
+Gli orari valgono nel fuso orario scelto in **Impostazioni › Fuso orario** (senza
+una scelta, quello del tuo server palaia) e seguono l'ora legale.
 Un'esecuzione che arriva mentre è ancora in corso un'importazione nella
 memoria la aspetta, e prima decide la risposta che hai dato per quella
 importazione: con «Non riordinare» l'esecuzione in attesa si ferma, con

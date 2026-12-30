@@ -4,11 +4,11 @@ description: "Pequeños ayudantes que se ejecutan solos en tu servidor de palaia
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "6d84516803"
+  setting-one-up: "27eb6230fd"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "0ab3efb3e0"
+  runs: "2f2f76a739"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -62,7 +62,8 @@ Un agente tiene:
   anterior. Puede cambiar todo lo que hay en esa memoria, así que dale una
   memoria propia.
 - **Cuándo se ejecuta**: según un horario (`0 7 * * *` es cada día a las
-  7:00, en la zona horaria del servidor o en la que indiques), ante un evento
+  7:00, en la zona horaria de **Ajustes › Zona horaria** o en la que indiques para el
+  agente), ante un evento
   (por ejemplo, que se escriba una nota en una carpeta concreta; los eventos
   de memoria solo vienen de su propia memoria), con un mensaje de Telegram, con un
   mensaje a su identificador del messenger o a mano. También puede iniciarlo
@@ -82,6 +83,12 @@ Un agente tiene:
   cuántos mensajes al día puede enviar por su cuenta. Un paso de script no
   recibe más que el tiempo que le queda a la ejecución, y se detiene cuando
   ella termina, también mientras su imagen aún se está descargando.
+
+Para cambiar un agente más tarde, elige **Cambiar** junto a él en
+**Agentes**, o pídeselo a tu app de IA. palaia muestra el nuevo resumen
+antes de guardar nada. Un agente que todavía usa una regla de Telegram o una
+automatización no se puede eliminar: palaia indica la regla para que la
+cambies antes.
 
 ## Lo que un agente nunca puede hacer {#what-an-agent-can-never-do}
 
@@ -189,6 +196,9 @@ notifica entonces un problema al que puede reaccionar una
 de Telegram vuelven a ti en lugar de enviarse. Lo que escribe en su memoria
 durante una prueba se conserva, y una prueba cuenta para las ejecuciones al
 día como cualquier otra, porque cuesta lo mismo.
+
+Activar un agente o cambiar su horario no recupera nada: se ejecuta la
+próxima vez que le toque.
 
 ## Pasos de script {#script-steps}
 

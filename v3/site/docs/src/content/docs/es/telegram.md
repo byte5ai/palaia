@@ -6,9 +6,9 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "1d1aa4a11b"
+  decide-where-messages-go: "d84cc5a2ba"
   let-an-ai-tool-answer: "ae2d870948"
-  keep-an-eye-on-it: "eab37322b6"
+  keep-an-eye-on-it: "077f549091"
   talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
@@ -90,6 +90,15 @@ número). Los mensajes de cualquier otra persona de ese chat no se entregan;
 *Mensajes recientes* muestra su id, así que puedes añadirla si sus mensajes
 deben pasar. Deja el campo vacío para aceptar a todos los del chat.
 
+Una regla pertenece al chat mismo, no a su `@nombre` público: palaia guarda
+el número del chat, así que nadie recibe tus mensajes por quedarse con el
+nombre.
+
+**El messenger de una app de IA.** Elige una app de IA o un proyecto, y
+palaia entrega cada mensaje a la sesión que esté abierta ahí en ese momento.
+Si hay varias abiertas, toma la última que se usó. Si no hay ninguna, el
+mensaje no se entrega y tampoco se guarda para más tarde.
+
 ## Dejar que responda una herramienta de IA {#let-an-ai-tool-answer}
 
 El envío está **desactivado por defecto**. En *Quién puede enviar*, haz clic
@@ -108,6 +117,10 @@ Ajustes › Telegram muestra el estado de cada bot (conectado, con errores y el
 los últimos 50 mensajes de todos los bots: a dónde fue cada uno o por qué no
 se entregó. Nunca guarda ni muestra el texto de un mensaje, y la lista
 empieza de cero cuando el hub se reinicia.
+
+Cuando un mensaje no llega a nadie, por ejemplo porque el agente está
+desactivado o el agente externo lo rechaza, la entrada indica el motivo. Si
+debía responder un agente, el bot también lo dice en el chat.
 
 ## Hablar con una sesión de Claude Code {#talk-to-a-claude-code-session}
 

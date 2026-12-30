@@ -47,7 +47,8 @@ An agent has:
   seen", "already reported"), so the next run knows what the last one did.
   It may change everything in that memory, so give it a memory of its own.
 - **When it runs**: a schedule (`0 7 * * *` is every day at 7:00, in the
-  server's time zone or the one you name), an event (a note was written in
+  time zone chosen under **Settings › Time zone** or the one you name for
+  the agent), an event (a note was written in
   a certain folder, say; memory events come only from its own memory), a
   Telegram message, a message to its messenger handle, or by hand. An
   [automation](/automations/) can start it too.
@@ -65,6 +66,11 @@ An agent has:
   it may send on its own. A script step gets no more than what is left of
   the run's time, and stops when the run does, also while its image is
   still being downloaded.
+
+To change an agent later, choose **Change** next to it under **Agents**, or
+ask your AI app. palaia shows the new summary before it saves anything. An
+agent that a Telegram rule or an automation still uses can't be deleted:
+palaia names the rule, so you can change it first.
 
 ## What an agent can never do
 
@@ -163,6 +169,9 @@ the agent once for real, but its Telegram messages come back to you
 instead of being sent. What it writes to its memory during a dry run is
 kept, and a dry run counts against the runs per day like any other run,
 since it costs the same.
+
+Switching an agent on or changing its schedule makes up for nothing: it runs
+at the next time that is due.
 
 ## Script steps
 
