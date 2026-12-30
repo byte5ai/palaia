@@ -6,6 +6,7 @@ SPEC-204), so each of its defenses gets a test rather than a comment.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import httpx
@@ -462,3 +463,46 @@ async def test_a_dashboard_page_is_an_allowed_continuation(harness: Harness, nex
 
     assert response.status_code == 303
     assert response.headers["location"] == next_url
+
+
+@pytest.mark.parametrize("with_owner", [True, False])
+async def test_a_locked_name_is_told_to_wait_and_every_name_alike(
+    tmp_path: Path, with_owner: bool
+) -> None:
+    """Issue #1370: the lock also refuses the right password, so the page says
+    how long to wait. It says the same about a name that has no account, and
+    on a palaia without any account, so it never tells whether a name exists."""
+    harness = build_harness(tmp_path, with_owner=with_owner)
+
+    async def attempt(http: httpx.AsyncClient, username: str, password: str) -> httpx.Response:
+        await http.get("/oauth/login")
+        return await http.post(
+            "/oauth/login",
+            data={
+                "username": username,
+                "password": password,
+                "csrf_token": http.cookies.get("palaia_oauth_csrf") or "",
+            },
+            headers={"Accept-Language": "de"},
+        )
+
+    answers = {}
+    for username in (OWNER_USERNAME, "nobody-by-this-name"):
+        harness.server.throttle = LoginThrottle(clock=lambda: 1000.0)
+        async with _http(harness) as http:
+            for _ in range(MAX_FAILED_ATTEMPTS):
+                verdict = await asyncio.to_thread(_refusal, harness, username)
+                assert verdict == 401
+            answers[username] = await attempt(http, username, OWNER_PASSWORD)
+    for answer in answers.values():
+        assert "Zu viele Versuche. Versuch es in 5 Minuten noch einmal." in answer.text
+        assert "Prüf Benutzername und Passwort" not in answer.text
+    known, unknown = answers.values()
+    assert known.status_code == unknown.status_code
+    harness.store.close()
+
+
+def _refusal(harness: Harness, username: str) -> int:
+    with pytest.raises(OAuthError) as excinfo:
+        harness.server.sign_in(username, "wrong")
+    return excinfo.value.status_code

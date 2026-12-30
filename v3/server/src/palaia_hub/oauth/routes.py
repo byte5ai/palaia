@@ -33,6 +33,7 @@ import base64
 import binascii
 import html
 import logging
+import math
 from secrets import compare_digest
 from typing import Any
 from urllib.parse import unquote_plus, urlsplit
@@ -118,6 +119,8 @@ _T = define_messages(
             "forgot_docker": "With Docker:",
             "login_expired": "This sign-in form expired. Please try again.",
             "login_failed": "Sign-in failed. Check the username and password.",
+            "login_locked_one": "Too many attempts. Try again in 1 minute.",
+            "login_locked": "Too many attempts. Try again in {minutes} minutes.",
             "consent_unconfirmed": (
                 "This answer could not be confirmed as coming from the consent page in your "
                 "own browser session. Fix: reopen the connect link from your AI tool and "
@@ -176,6 +179,8 @@ _T = define_messages(
             "forgot_docker": "Mit Docker:",
             "login_expired": "Dieses Anmeldeformular ist abgelaufen. Versuch es noch einmal.",
             "login_failed": ("Die Anmeldung hat nicht geklappt. Prüf Benutzername und Passwort."),
+            "login_locked_one": "Zu viele Versuche. Versuch es in 1 Minute noch einmal.",
+            "login_locked": "Zu viele Versuche. Versuch es in {minutes} Minuten noch einmal.",
             "consent_unconfirmed": (
                 "Es ließ sich nicht bestätigen, dass diese Antwort von der Freigabeseite in "
                 "deiner eigenen Browsersitzung kommt. Lösung: öffne den Verbindungslink "
@@ -239,6 +244,8 @@ _T = define_messages(
             "login_failed": (
                 "No se pudo iniciar sesión. Comprueba el nombre de usuario y la contraseña."
             ),
+            "login_locked_one": "Demasiados intentos. Vuelve a intentarlo en 1 minuto.",
+            "login_locked": "Demasiados intentos. Vuelve a intentarlo en {minutes} minutos.",
             "consent_unconfirmed": (
                 "No se pudo confirmar que esta respuesta venga de la página de permiso en tu "
                 "propia sesión del navegador. Solución: vuelve a abrir el enlace de conexión "
@@ -300,6 +307,8 @@ _T = define_messages(
             "login_failed": (
                 "La connexion a échoué. Vérifie le nom d'utilisateur et le mot de passe."
             ),
+            "login_locked_one": "Trop de tentatives. Réessaie dans 1 minute.",
+            "login_locked": "Trop de tentatives. Réessaie dans {minutes} minutes.",
             "consent_unconfirmed": (
                 "Impossible de confirmer que cette réponse vient de la page d'autorisation "
                 "dans ta propre session de navigateur. Solution : rouvre le lien de "
@@ -360,6 +369,8 @@ _T = define_messages(
             "forgot_docker": "Con Docker:",
             "login_expired": "Questo modulo di accesso è scaduto. Riprova.",
             "login_failed": "Accesso non riuscito. Controlla nome utente e password.",
+            "login_locked_one": "Troppi tentativi. Riprova tra 1 minuto.",
+            "login_locked": "Troppi tentativi. Riprova tra {minutes} minuti.",
             "consent_unconfirmed": (
                 "Non è stato possibile confermare che questa risposta venga dalla pagina di "
                 "consenso nella tua sessione del browser. Soluzione: riapri il link di "
@@ -786,10 +797,10 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             password = str(form.get("password", "") or "")
             try:
                 session, expires_at = await asyncio.to_thread(server.sign_in, username, password)
-            except OAuthError:
+            except OAuthError as exc:
                 return _login_failure(
                     next_url,
-                    _T("login_failed"),
+                    _sign_in_refusal(exc),
                     secure=request_is_https(request),
                     csp=_sign_in_csp(next_url),
                 )
@@ -904,12 +915,24 @@ def _quote(value: str) -> str:
     return quote(value, safe="")
 
 
+def _sign_in_refusal(exc: OAuthError) -> str:
+    """What the sign-in page says to a refused password.
+
+    A locked name gets how long to wait (issue #1370): the lock also refuses
+    the right password, and "check the password" would make the owner doubt
+    it. Any name is locked alike, so this says nothing about the account.
+    """
+    if exc.status_code != 429:
+        return _T("login_failed")
+    minutes = max(1, math.ceil(int(exc.headers.get("Retry-After", "0")) / 60))
+    return _T("login_locked_one") if minutes == 1 else _T("login_locked", minutes=minutes)
+
+
 def _login_failure(next_url: str, message: str, *, secure: bool, csp: str) -> Response:
     """Re-render the form with a message and a fresh CSRF token.
 
-    One message for every failure reason (wrong username, wrong password, no
-    account configured, expired form) — see
-    :func:`palaia_hub.oauth.login.verify_owner_password`. ``csp`` is the same
+    The message never says whether the username exists — see
+    :func:`_sign_in_refusal`. ``csp`` is the same
     policy the first rendering carried (issue #613), since the next attempt
     posts from this page.
     """
