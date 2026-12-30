@@ -14,7 +14,7 @@ translated_from:
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "1baa40e328"
+  phone-beta: "d07956e28f"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -425,14 +425,14 @@ instala como cualquier otro complemento.
    quieres probar, iniciar Voice y permitir el micrófono. A diferencia del
    navegador gestionado, Teléfono no conserva las sesiones: esta desaparece cuando
    el complemento se detiene.
-3. **Llamada**: el teléfono reproduce un tono corto y mide durante diez segundos
-   lo que vuelve. Ves los niveles en las dos direcciones, el tiempo que queda y
+3. **Llamada**: el teléfono saluda a ChatGPT y mide durante diez segundos lo que
+   vuelve. Ves los niveles en las dos direcciones, el tiempo que queda y
    el número de paquetes de audio, y puedes detener la llamada en cualquier
    momento.
 
 Puedes ocultar la ventana de ChatGPT o cerrar la página; el navegador y una
 llamada de prueba en curso siguen. Un resultado muestra que volvió sonido, no que
-ChatGPT entendiera el tono.
+ChatGPT entendiera el saludo.
 
 Si la ventana sigue vacía o ya no responde, pulsa **Reiniciar ChatGPT** encima de
 ella. Tu sesión se mantiene. Teléfono necesita hasta 2 GB de memoria para el

@@ -374,13 +374,13 @@ add-on.
    you read what to do: sign in if it asks you to, open the chat you want to
    test, start voice and allow the microphone. Unlike the managed browser, Phone
    keeps no sign-ins: this one is gone when the add-on stops.
-3. **Test call**: the phone plays a short tone and measures for ten seconds
-   what comes back. You see the levels in both directions, the time left and
+3. **Test call**: the phone greets ChatGPT and measures for ten seconds what
+   comes back. You see the levels in both directions, the time left and
    the number of audio packets, and can stop the call at any time.
 
 You can hide ChatGPT's window or close the page; the browser and a running test
 call go on. A result shows that sound came back, not that ChatGPT understood
-the tone.
+the greeting.
 
 If the window stays empty or no longer responds, press **Restart ChatGPT** above
 it. You stay signed in. Phone needs up to 2 GB of memory for the browser.

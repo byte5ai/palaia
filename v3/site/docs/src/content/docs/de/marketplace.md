@@ -14,7 +14,7 @@ translated_from:
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "1baa40e328"
+  phone-beta: "d07956e28f"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -431,14 +431,14 @@ Telefonnummern anrufen und hat keine Einstellungen. Du findest es unter
    testen willst, Voice starten und das Mikrofon erlauben. Anders als der
    verwaltete Browser behält Telefon keine Anmeldungen: Diese ist weg, sobald das
    Add-on stoppt.
-3. **Testanruf**: Das Telefon spielt einen kurzen Ton und misst zehn Sekunden
-   lang, was zurückkommt. Du siehst die Pegel in beide Richtungen, die
+3. **Testanruf**: Das Telefon begrüßt ChatGPT und misst zehn Sekunden lang,
+   was zurückkommt. Du siehst die Pegel in beide Richtungen, die
    verbleibende Zeit und die Zahl der Audiopakete und kannst den Anruf jederzeit
    stoppen.
 
 Du kannst das Fenster von ChatGPT ausblenden oder die Seite schließen; der
 Browser und ein laufender Testanruf gehen weiter. Ein Ergebnis zeigt, dass Ton
-zurückkam, nicht, dass ChatGPT den Testton verstanden hat.
+zurückkam, nicht, dass ChatGPT die Begrüßung verstanden hat.
 
 Bleibt das Fenster leer oder reagiert es nicht mehr, klick darüber auf **ChatGPT
 neu starten**. Du bleibst angemeldet. Telefon braucht für den Browser bis zu 2 GB

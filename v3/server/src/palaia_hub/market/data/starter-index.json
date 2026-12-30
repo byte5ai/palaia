@@ -8,7 +8,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-browser:0.2.0"
+        "value": "ghcr.io/byte5ai/palaia-browser:0.2.1"
       },
       "permissions": [
         "network"
@@ -767,7 +767,7 @@
       "maintainer": "palaia",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.6"
+        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.7"
       },
       "container": {
         "port": 8000,

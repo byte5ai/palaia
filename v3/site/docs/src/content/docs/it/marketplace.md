@@ -14,7 +14,7 @@ translated_from:
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "1baa40e328"
+  phone-beta: "d07956e28f"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -398,13 +398,13 @@ passaggi:
    vuoi provare, avviare Voice e consentire il microfono. A differenza del browser
    gestito, Telefono non conserva gli accessi: questo sparisce quando il componente
    aggiuntivo si ferma.
-3. **Chiamata**: il telefono riproduce un tono breve e misura per dieci secondi
-   ciò che torna. Vedi i livelli nelle due direzioni, il tempo rimasto e il numero
+3. **Chiamata**: il telefono saluta ChatGPT e misura per dieci secondi ciò che
+   torna. Vedi i livelli nelle due direzioni, il tempo rimasto e il numero
    di pacchetti audio, e puoi fermare la chiamata in ogni momento.
 
 Puoi nascondere la finestra di ChatGPT o chiudere la pagina; il browser e una
 chiamata di prova in corso continuano. Un risultato mostra che è tornato del
-suono, non che ChatGPT abbia capito il tono.
+suono, non che ChatGPT abbia capito il saluto.
 
 Se la finestra resta vuota o non risponde più, premi **Riavvia ChatGPT** sopra di
 essa. Resti connesso. Telefono ha bisogno di fino a 2 GB di memoria per il browser.
