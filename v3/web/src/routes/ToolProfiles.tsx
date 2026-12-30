@@ -419,6 +419,15 @@ function ProfileEditForm({
   );
 }
 
+/** Who a tool set palaia manages is for. The two paths are the hub's own
+ * (`gateway/config.py`: `CURATOR_PROFILE_PATH`, `CONSOLIDATION_PROFILE_PATH`);
+ * every other managed one is an agent's. */
+function managedNote(path: string, t: Text): string {
+  if (path === "curator") return t.filingNote;
+  if (path === "palaia.consolidation") return t.tidyingNote;
+  return t.agentNote;
+}
+
 function ProfileRow({
   profile,
   vaults,
@@ -468,7 +477,7 @@ function ProfileRow({
       {profile.managed ? (
         <tr>
           <td colSpan={5} className="t-sm t-muted">
-            {t.managedNote}
+            {managedNote(profile.path, t)}
           </td>
         </tr>
       ) : null}

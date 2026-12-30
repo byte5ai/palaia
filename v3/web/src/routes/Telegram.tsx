@@ -1186,7 +1186,9 @@ export function Telegram() {
           <div className="settings-body">
             <LoadingState label={t.loadingRules} lines={2} />
           </div>
-        ) : status === null ? null : status.routes.length === 0 ? (
+        ) : status === null ? null : status.routes.length === 0 && bots.length === 0 ? (
+          <InlineEmpty>{t.rulesNeedBot}</InlineEmpty>
+        ) : status.routes.length === 0 ? (
           <ListRow
             title={t.noRules}
             description={editable ? t.noRulesEditable : t.noRulesReadOnly}

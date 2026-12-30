@@ -48,7 +48,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "None",
     editRow: (name: string) => `Edit: ${name}`,
     edit: "Edit",
-    managedNote: "The curator's tool set follows the curator's settings in config.yaml.",
+    agentNote:
+      "This tool set belongs to a palaia agent. What it may use is set on the Agents page.",
+    filingNote:
+      "palaia itself uses this tool set when it sorts new notes into a memory. There is nothing to set here.",
+    tidyingNote:
+      "palaia itself uses this tool set when it tidies up a memory. There is nothing to set here.",
     created: (path: string) => `Tool set ${path} created.`,
     newToolSet: "New tool set",
     newDescription: "AI apps that connect at its address see only what you choose here.",
@@ -135,7 +140,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Keine",
     editRow: (name: string) => `Bearbeiten: ${name}`,
     edit: "Bearbeiten",
-    managedNote: "Das Tool-Set des Kurators folgt den Einstellungen des Kurators in config.yaml.",
+    agentNote:
+      "Dieses Tool-Set gehört zu einem palaia-Agenten. Was er nutzen darf, stellst du auf der Seite Agenten ein.",
+    filingNote:
+      "palaia nutzt dieses Tool-Set selbst, wenn es neue Notizen in ein Gedächtnis einsortiert. Hier gibt es nichts einzustellen.",
+    tidyingNote:
+      "palaia nutzt dieses Tool-Set selbst, wenn es ein Gedächtnis aufräumt. Hier gibt es nichts einzustellen.",
     created: (path: string) => `Tool-Set ${path} angelegt.`,
     newToolSet: "Neues Tool-Set",
     newDescription: "KI-Apps, die sich mit seiner Adresse verbinden, sehen nur, was du hier auswählst.",
@@ -223,7 +233,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Ninguna",
     editRow: (name: string) => `Editar: ${name}`,
     edit: "Editar",
-    managedNote: "El conjunto de herramientas del curador sigue los ajustes del curador en config.yaml.",
+    agentNote:
+      "Este conjunto de herramientas es de un agente de palaia. Lo que puede usar se ajusta en la página Agentes.",
+    filingNote:
+      "palaia usa este conjunto de herramientas para ordenar las notas nuevas en una memoria. Aquí no hay nada que ajustar.",
+    tidyingNote:
+      "palaia usa este conjunto de herramientas cuando ordena una memoria. Aquí no hay nada que ajustar.",
     created: (path: string) => `Conjunto de herramientas ${path} creado.`,
     newToolSet: "Nuevo conjunto de herramientas",
     newDescription: "Las apps de IA que se conectan a su dirección ven solo lo que elijas aquí.",
@@ -311,7 +326,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Aucune",
     editRow: (name: string) => `Modifier : ${name}`,
     edit: "Modifier",
-    managedNote: "Le jeu d'outils du curateur suit les réglages du curateur dans config.yaml.",
+    agentNote:
+      "Ce jeu d'outils appartient à un agent palaia. Ce qu'il peut utiliser se règle sur la page Agents.",
+    filingNote:
+      "palaia utilise lui-même ce jeu d'outils pour ranger les nouvelles notes dans une mémoire. Il n'y a rien à régler ici.",
+    tidyingNote:
+      "palaia utilise lui-même ce jeu d'outils quand il range une mémoire. Il n'y a rien à régler ici.",
     created: (path: string) => `Jeu d'outils ${path} créé.`,
     newToolSet: "Nouveau jeu d'outils",
     newDescription: "Les apps d'IA qui se connectent à son adresse voient uniquement ce que tu choisis ici.",
@@ -399,7 +419,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Nessuna",
     editRow: (name: string) => `Modifica: ${name}`,
     edit: "Modifica",
-    managedNote: "Il set di strumenti del curatore segue le impostazioni del curatore in config.yaml.",
+    agentNote:
+      "Questo set di strumenti appartiene a un agente di palaia. Ciò che può usare si imposta nella pagina Agenti.",
+    filingNote:
+      "palaia usa questo set di strumenti per riordinare le nuove note in una memoria. Qui non c'è nulla da impostare.",
+    tidyingNote:
+      "palaia usa questo set di strumenti quando riordina una memoria. Qui non c'è nulla da impostare.",
     created: (path: string) => `Set di strumenti ${path} creato.`,
     newToolSet: "Nuovo set di strumenti",
     newDescription: "Le app di AI che si collegano al suo indirizzo vedono solo ciò che scegli qui.",

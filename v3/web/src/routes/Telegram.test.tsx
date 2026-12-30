@@ -316,6 +316,9 @@ describe("Telegram screen", () => {
     await screen.findByText(/No bots yet\./);
     expect(screen.getByText(/@BotFather/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a bot" })).toBeInTheDocument();
+    // Without a bot nothing is dropped, and a rule can't be added yet (#1400).
+    expect(screen.getByText(/^Add a bot first\./)).toBeInTheDocument();
+    expect(screen.queryByText("Messages dropped")).not.toBeInTheDocument();
     const guide = screen.getByRole("link", { name: "Setup guide" });
     expect(guide).toHaveAttribute(
       "href",

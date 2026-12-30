@@ -131,6 +131,22 @@ describe("ToolProfiles screen (SPEC-305)", () => {
     expect(screen.queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
   });
 
+  it("says whose each tool set palaia manages is (#1400)", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      CURATOR_PROFILE,
+      { ...CURATOR_PROFILE, path: "palaia.consolidation" },
+      { ...CURATOR_PROFILE, path: "palaia-agent-helper", label: "Agent helper" },
+    ]);
+    vi.spyOn(api, "listGatewayVaults").mockResolvedValue([]);
+    vi.spyOn(api, "listVaults").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([]);
+
+    mount();
+    expect(await screen.findByTestId("tool-set-curator")).toHaveTextContent(/sorts new notes/);
+    expect(screen.getByTestId("tool-set-palaia.consolidation")).toHaveTextContent(/tidies up a memory/);
+    expect(screen.getByTestId("tool-set-palaia-agent-helper")).toHaveTextContent(/belongs to a palaia agent/);
+  });
+
   it("says when memories, add-ons or tools did not load, and loads them on Try again (#1376)", async () => {
     const down = new ApiError("/api/x", 503, undefined);
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);

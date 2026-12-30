@@ -378,11 +378,25 @@ describe("Credentials", () => {
         managed: false,
         generation: "new",
       },
+      {
+        path: "default",
+        label: null,
+        vaults: [],
+        stash: false,
+        telegram: false,
+        hidden_tools: [],
+        semantic_routing: false,
+        tool_count: 0,
+        upstreams: [],
+        managed: false,
+      },
     ]);
     const grant = vi.spyOn(api, "setCredentialGrants").mockResolvedValue({ ...HF, grants: [] });
     mount("/?credential=higgsfield-api");
     const box = await screen.findByLabelText("Claude");
     expect(box).not.toBeChecked();
+    // What "default" stands for is said beside it (#1400).
+    expect(screen.getByLabelText(/^default · every AI app/)).toBeInTheDocument();
     fireEvent.click(box);
     fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() =>

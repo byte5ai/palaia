@@ -416,7 +416,11 @@ function GrantsForm({
               "profile",
               profiles
                 .filter((p) => !p.managed)
-                .map((p) => ({ id: p.path, label: p.label ?? p.path })),
+                .map((p) => ({
+                  id: p.path,
+                  label: p.label ?? p.path,
+                  detail: p.path === "default" ? t.defaultConnection : undefined,
+                })),
             )
           )}
         </div>

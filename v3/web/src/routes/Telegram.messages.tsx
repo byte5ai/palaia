@@ -173,6 +173,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "No rules",
     noRulesEditable:
       "Incoming messages are dropped. Add a rule, or write one from a message under Recent messages.",
+    rulesNeedBot: "Add a bot first. Then you choose here where its messages go.",
     noRulesReadOnly:
       "Incoming messages are dropped. Rules are set under telegram.routes in config.yaml.",
     messagesDropped: "Messages dropped",
@@ -350,6 +351,8 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Keine Regeln",
     noRulesEditable:
       "Eingehende Nachrichten werden verworfen. Füge eine Regel hinzu oder schreibe eine aus einer Nachricht unter „Letzte Nachrichten“.",
+    rulesNeedBot:
+      "Füge zuerst einen Bot hinzu. Dann legst du hier fest, wohin seine Nachrichten gehen.",
     noRulesReadOnly:
       "Eingehende Nachrichten werden verworfen. Regeln stehen unter telegram.routes in config.yaml.",
     messagesDropped: "Nachrichten verworfen",
@@ -525,6 +528,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Sin reglas",
     noRulesEditable:
       "Los mensajes entrantes se descartan. Añade una regla, o escribe una a partir de un mensaje en «Mensajes recientes».",
+    rulesNeedBot: "Añade primero un bot. Después eliges aquí a dónde van sus mensajes.",
     noRulesReadOnly:
       "Los mensajes entrantes se descartan. Las reglas se definen en telegram.routes de config.yaml.",
     messagesDropped: "Mensajes descartados",
@@ -702,6 +706,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Aucune règle",
     noRulesEditable:
       "Les messages entrants sont abandonnés. Ajoute une règle, ou écris-en une à partir d'un message sous « Messages récents ».",
+    rulesNeedBot: "Ajoute d'abord un bot. Tu choisis ensuite ici où vont ses messages.",
     noRulesReadOnly:
       "Les messages entrants sont abandonnés. Les règles se définissent sous telegram.routes dans config.yaml.",
     messagesDropped: "Messages abandonnés",
@@ -877,6 +882,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Nessuna regola",
     noRulesEditable:
       "I messaggi in arrivo vengono scartati. Aggiungi una regola, oppure scrivine una partendo da un messaggio in «Messaggi recenti».",
+    rulesNeedBot: "Aggiungi prima un bot. Poi scegli qui dove vanno i suoi messaggi.",
     noRulesReadOnly:
       "I messaggi in arrivo vengono scartati. Le regole si impostano sotto telegram.routes in config.yaml.",
     messagesDropped: "Messaggi scartati",
