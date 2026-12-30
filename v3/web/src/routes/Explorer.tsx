@@ -919,7 +919,7 @@ function NotePane({
   return (
     <>
       <div className="pane">
-        <div className="pane__head">
+        <div className="pane__head notelist__head">
           <Button size="sm" variant="plain" onClick={onBack}>
             <ChevronLeftIcon className="icon icon--sm" />
             {n.backToList}
