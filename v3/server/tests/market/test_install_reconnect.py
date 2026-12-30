@@ -3,6 +3,7 @@ answers, not only at the health monitor's next pass up to a minute later."""
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from .test_install_container import (
     _running,
     _update,
 )
+from .test_install_route import Routes
 
 pytestmark = pytest.mark.anyio
 
@@ -98,6 +100,25 @@ async def test_a_changed_add_on_is_connected_when_the_answer_comes(
         done = await _change(http, fake, change)
         assert done.status_code == 200, done.text
         assert done.json()["up"] is True
+        assert await _mounted(production)
+
+
+async def test_a_changed_network_route_connects_the_add_on_again(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install_module, "READY_POLL_SECONDS", 0.01)
+    fake = _Swapped(host=_fake(http_upstream).host, silent=2)
+    production = await _installed(tmp_path, http_upstream, fake)
+    async with _running(production) as http:
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        installs = production.install_service
+        assert installs is not None
+        installs.route_provider = Routes()
+        await installs.apply_routes()
+        assert not production.upstream_service.is_up(KEY)
+        await asyncio.gather(*installs._route_tasks)
+        assert production.upstream_service.is_up(KEY)
         assert await _mounted(production)
 
 
