@@ -107,6 +107,12 @@ function fakeHub(initial: SetupStatus) {
         state.status = { ...s, owner_configured: true };
         return json({ configured: true }, 201);
       case "POST /api/mode":
+        // As the real one: outside Private, sign-in needs a public address.
+        if (
+          (body.mode ?? s.configured_mode) !== "locked" &&
+          body.oauth_issuer?.startsWith("http://")
+        )
+          return json({ detail: "the sign-in address must be an https:// URL" }, 422);
         state.status = {
           ...s,
           configured_mode: body.mode ?? s.configured_mode,
@@ -400,6 +406,32 @@ describe("first-run setup", () => {
       ).toBe(true),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("creates the account with cloud mode set by hand and leaves sign-in to the cloud step (issue 1432)", async () => {
+    const hub = fakeHub(
+      freshStatus({
+        goal: "cloud",
+        vaults: ["work"],
+        profiles: ["default"],
+        mode: "cloud",
+        configured_mode: "cloud",
+      }),
+    );
+    renderWizard();
+    await screen.findByRole("heading", { name: /create your account/i });
+    fireEvent.change(screen.getByLabelText(/^username/i), { target: { value: "owner" } });
+    for (const label of [/^password/i, /repeat the password/i])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: "a-long-passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /turn on cloud access/i }));
+    await screen.findByRole("heading", { name: /restart palaia to turn on cloud access/i });
+
+    const sent = hub.calls.filter((c) => c.method === "POST");
+    expect(sent.map((c) => c.path)).toEqual(["/api/auth/owner", "/api/mode"]);
+    expect(sent[1]!.body).toMatchObject({ oauth_enabled: true, oauth_issuer: PUBLIC });
+    expect(hub.state.status.configured_dashboard_sign_in).toBe(true);
   });
 
   it("still wants the sign-in restart after Not now for cloud access (issue 1364)", async () => {
