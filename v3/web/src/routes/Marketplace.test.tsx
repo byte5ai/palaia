@@ -721,7 +721,8 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     mount("/add-ons");
 
     expect(await screen.findByText("Running")).toBeInTheDocument();
-    expect(screen.getByText(/1 update available/)).toBeInTheDocument();
+    // One group needs no heading.
+    expect(screen.queryByRole("rowheader", { name: "Add-ons" })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
 
     // ADR-008: the new version is shown and confirmed before it runs.
@@ -1833,6 +1834,7 @@ describe("the Installed tab stays honest about its own state", () => {
     expect(screen.getByText("What you see may be out of date.")).toBeInTheDocument();
     expect(screen.getByText("Acme Notes")).toBeInTheDocument();
     expect(screen.getByTestId("other-sign-ins")).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Connected directly" })).toBeInTheDocument();
   });
 
   it("shows tools and version, the hub's reason when down, tool sets, and a missing tool set", async () => {
@@ -2085,7 +2087,7 @@ describe("the reworked add-on page in German", () => {
 
     mount("/add-ons");
 
-    expect(await screen.findByText("1 Update verfügbar")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Aktualisieren" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Aufbewahrte Daten" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Aktionen" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fetch entfernen" }));

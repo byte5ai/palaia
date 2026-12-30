@@ -10,12 +10,19 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.1.0-rc8 — 2026-12-30
 
 - **Every field with an input restriction works the same way.** A name turns into its
   saved form while you type it: "My Bot" becomes `my-bot`. Numbers, addresses and
   passwords say what is wrong when you leave the field, and a text that is too long
   says by how much instead of being cut or refused on saving.
+- **A Telegram rule is chosen, not typed.** The form lists the chats that wrote to the
+  bot, your palaia agents, the open Claude Code sessions and the AI apps. One sentence
+  says what the chosen recipient does with the messages, and what is rarely needed is
+  under Advanced.
+- **A Telegram rule for all AI apps reaches them.** Before, it was saved but delivered
+  only with the message type "broadcast".
+- **Add-ons › Installed** has no heading above the add-ons when nothing else is listed.
 
 ## 3.1.0-rc7 — 2026-12-29
 

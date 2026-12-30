@@ -47,7 +47,6 @@
 .addons-table__name { min-width: 0; overflow-wrap: anywhere; }
 .addons-table__value { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
   font-variant-numeric: tabular-nums; }
-.addons-table__updates { float: right; color: var(--action); }
 .addons-row__slot { display: inline-flex; flex: none; width: var(--control-height); justify-content: center; }
 
 .addons-row__actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;

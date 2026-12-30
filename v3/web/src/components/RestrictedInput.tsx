@@ -13,7 +13,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useLocale, useMessages } from "../lib/i18n";
 import { Field, Input, type InputProps } from "./Field";
 import { fieldMessages } from "./Field.messages";
-import { isWebAddress, toAmount, toDigits, toName, wholeNumber } from "./inputRules";
+import { isAmount, isWebAddress, toName, toNumberText, wholeNumber } from "./inputRules";
 
 type Common = Omit<InputProps, "value" | "onChange" | "min" | "max" | "maxLength" | "invalid"> & {
   label: ReactNode;
@@ -126,7 +126,7 @@ export function NumberInput({ min, max, className, ...rest }: Common & { min: nu
       className={["input--short", className].filter(Boolean).join(" ")}
       {...rest}
       needed={!rest.optional}
-      convert={toDigits}
+      convert={toNumberText}
       problem={(value) =>
         wholeNumber(value, min, max) !== null
           ? undefined
@@ -134,6 +134,32 @@ export function NumberInput({ min, max, className, ...rest }: Common & { min: nu
             ? t.atLeast(say(min))
             : t.between(say(min), say(max))
       }
+    />
+  );
+}
+
+/** `NumberInput` for a form that keeps the number itself; 0 while what is
+ * typed is not between `min` and `max`. */
+export function CountInput({
+  value,
+  onValue,
+  ...rest
+}: Omit<Common, "value" | "onValue"> & {
+  min: number;
+  max: number;
+  value: number;
+  onValue: (value: number) => void;
+}) {
+  const read = (typed: string) => wholeNumber(typed, rest.min, rest.max) ?? 0;
+  const [text, setText] = useState(value ? String(value) : "");
+  return (
+    <NumberInput
+      {...rest}
+      value={read(text) === value ? text : value ? String(value) : ""}
+      onValue={(next) => {
+        setText(next);
+        onValue(read(next));
+      }}
     />
   );
 }
@@ -146,8 +172,8 @@ export function AmountInput(props: Common) {
       inputMode="decimal"
       {...props}
       needed={!props.optional}
-      convert={toAmount}
-      problem={(value) => (/\d/.test(value) ? undefined : t.amount)}
+      convert={toNumberText}
+      problem={(value) => (isAmount(value) ? undefined : t.amount)}
     />
   );
 }

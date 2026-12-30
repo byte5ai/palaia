@@ -27,7 +27,7 @@ import {
   InlineEmpty,
   LinkButton,
   LoadingState,
-  NumberInput,
+  CountInput,
   StatusPill,
   useToast,
 } from "../../components";
@@ -335,13 +335,13 @@ function MemoryPanel({ vault }: { vault: string }) {
               <span className="t-sm t-muted">{t.humanNotesHint}</span>
             </span>
           </label>
-          <NumberInput
+          <CountInput
             min={1}
             max={MAX_CHANGES}
             label={t.maxChangesLabel}
             hint={t.maxChangesHint}
-            value={draft.max_changes_per_run ? String(draft.max_changes_per_run) : ""}
-            onValue={(next) => setDraft({ ...draft, max_changes_per_run: Number(next) })}
+            value={draft.max_changes_per_run}
+            onValue={(next) => setDraft({ ...draft, max_changes_per_run: next })}
           />
           <Field label={t.runnerLabel} hint={t.runnerHint}>
             <select

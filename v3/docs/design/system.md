@@ -406,6 +406,7 @@ Every field with a restriction uses a component from
 |---|---|
 | A technical name (bot, agent, memory, credential, target, project, tool set) | `NameInput` with the hub's greatest length, `underscore` where the hub accepts `_` |
 | A whole number | `NumberInput` with the hub's `min` and `max` |
+| A whole number the form keeps as a number | `CountInput` |
 | An amount | `AmountInput` (point or comma) |
 | A web address | `AddressInput`, `httpsOnly` where the hub asks for it |
 | A text with a greatest length | `LimitedText` |

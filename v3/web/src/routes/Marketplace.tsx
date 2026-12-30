@@ -1683,7 +1683,6 @@ function InstalledView({
       </div>
     );
   }
-  const updates = installed.filter((addon) => addon.update_available).length;
   return (
     <div className="stack stack--3">
       {/* Codex review 2026-12-23: a failed refresh says so instead of
@@ -1720,14 +1719,14 @@ function InstalledView({
             </thead>
             {installed.length > 0 ? (
               <tbody>
-                <tr className="table__group">
-                  <th colSpan={5} scope="rowgroup">
-                    {t.groupAddons} · {installed.length}
-                    {updates > 0 ? (
-                      <span className="addons-table__updates">{t.updatesSummary(updates)}</span>
-                    ) : null}
-                  </th>
-                </tr>
+                {/* A heading only where it separates two groups. */}
+                {others.length > 0 ? (
+                  <tr className="table__group">
+                    <th colSpan={5} scope="rowgroup">
+                      {t.groupAddons}
+                    </th>
+                  </tr>
+                ) : null}
                 {installed.map((addon) => (
                   <InstalledRow
                     key={addon.upstream_key}
@@ -1744,7 +1743,7 @@ function InstalledView({
               <tbody data-testid="other-sign-ins">
                 <tr className="table__group">
                   <th colSpan={5} scope="rowgroup">
-                    {t.groupOthers} · {others.length}
+                    {t.groupOthers}
                   </th>
                 </tr>
                 {others.map((upstream) => (

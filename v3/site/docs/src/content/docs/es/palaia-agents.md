@@ -6,7 +6,7 @@ translated_from:
   _intro: "803b08c971"
   setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
-  talking-to-an-agent-in-telegram: "8df681141a"
+  talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
   runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
@@ -118,10 +118,10 @@ Un agente tiene:
 
 ## Hablar con un agente en Telegram {#talking-to-an-agent-in-telegram}
 
-En **Ajustes › Telegram**, añade una regla para el chat con **A dónde van sus
-mensajes: Un agente de palaia** y el nombre del agente. Entonces, un mensaje
+En **Ajustes › Telegram**, añade una regla y elige el chat, **Agente de
+palaia** como **Destinatario** y el agente. Entonces, un mensaje
 en ese chat inicia una ejecución y el agente responde en ese chat. Varios
-agentes pueden compartir un chat: ponlos todos en la lista, y cada mensaje
+agentes pueden compartir un chat: añade cada uno con **Añadir otro agente**, y cada mensaje
 indica a cuál va dirigido con `@name` (por ejemplo,
 `@tender-watch is anything new?`).
 

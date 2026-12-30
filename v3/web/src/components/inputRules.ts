@@ -20,16 +20,16 @@ export function toName(raw: string, { underscore = false, max }: { underscore?: 
     .slice(0, max);
 }
 
-/** Only the digits of `raw`. */
-export function toDigits(raw: string): string {
-  return raw.replace(/\D+/g, "");
+/** `raw` without what is no part of a number: spaces, letters, a currency.
+ * A sign, a point, a comma or an exponent stays. Dropping it would make
+ * another number of it (25 out of 2.5), so the field says what is wrong. */
+export function toNumberText(raw: string): string {
+  return /\d[eE][-+]?\d/.test(raw) ? raw.replace(/\s+/g, "") : raw.replace(/[^\d.,+-]+/g, "");
 }
 
-/** `raw` as an amount: digits with at most one decimal point or comma. */
-export function toAmount(raw: string): string {
-  const kept = raw.replace(/[^\d.,]+/g, "");
-  const at = kept.search(/[.,]/);
-  return at < 0 ? kept : kept.slice(0, at + 1) + kept.slice(at + 1).replace(/[.,]/g, "");
+/** Whether `text` is an amount of 0 or more, with at most one decimal point or comma. */
+export function isAmount(text: string): boolean {
+  return /^(\d+([.,]\d*)?|[.,]\d+)$/.test(text.trim());
 }
 
 /** The whole number in `text` if it lies between `min` and `max`, else `null`. */

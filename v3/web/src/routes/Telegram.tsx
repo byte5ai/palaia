@@ -48,31 +48,22 @@ import {
   ListRow,
   LoadingState,
   NameInput,
-  NumberInput,
   PageHeader,
-  RestrictedInput,
   Segmented,
   StatusPill,
   SwitchRow,
   Table,
   useToast,
-  wholeNumber,
 } from "../components";
 import type {
   GatewayProfile,
   TelegramBotStatus,
   TelegramChannelSession,
-  TelegramDestination,
-  TelegramDestinationKind,
   TelegramGrant,
-  TelegramMessageType,
   TelegramRecentMessage,
   TelegramRoute,
-  TelegramRouteInput,
-  TargetInfo,
   TelegramStatus,
   TelegramTransport,
-  TelegramUrgency,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
@@ -86,13 +77,11 @@ import {
 import { EditIcon, TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
-import { SessionDestinationLabel, SessionFields } from "./TelegramSession";
 import { telegramSessionMessages } from "./TelegramSession.messages";
-import { DEFAULT_CHANNEL, sessionTarget } from "./telegramSessionNames";
-import {
-  parseSenders,
-  telegramSendersMessages,
-} from "./TelegramSenders.messages";
+import { type RouteDraft, TelegramRuleForm } from "./TelegramRuleForm";
+import { SessionDestinationLabel } from "./TelegramSession";
+import { sessionTarget } from "./telegramSessionNames";
+import { telegramSendersMessages } from "./TelegramSenders.messages";
 
 /** The connector's own guide — there is no docs-site page for it yet. */
 const SETUP_GUIDE_URL =
@@ -100,9 +89,6 @@ const SETUP_GUIDE_URL =
 
 /** The routing wildcard: every chat the bot receives from. */
 const EVERY = "*";
-
-/** How many calls a rule makes to an agent target per hour unless told otherwise. */
-const DEFAULT_TARGET_CALLS = 20;
 
 type T = (typeof telegramMessages)["byLocale"]["en"];
 
@@ -586,382 +572,6 @@ function BotRow({
 
 // -------------------------------------------------------------- routes
 
-/** The rule being written: a fresh one (possibly started from a dropped
- * message), or an existing one addressed by its bot and chat. */
-interface RouteDraft {
-  original: { bot: string; chat: string } | null;
-  bot: string;
-  chat: string;
-  destination: TelegramDestination;
-  senders: number[];
-}
-
-function messageTypeLabels(t: T): Record<TelegramMessageType, string> {
-  return {
-    inform: t.typeInform,
-    request: t.typeRequest,
-    question: t.typeQuestion,
-    handoff: t.typeHandoff,
-    broadcast: t.typeBroadcast,
-  };
-}
-
-function urgencyLabels(t: T): Record<TelegramUrgency, string> {
-  return { low: t.urgencyLow, normal: t.urgencyNormal, high: t.urgencyHigh };
-}
-
-function RouteEditor({
-  draft,
-  bots,
-  vaults,
-  messenger,
-  sessions,
-  sessionRouting,
-  grantedProfiles,
-  onSaved,
-  onCancel,
-}: {
-  draft: RouteDraft;
-  bots: TelegramBotStatus[];
-  vaults: string[];
-  messenger: boolean;
-  sessions: TelegramChannelSession[];
-  sessionRouting: boolean;
-  /** Tool sets with a send permission: only they can receive (issue 494). */
-  grantedProfiles: string[];
-  onSaved: (status: TelegramStatus) => void;
-  onCancel: () => void;
-}) {
-  const t = useMessages(telegramMessages);
-  const sessionOption = useMessages(telegramSessionMessages).option;
-  const toast = useToast();
-  const botId = useId();
-  const vaultId = useId();
-  const typeId = useId();
-  const urgencyId = useId();
-  const targetId = useId();
-  const [bot, setBot] = useState(draft.bot || bots[0]?.key || "");
-  const [chat, setChat] = useState(draft.chat);
-  const [kind, setKind] = useState<TelegramDestinationKind>(
-    draft.destination.kind,
-  );
-  const [to, setTo] = useState(draft.destination.to ?? "");
-  const [messageType, setMessageType] = useState<TelegramMessageType>(
-    draft.destination.message_type ?? "inform",
-  );
-  const [urgency, setUrgency] = useState<TelegramUrgency>(
-    draft.destination.urgency ?? "normal",
-  );
-  const [vault, setVault] = useState(
-    draft.destination.vault ?? vaults[0] ?? "",
-  );
-  const [eventLabel, setEventLabel] = useState(draft.destination.label ?? "");
-  const [agentNames, setAgentNames] = useState(
-    (draft.destination.agents ?? []).join(", "),
-  );
-  const [channel, setChannel] = useState(
-    draft.destination.session ?? DEFAULT_CHANNEL,
-  );
-  const [channelProfile, setChannelProfile] = useState(
-    draft.destination.profile ?? grantedProfiles[0] ?? "",
-  );
-  const [targetName, setTargetName] = useState(draft.destination.target ?? "");
-  const [targetCalls, setTargetCalls] = useState(
-    String(draft.destination.max_calls_per_hour ?? DEFAULT_TARGET_CALLS),
-  );
-  const [targets, setTargets] = useState<TargetInfo[] | null>(null);
-  const sendersText = useMessages(telegramSendersMessages);
-  const [senders, setSenders] = useState(draft.senders.join(", "));
-  const senderIds = parseSenders(senders);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // The agent targets are fetched when a rule first points at one.
-  useEffect(() => {
-    if (kind !== "target" || targets !== null) return;
-    let cancelled = false;
-    api
-      .listTargets()
-      .then((list) => {
-        if (!cancelled) setTargets(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTargets([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, targets]);
-
-  // A vault the rule names but the hub does not have (yet) stays choosable,
-  // so editing such a rule never silently re-points it.
-  const vaultChoices =
-    vault && !vaults.includes(vault) ? [...vaults, vault] : vaults;
-
-  function destination(): TelegramDestination {
-    if (kind === "messenger") {
-      return { kind, to: to.trim(), message_type: messageType, urgency };
-    }
-    if (kind === "inbox") return { kind, vault };
-    if (kind === "agent") {
-      return {
-        kind,
-        agents: agentNames
-          .split(",")
-          .map((name) => name.trim())
-          .filter(Boolean),
-      };
-    }
-    if (kind === "session") {
-      return { kind, session: channel.trim(), profile: channelProfile };
-    }
-    if (kind === "target") {
-      return {
-        kind,
-        target: targetName,
-        max_calls_per_hour: Number(targetCalls) || DEFAULT_TARGET_CALLS,
-      };
-    }
-    return { kind, label: eventLabel.trim() || null };
-  }
-
-  async function save() {
-    setSaving(true);
-    setError(null);
-    const body: TelegramRouteInput = {
-      bot,
-      chat: chat.trim() || EVERY,
-      destination: destination(),
-      // Left out for a rule open to everyone: a replaced rule without it
-      // accepts every sender again.
-      ...(senderIds?.length ? { senders: senderIds } : {}),
-    };
-    try {
-      const status = draft.original
-        ? await api.replaceTelegramRoute(
-            draft.original.bot,
-            draft.original.chat,
-            body,
-          )
-        : await api.createTelegramRoute(body);
-      toast.show(t.ruleSaved);
-      onSaved(status);
-    } catch (err) {
-      setError(explain(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const incomplete =
-    !bot ||
-    senderIds === null ||
-    (kind === "messenger" && !to.trim()) ||
-    (kind === "inbox" && !vault) ||
-    (kind === "agent" && !agentNames.trim()) ||
-    (kind === "session" && (!channel.trim() || !channelProfile)) ||
-    (kind === "target" && (!targetName || wholeNumber(targetCalls, 1, 1000) === null));
-  const pickedTarget = targets?.find((info) => info.target.name === targetName) ?? null;
-
-  return (
-    <div className="settings-form">
-        <div className="row row--wrap settings-row--top">
-        <Field label={t.botField} controlId={botId}>
-            <select
-              id={botId}
-              className="input"
-              value={bot}
-              onChange={(event) => setBot(event.target.value)}
-            >
-              {bots.map((b) => (
-                <option key={b.key} value={b.key}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <LabeledInput
-          label={t.chatField}
-          hint={t.chatHint}
-            value={chat}
-            placeholder={EVERY}
-            onChange={(event) => setChat(event.target.value)}
-          />
-        </div>
-      <Field label={t.whereGo}>
-          <Segmented<TelegramDestinationKind>
-          ariaLabel={t.whereGo}
-            value={kind}
-            onChange={setKind}
-            options={[
-            { value: "messenger", label: t.kindMessenger },
-            { value: "inbox", label: t.kindInbox },
-            { value: "event", label: t.kindEvent },
-            { value: "agent", label: t.kindAgent },
-            { value: "session", label: sessionOption },
-            { value: "target", label: t.kindTarget },
-            ]}
-          />
-        </Field>
-        {kind === "messenger" ? (
-          <>
-            <LabeledInput
-            label={t.toField}
-            hint={messenger ? t.toHintMessenger : t.toHintNoMessenger}
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-            <div className="row row--wrap">
-            <Field label={t.typeField} controlId={typeId}>
-                <select
-                  id={typeId}
-                  className="input"
-                  value={messageType}
-                  onChange={(event) =>
-                    setMessageType(event.target.value as TelegramMessageType)
-                  }
-                >
-                {Object.entries(messageTypeLabels(t)).map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            <Field label={t.priorityField} controlId={urgencyId}>
-                <select
-                  id={urgencyId}
-                  className="input"
-                  value={urgency}
-                  onChange={(event) =>
-                    setUrgency(event.target.value as TelegramUrgency)
-                  }
-                >
-                {Object.entries(urgencyLabels(t)).map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </>
-        ) : null}
-        {kind === "inbox" ? (
-        <Field label={t.memoryField} controlId={vaultId} hint={t.memoryHint}>
-            {vaultChoices.length === 0 ? (
-            <span className="t-sm t-muted">{t.noMemoryYet}</span>
-            ) : (
-              <select
-                id={vaultId}
-                className="input"
-                value={vault}
-                onChange={(event) => setVault(event.target.value)}
-              >
-                {vaultChoices.map((key) => (
-                  <option key={key} value={key}>
-                    {key}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        ) : null}
-        {kind === "session" ? (
-          <SessionFields
-            name={channel}
-            onNameChange={setChannel}
-            profile={channelProfile}
-            onProfileChange={setChannelProfile}
-            profiles={grantedProfiles}
-            sessions={sessions}
-            available={sessionRouting}
-          />
-        ) : null}
-        {kind === "event" ? (
-          <LabeledInput
-          label={t.labelField}
-            optional
-          hint={t.labelHint}
-            value={eventLabel}
-            onChange={(event) => setEventLabel(event.target.value)}
-          />
-        ) : null}
-        {kind === "target" ? (
-          <>
-            <Field label={t.targetField} controlId={targetId}>
-              {targets !== null && targets.length === 0 ? (
-                <span className="t-sm t-muted">{t.noTargetsYet}</span>
-              ) : (
-                <select
-                  id={targetId}
-                  className="input"
-                  value={targetName}
-                  onChange={(event) => setTargetName(event.target.value)}
-                >
-                  <option value="">{t.chooseTarget}</option>
-                  {(targets ?? []).map((info) => (
-                    <option key={info.target.name} value={info.target.name}>
-                      {info.target.label || info.target.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            {pickedTarget ? (
-              <p className="t-sm t-muted">
-                {pickedTarget.capabilities.can_reply ? t.targetReplies : t.targetNoReply}
-              </p>
-            ) : null}
-            <NumberInput
-              min={1} max={1000}
-              label={t.targetCallsField}
-              hint={t.targetCallsHint}
-              value={targetCalls}
-              onValue={setTargetCalls}
-            />
-          </>
-        ) : null}
-        {kind === "agent" ? (
-          <LabeledInput
-            label={t.agentsField}
-            hint={t.agentsHint}
-            value={agentNames}
-            onChange={(event) => setAgentNames(event.target.value)}
-          />
-        ) : null}
-        <RestrictedInput
-          // Not put right while typing: a name that vanished would leave the
-          // rule open to everyone.
-          problem={(text) => (parseSenders(text) === null ? sendersText.invalid : undefined)}
-          label={sendersText.label}
-          optional
-          hint={
-            kind === "session"
-              ? `${sendersText.hint} ${sendersText.sessionHint}`
-              : sendersText.hint
-          }
-          value={senders}
-          onValue={setSenders}
-        />
-        {error ? <p className="field__error">{error}</p> : null}
-        <div className="settings-form__actions">
-          <Button
-            variant="primary"
-            onClick={save}
-            disabled={saving || incomplete}
-            loading={saving}
-          >
-          {saving ? t.saving : t.saveRule}
-          </Button>
-          <Button onClick={onCancel} disabled={saving}>
-          {t.cancel}
-          </Button>
-        </div>
-    </div>
-  );
-}
-
 interface RouteRow extends TelegramRoute {
   id: string;
 }
@@ -1410,6 +1020,21 @@ export function Telegram() {
     refresh();
   }, [activity]);
 
+  // Whom a rule can hand a chat to. Without the list the form says so.
+  const [agents, setAgents] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listAgents()
+      .then((list) => {
+        if (!cancelled) setAgents(list.map((view) => view.agent.name));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const bots = status?.bots ?? [];
   const labels = new Map(bots.map((bot) => [bot.key, bot.label]));
   const editable = status?.editable ?? false;
@@ -1419,9 +1044,11 @@ export function Telegram() {
       original: null,
       bot,
       chat,
-      destination: status?.vaults.length
-        ? { kind: "inbox", vault: status.vaults[0] }
-        : { kind: "event" },
+      destination: agents.length
+        ? { kind: "agent", agents: [agents[0]!] }
+        : status?.vaults.length
+          ? { kind: "inbox", vault: status.vaults[0] }
+          : { kind: "event" },
       senders: [],
     });
     // The editor opens above the rules; bring it into view.
@@ -1531,15 +1158,13 @@ export function Telegram() {
           }
         />
         {routeDraft !== null && status !== null ? (
-          <RouteEditor
+          <TelegramRuleForm
             key={`${routeDraft.original?.bot ?? ""}/${routeDraft.original?.chat ?? ""}/${routeDraft.bot}/${routeDraft.chat}`}
             draft={routeDraft}
-            bots={bots}
-            vaults={status.vaults}
-            messenger={status.messenger}
-            sessions={status.sessions}
-            sessionRouting={status.session_routing}
+            status={status}
+            agents={agents}
             grantedProfiles={status.grants.map((grant) => grant.profile)}
+            explain={explain}
             onSaved={(next) => {
               setStatus(next);
               setRouteDraft(null);

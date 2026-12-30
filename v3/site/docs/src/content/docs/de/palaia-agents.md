@@ -6,7 +6,7 @@ translated_from:
   _intro: "803b08c971"
   setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
-  talking-to-an-agent-in-telegram: "8df681141a"
+  talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
   runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
@@ -123,11 +123,10 @@ Ein Agent hat:
 
 ## Mit einem Agenten in Telegram sprechen {#talking-to-an-agent-in-telegram}
 
-Füg unter **Einstellungen › Telegram** eine Regel für den Chat hinzu, mit
-**Wohin seine Nachrichten gehen: Ein palaia-Agent** und dem Namen des
-Agenten. Eine Nachricht in diesem Chat startet dann einen Lauf, und der
+Füg unter **Einstellungen › Telegram** eine Regel hinzu und wähle den
+Chat, als **Empfänger** **palaia-Agent** und dann den Agenten. Eine Nachricht in diesem Chat startet dann einen Lauf, und der
 Agent antwortet in diesem Chat. Mehrere Agenten können sich einen Chat
-teilen: Liste sie alle auf, und eine Nachricht nennt mit `@name` den, für
+teilen: Nimm jeden mit **Weiteren Agenten hinzufügen** dazu, und eine Nachricht nennt mit `@name` den, für
 den sie ist (zum Beispiel `@tender-watch is anything new?`).
 
 Dieselbe Regel in `config.yaml`:

@@ -6,10 +6,10 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "f9a1cdb0bf"
+  decide-where-messages-go: "1d1aa4a11b"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "3b191a00ce"
+  talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
 palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
@@ -85,7 +85,7 @@ normal. Una regla para un chat concreto siempre gana a una regla para «todos
 los chats».
 
 **Solo algunas personas.** Una regla también puede indicar las personas que
-acepta, en **Solo estas personas**, por su id de usuario de Telegram (un
+acepta, en **Avanzado › Solo estas personas**, por su id de usuario de Telegram (un
 número). Los mensajes de cualquier otra persona de ese chat no se entregan;
 *Mensajes recientes* muestra su id, así que puedes añadirla si sus mensajes
 deben pasar. Deja el campo vacío para aceptar a todos los del chat.
@@ -116,7 +116,8 @@ responde en el mismo chat. Esto usa los *channels* de Claude Code, que
 Anthropic todavía llama una versión preliminar de investigación.
 
 1. **Dirige el chat.** En la página de Telegram, dale una regla al chat y
-   elige **Una sesión de Claude Code**. Elige el conjunto de herramientas
+   elige **Sesión de Claude Code**. Una sesión que ya está escuchando aparece
+   en la lista. Si no, elige el conjunto de herramientas
    cuya sesión recibe los mensajes, y deja el nombre de canal `claude-code`
    o dale a cada ordenador su propio nombre (por ejemplo `laptop`). Solo los
    recibe una sesión conectada con una clave de acceso para ese conjunto de

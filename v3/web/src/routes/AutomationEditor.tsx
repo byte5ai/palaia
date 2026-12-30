@@ -20,7 +20,7 @@ import {
   IconButton,
   LabeledInput,
   ListRow,
-  NumberInput,
+  CountInput,
   StatusPill,
   Switch,
   useToast,
@@ -271,13 +271,13 @@ function ActionFields({
           />
         </Field>
         {action.kind === "target" ? (
-          <NumberInput
+          <CountInput
             min={1}
             max={1000}
             label={t.targetMaxCalls}
             hint={t.targetMaxCallsHint}
-            value={action.max_calls_per_hour ? String(action.max_calls_per_hour) : ""}
-            onValue={(next) => onChange({ ...action, max_calls_per_hour: Number(next) })}
+            value={action.max_calls_per_hour}
+            onValue={(next) => onChange({ ...action, max_calls_per_hour: next })}
           />
         ) : null}
         <Placeholders />

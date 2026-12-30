@@ -97,11 +97,11 @@ An agent has:
 
 ## Talking to an agent in Telegram
 
-In **Settings › Telegram**, add a rule for the chat with **Where its
-messages go: A palaia agent** and the agent's name. A message in that chat
+In **Settings › Telegram**, add a rule, choose the chat, **palaia
+agent** as the **Recipient**, and the agent. A message in that chat
 then starts a run, and the agent answers in that chat. Several agents can
-share one chat: list them all, and a message names the one it is for with
-`@name` (for example `@tender-watch is anything new?`).
+share one chat: **Add another agent** for each, and a message names the one it
+is for with `@name` (for example `@tender-watch is anything new?`).
 
 The same rule in `config.yaml`:
 

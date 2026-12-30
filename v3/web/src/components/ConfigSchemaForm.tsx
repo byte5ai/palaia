@@ -33,7 +33,7 @@ import {
   orderedValues,
 } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
-import { toAmount } from "./inputRules";
+import { toNumberText } from "./inputRules";
 import { RestrictedInput } from "./RestrictedInput";
 import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
@@ -355,7 +355,7 @@ function SchemaNumber({
       inputMode="decimal"
       {...rest}
       needed={!rest.optional}
-      convert={(raw) => (/^\s*-/.test(raw) ? "-" : "") + toAmount(raw)}
+      convert={toNumberText}
       problem={(typed) => (read(typed) === "" ? t.number : undefined)}
       value={shown}
       onValue={(next) => {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import { AddressInput, AmountInput, LimitedText, NameInput, NumberInput } from "./RestrictedInput";
+import { AddressInput, AmountInput, CountInput, LimitedText, NameInput, NumberInput } from "./RestrictedInput";
 import { toName } from "./inputRules";
 
 function Held({ children }: { children: (value: string, set: (value: string) => void) => ReactNode }) {
@@ -60,7 +60,7 @@ describe("restricted fields (issue 1358)", () => {
     type("5000");
     expect(screen.queryByText(/from 1 to 1,000/)).toBeNull();
     fireEvent.blur(field());
-    expect(screen.getByText("Enter a number from 1 to 1,000.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a whole number from 1 to 1,000.")).toBeInTheDocument();
     expect(field()).toHaveAttribute("aria-invalid", "true");
     type("500");
     expect(screen.queryByText(/from 1 to 1,000/)).toBeNull();
@@ -68,10 +68,39 @@ describe("restricted fields (issue 1358)", () => {
     expect(screen.getByText(/from 1 to 1,000/)).toBeInTheDocument();
   });
 
-  it("an amount takes one point or comma", () => {
+  it("an amount loses its currency, and never becomes another amount", () => {
     render(<Held>{(v, set) => <AmountInput label="F" value={v} onValue={set} />}</Held>);
-    type("2,5.1€");
-    expect(field()).toHaveValue("2,51");
+    type("2,5 €");
+    expect(field()).toHaveValue("2,5");
+    fireEvent.blur(field());
+    expect(screen.queryByText(/Enter an amount/)).toBeNull();
+    for (const text of ["1,000.50", "-5", "1e3"]) {
+      type(text);
+      expect(field()).toHaveValue(text);
+      expect(screen.getByText(/Enter an amount/)).toBeInTheDocument();
+    }
+  });
+
+  it("a whole number is not made out of another one", () => {
+    const kept: number[] = [];
+    render(
+      <CountInput label="F" min={1} max={100} value={20} onValue={(value) => kept.push(value)} />,
+    );
+    type("2.5");
+    type("30");
+    expect(kept).toEqual([0, 30]);
+  });
+
+  it("a kept count shows what is typed until it is right", () => {
+    function Count() {
+      const [count, setCount] = useState(20);
+      return <CountInput label="F" min={1} max={100} value={count} onValue={setCount} />;
+    }
+    render(<Count />);
+    type("2.5");
+    expect(field()).toHaveValue("2.5");
+    fireEvent.blur(field());
+    expect(screen.getByText("Enter a whole number from 1 to 100.")).toBeInTheDocument();
   });
 
   it("an address is checked on leaving", () => {
