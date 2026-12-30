@@ -42,6 +42,8 @@ import { DEFAULT_CHANNEL } from "./telegramSessionNames";
 
 /** The routing wildcard: every chat the bot receives from, or every AI app. */
 const EVERY = "*";
+/** An example value for the form, not a word. */
+const APP_EXAMPLE = "codex";
 /** The choice that opens the text field; no chat, app or session is called so. */
 const OTHER = " other";
 /** How many calls a rule makes to an external agent per hour unless told otherwise. */
@@ -488,7 +490,7 @@ export function TelegramRuleForm({
           known={[...new Set(apps.map((app) => app.handle))].map((value) => ({ value, label: value }))}
           other={t.otherApp}
           typedLabel={t.appField}
-          placeholder="codex"
+          placeholder={APP_EXAMPLE}
           value={to}
           onValue={setTo}
         />
