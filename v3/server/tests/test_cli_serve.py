@@ -112,6 +112,31 @@ def test_a_stopped_hub_leaves_no_side_files_and_its_backup_works(tmp_path: Path)
     assert archive.is_file()
 
 
+@pytest.mark.parametrize("sign_in", [False, True])
+def test_a_stopped_hub_leaves_no_side_file_of_the_sign_in_store(
+    tmp_path: Path, sign_in: bool
+) -> None:
+    """Issue #1429: the store stayed open, both the sign-in server's and the
+    one the first-run account step opens without that server."""
+    port = _free_port()
+    if sign_in:
+        (tmp_path / "config.yaml").write_text(
+            f"oauth:\n  enabled: true\n  issuer: http://127.0.0.1:{port}\n", encoding="utf-8"
+        )
+    proc = _spawn_hub(tmp_path, port)
+    try:
+        _wait_for_health(port)
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/auth/owner", timeout=2) as resp:
+            assert resp.status == 200
+        assert (tmp_path / "oauth" / "oauth.sqlite3-wal").exists()
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=_SHUTDOWN_TIMEOUT)
+
+    left = [p.name for p in (tmp_path / "oauth").glob("oauth.sqlite3-*")]
+    assert left == []
+
+
 def test_sigterm_lets_inflight_request_finish_then_exits(tmp_path: Path) -> None:
     port = _free_port()
     started = tmp_path / "slow-started"

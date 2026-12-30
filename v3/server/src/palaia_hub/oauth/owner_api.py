@@ -44,6 +44,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -142,9 +144,20 @@ def build_owner_router(
     """
     if server is None and home is None:
         raise ValueError("build_owner_router needs a server or a home directory")
-    router = APIRouter(tags=["auth"])
     own_store: list[OAuthStore] = []
     lock = threading.Lock()
+
+    @asynccontextmanager
+    async def close_own_store(_app: object) -> AsyncIterator[None]:
+        """Closed with the app, so that a stopped hub leaves no ``-wal`` file."""
+        try:
+            yield
+        finally:
+            with lock:
+                while own_store:
+                    own_store.pop().close()
+
+    router = APIRouter(tags=["auth"], lifespan=close_own_store)
 
     def store() -> OAuthStore:
         if server is not None:

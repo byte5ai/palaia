@@ -509,6 +509,12 @@ function resultText(result) {
 export function hubProblem(err) {
   if (err instanceof OutcomeUnknownError || err instanceof SignInError) return err.message;
   if (err instanceof HttpError) {
+    if (err.status === 401 && err.renewed) {
+      return (
+        "the hub refused the sign-in, also after renewing it (401). " +
+        "Check that PALAIA_ISSUER and PALAIA_PROFILE belong to PALAIA_HUB_URL."
+      );
+    }
     if (err.status === 401) {
       return "the hub refused the access key (401). Check PALAIA_TOKEN.";
     }
@@ -537,13 +543,34 @@ export class Hub {
       },
     });
     this._ready = null;
+    /** The last sign-in the hub answered with 401, though its time was not up. */
+    this._rejected = null;
+  }
+
+  /** Send one message. A sign-in the hub refuses early is renewed and the
+   * message sent once more: it was refused before it ran (issue #1429). */
+  async _send(message) {
+    try {
+      return await this.connection.send(message);
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 401 && this.config.oauth)) throw err;
+      log("info", "the hub rejected the current sign-in; renewing it.");
+      this._rejected = err.authorization;
+      await this._auth({ rejected: this._rejected });
+      try {
+        return await this.connection.send(message);
+      } catch (again) {
+        if (again instanceof HttpError) again.renewed = true;
+        throw again;
+      }
+    }
   }
 
   async _request(method, params) {
     const id = `palaia-channel-${++this._next}`;
     const reply = new Promise((resolve) => this._pending.set(id, resolve));
     try {
-      await this.connection.send({ jsonrpc: "2.0", id, method, params });
+      await this._send({ jsonrpc: "2.0", id, method, params });
     } catch (err) {
       this._pending.delete(id);
       throw err;
@@ -567,7 +594,7 @@ export class Hub {
           capabilities: {},
           clientInfo: { name: SERVER_NAME, version: VERSION },
         });
-        await this.connection.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+        await this._send({ jsonrpc: "2.0", method: "notifications/initialized" });
         this.viaRouter = await this._offersOnlyTheRouter();
       })().catch((err) => {
         this._ready = null;
@@ -591,9 +618,10 @@ export class Hub {
     return !names.has("telegram_channel_open") && names.has("invoke_tool");
   }
 
-  /** Whether there is a sign-in to work with; never opens a window. */
+  /** Whether there is a sign-in to work with, other than one the hub has
+   * refused; never opens a window. */
   signedIn() {
-    return this._auth({ mayAsk: false }).then(
+    return this._auth({ rejected: this._rejected, mayAsk: false }).then(
       () => true,
       () => false,
     );
