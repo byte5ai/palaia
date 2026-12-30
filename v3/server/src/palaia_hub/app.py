@@ -757,7 +757,16 @@ def create_app(
     outbox: HookOutbox | None = None
     if hook_store is not None:
         outbox = hook_outbox or HookOutbox(_default_outbox_path())
-        dispatcher = HookDispatcher(hook_store, outbox)
+        hook_notify = None
+        if notification_store is not None:
+            posted_to = notification_store
+
+            def hook_notify(title: Text, body: Text) -> object:
+                return posted_to.create(
+                    title=title, body=body, source="automations", link="/automations?view=webhooks"
+                )
+
+        dispatcher = HookDispatcher(hook_store, outbox, notify=hook_notify)
         event_bus.on(dispatcher.on_event)
 
     # SPEC-307: the automations dispatcher, same "in-process bus consumer"

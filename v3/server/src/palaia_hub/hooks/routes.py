@@ -65,7 +65,10 @@ def build_hooks_router(store: HookStore, outbox: HookOutbox) -> APIRouter:
 
     @router.get("", response_model=list[HookInfo])
     async def list_hooks() -> list[HookInfo]:
-        return store.list_info()
+        return [
+            info.model_copy(update={"failure": outbox.failure_of(info.id)})
+            for info in store.list_info()
+        ]
 
     @router.patch("/{hook_id}", response_model=HookInfo)
     async def set_enabled(hook_id: str, body: SetEnabledRequest) -> HookInfo:

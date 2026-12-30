@@ -26,7 +26,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..i18n import Text, said_text, stored_text
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 
 OUTBOX_RELATIVE_PATH = "hooks_outbox.sqlite3"
 
@@ -60,6 +62,10 @@ CREATE INDEX IF NOT EXISTS idx_deliveries_hook
     ON deliveries(hook_id, status);
 """
 
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
+    ("deliveries", "error_text", "TEXT NOT NULL DEFAULT ''"),  # before 3.1.0
+)
+
 
 @dataclass(frozen=True, slots=True)
 class OutboxRow:
@@ -87,7 +93,7 @@ def _row_to_outbox_row(row: sqlite3.Row) -> OutboxRow:
         signature=str(row["signature"]),
         attempts=int(row["attempts"]),
         status=str(row["status"]),
-        last_error=str(row["last_error"]),
+        last_error=said_text(str(row["last_error"]), row["error_text"]),
         created_at=str(row["created_at"]),
     )
 
@@ -105,6 +111,7 @@ class HookOutbox:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.commit()
         # SPEC-502: queued payloads carry the event bodies a webhook will
         # receive, and each row's signature is computed from a hook secret.
@@ -153,26 +160,27 @@ class HookOutbox:
     def mark_delivered(self, row_id: int) -> None:
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET status = 'delivered', last_error = '' WHERE id = ?",
+                "UPDATE deliveries SET status = 'delivered', last_error = '', error_text = '' "
+                "WHERE id = ?",
                 (row_id,),
             )
             self._conn.commit()
 
-    def mark_retry(self, row_id: int, *, delay_seconds: float, error: str) -> None:
+    def mark_retry(self, row_id: int, *, delay_seconds: float, error: str | Text) -> None:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "next_attempt_at = ?, last_error = ? WHERE id = ?",
-                (time.time() + delay_seconds, error, row_id),
+                "next_attempt_at = ?, last_error = ?, error_text = ? WHERE id = ?",
+                (time.time() + delay_seconds, *_kept(error), row_id),
             )
             self._conn.commit()
 
-    def mark_dead(self, row_id: int, *, error: str) -> None:
+    def mark_dead(self, row_id: int, *, error: str | Text) -> None:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "status = 'dead', last_error = ? WHERE id = ?",
-                (error, row_id),
+                "status = 'dead', last_error = ?, error_text = ? WHERE id = ?",
+                (*_kept(error), row_id),
             )
             self._conn.commit()
 
@@ -221,21 +229,34 @@ class HookOutbox:
     # ----------------------------------------------------------------- queries
 
     def list_dead_letters(self, hook_id: str | None = None, *, limit: int = 200) -> list[OutboxRow]:
-        """Dead-lettered rows, oldest first, at most ``limit`` of them."""
+        """Dead-lettered rows, newest first, at most ``limit`` of them."""
         limit = max(1, min(int(limit), MAX_PAGE))
         with self._lock:
             if hook_id is None:
                 rows = self._conn.execute(
-                    "SELECT * FROM deliveries WHERE status = 'dead' ORDER BY id LIMIT ?",
+                    "SELECT * FROM deliveries WHERE status = 'dead' ORDER BY id DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
                     "SELECT * FROM deliveries WHERE status = 'dead' AND hook_id = ? "
-                    "ORDER BY id LIMIT ?",
+                    "ORDER BY id DESC LIMIT ?",
                     (hook_id, limit),
                 ).fetchall()
         return [_row_to_outbox_row(row) for row in rows]
+
+    def failure_of(self, hook_id: str) -> str | None:
+        """Why the newest finished delivery did not arrive, or ``None`` when
+        it did (issue #1389)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM deliveries WHERE hook_id = ? AND status != 'pending' "
+                "ORDER BY id DESC LIMIT 1",
+                (hook_id,),
+            ).fetchone()
+        if row is None or row["status"] != "dead":
+            return None
+        return _row_to_outbox_row(row).last_error
 
     def count_pending(self, hook_id: str | None = None) -> int:
         with self._lock:
@@ -255,6 +276,12 @@ class HookOutbox:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM deliveries ORDER BY id").fetchall()
         return [_row_to_outbox_row(row) for row in rows]
+
+
+def _kept(error: str | Text) -> tuple[str, str]:
+    """The columns ``last_error`` and ``error_text`` for ``error``."""
+    words, stored = stored_text(error)
+    return words, stored or ""
 
 
 def _now_iso() -> str:

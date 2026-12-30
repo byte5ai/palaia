@@ -32,6 +32,7 @@ from typing import Any, Protocol
 from ..events.schema import Envelope, HubEventHook
 from ..gateway.vault_protocol import VaultServiceError
 from ..gateway.wiring import EngineVaultService
+from ..i18n import Text, reason_of
 from ..messenger.models import MessengerError
 from ..notifications.store import NotificationStore
 from ..stash.models import StashError
@@ -55,6 +56,7 @@ from .models import (
 from .outbox import AutomationOutbox, DeliveryRow, PendingDelivery
 from .store import LOOP_GUARD_PREFIX, AutomationStore
 from .templates import render
+from .texts import T
 
 logger = logging.getLogger("palaia_hub.automations.dispatcher")
 
@@ -132,7 +134,7 @@ class RetryLaterActionError(ActionError):
     seconds when the receiver said so (a target's ``Retry-After``, issue
     #1165)."""
 
-    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+    def __init__(self, message: str | Text, *, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
 
@@ -433,34 +435,25 @@ class AutomationDispatcher:
             self._outbox.mark_interrupted(row.id)
         automation = self._store.get(row.automation_id)
         if automation is None:
-            self._outbox.mark_dead(row.id, error="automation was removed")
-            self._emit_event("automation.failed", row, error="automation was removed")
+            self._give_up(row, None, T.later("removed"))
             return
         if not automation.enabled:
             # Disabled is not deleted (issue #367): the delivery waits, and
             # runs when the automation is switched back on — unless it has
             # been waiting so long that running it would be a surprise.
             if _age_seconds(row.created_at) > DISABLED_DEAD_LETTER_SECONDS:
-                error = "automation stayed disabled for more than 7 days"
-                self._outbox.mark_dead(row.id, error=error)
-                self._emit_event("automation.failed", row, automation=automation, error=error)
+                self._give_up(row, automation, T.later("off_too_long"))
             else:
                 self._outbox.defer(
                     row.id,
                     delay_seconds=DISABLED_RECHECK_SECONDS,
-                    note="automation is disabled; will run when it is enabled again",
+                    note=T.later("paused"),
                 )
             return
         attempt = row.attempts + 1
         if interrupted and not self._may_resend(row):
             target = row.rendered_action.get("target", "?")
-            error = (
-                f"palaia stopped while it was handing this to the target {target!r}. The call "
-                "may have arrived, and that kind of target would start a second run on a "
-                "second call, so palaia did not send it again. Check the target's own runs."
-            )
-            self._outbox.mark_unclear(row.id, error=error)
-            self._emit_event("automation.failed", row, automation=automation, error=error)
+            self._give_up(row, automation, T.later("interrupted", target=str(target)), unclear=True)
             return
         # Durable before anything is sent: a stop during the call leaves the
         # row marked, never looking untried (issue #1153).
@@ -480,23 +473,23 @@ class AutomationDispatcher:
             )
         except ActionDeferred as exc:
             if _age_seconds(row.created_at) > AGENT_BUSY_DEAD_LETTER_SECONDS:
-                error = f"{exc} It was not taken within a day, so palaia gave up."
-                self._outbox.mark_dead(row.id, error=error)
-                self._emit_event("automation.failed", row, automation=automation, error=error)
+                self._give_up(row, automation, T.later("gave_up", reason=reason_of(exc)))
             else:
-                self._outbox.defer(row.id, delay_seconds=AGENT_BUSY_RECHECK_SECONDS, note=str(exc))
+                self._outbox.defer(
+                    row.id, delay_seconds=AGENT_BUSY_RECHECK_SECONDS, note=reason_of(exc)
+                )
             return
         except _PERMANENT_FAILURES as exc:
-            self._fail(row, attempt, automation, error=str(exc), permanent=True)
+            self._fail(row, attempt, automation, error=reason_of(exc), permanent=True)
             return
         except RetryLaterActionError as exc:
-            self._fail(row, attempt, automation, error=str(exc), retry_after=exc.retry_after)
+            self._fail(row, attempt, automation, error=reason_of(exc), retry_after=exc.retry_after)
             return
         except (ActionError, VaultServiceError, VaultNotFoundError) as exc:
-            self._fail(row, attempt, automation, error=str(exc))
+            self._fail(row, attempt, automation, error=reason_of(exc))
             return
         except Exception as exc:  # noqa: BLE001 - never let a delivery crash the worker
-            self._fail(row, attempt, automation, error=f"unexpected error: {exc}")
+            self._fail(row, attempt, automation, error=T.later("unexpected", error=str(exc)))
             return
         self._outbox.mark_delivered(row.id)
         self._emit_event("automation.fired", row, automation=automation)
@@ -529,7 +522,7 @@ class AutomationDispatcher:
         attempt: int,
         automation: AutomationRecord,
         *,
-        error: str,
+        error: str | Text,
         permanent: bool = False,
         retry_after: float | None = None,
     ) -> None:
@@ -540,8 +533,7 @@ class AutomationDispatcher:
                 attempt,
                 error,
             )
-            self._outbox.mark_dead(row.id, error=error)
-            self._emit_event("automation.failed", row, automation=automation, error=error)
+            self._give_up(row, automation, error)
         else:
             logger.info(
                 "automation %s delivery failed (attempt %d), retrying: %s",
@@ -555,6 +547,40 @@ class AutomationDispatcher:
                 _backoff_seconds(attempt), min(retry_after or 0.0, _MAX_RETRY_AFTER_SECONDS)
             )
             self._outbox.mark_retry(row.id, delay_seconds=delay, error=error)
+
+    def _give_up(
+        self,
+        row: DeliveryRow,
+        automation: AutomationRecord | None,
+        error: str | Text,
+        *,
+        unclear: bool = False,
+    ) -> None:
+        """End ``row`` as failed: in its history, as an event, and with one
+        notification when the automation starts to fail (issue #1389), not
+        one per delivery."""
+        starts = (
+            automation is not None
+            # Its owner switched it off: nothing broke.
+            and automation.enabled
+            and self._outbox.failure_of(automation.id) is None
+        )
+        if unclear:
+            self._outbox.mark_unclear(row.id, error=error)
+        else:
+            self._outbox.mark_dead(row.id, error=error)
+        self._emit_event("automation.failed", row, automation=automation, error=str(error))
+        if not starts or automation is None or self._notification_store is None:
+            return
+        try:
+            self._notification_store.create(
+                title=T.later("failing", name=automation.name),
+                body=error,
+                source="automations",
+                link="/automations",
+            )
+        except Exception:  # noqa: BLE001 - a notification must not break delivery
+            logger.exception("could not post a notification about automation %s", automation.id)
 
     def _emit_event(
         self,
@@ -648,10 +674,7 @@ class AutomationDispatcher:
         target kind's rule (a routine is never retried once the call may
         have arrived)."""
         if self._targets is None:
-            raise PermanentActionError(
-                "this automation hands events to an agent target, but this hub has no "
-                "targets configured."
-            )
+            raise PermanentActionError(T.later("no_targets"))
         forward = Forward(
             text=str(rendered.get("text", "")),
             source=str(rendered["source"]),
@@ -671,42 +694,32 @@ class AutomationDispatcher:
         if result.ok:
             return
         if result.retryable:
-            raise RetryLaterActionError(str(result.detail), retry_after=result.retry_after)
-        raise PermanentActionError(str(result.detail))
+            raise RetryLaterActionError(result.detail, retry_after=result.retry_after)
+        raise PermanentActionError(result.detail)
 
     async def _execute_agent(
         self, automation: AutomationRecord, rendered: dict[str, Any], *, delivery: str
     ) -> None:
         if self.agents is None:
-            raise PermanentActionError(
-                "this automation starts a palaia agent, but this hub runs no palaia agents."
-            )
+            raise PermanentActionError(T.later("no_agents"))
         name = str(rendered.get("agent", ""))
         try:
             state = await self.agents.on_automation(
                 name, automation.name, str(rendered.get("text", "")), delivery=delivery
             )
         except LookupError as exc:
-            raise PermanentActionError(str(exc)) from exc
+            raise PermanentActionError(reason_of(exc)) from exc
         if state in ("started", "queued"):
             return
         if state == "disabled":
-            raise PermanentActionError(
-                f"agent {name!r} is switched off, so it took no run from this automation. "
-                "Fix: switch the agent on, or point the automation at another agent."
-            )
+            raise PermanentActionError(T.later("agent_off", name=name))
         if state == "full":
-            raise ActionDeferred(
-                f"agent {name!r} is busy: too many of its runs are waiting already. "
-                "palaia hands this over again in a minute."
-            )
-        raise ActionError(f"agent {name!r} did not take this automation's run ({state}).")
+            raise ActionDeferred(T.later("agent_busy", name=name))
+        raise ActionError(T.later("agent_refused", name=name, state=state))
 
     async def _execute_messenger(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._messenger is None:
-            raise PermanentActionError(
-                "this automation sends a message, but this hub has no messenger."
-            )
+            raise PermanentActionError(T.later("no_messenger"))
         try:
             await self._messenger.send_as_owner(
                 message_type=rendered.get("message_type", "inform"),
@@ -720,7 +733,7 @@ class AutomationDispatcher:
         except MessengerError as exc:
             # The messenger's own refusals (no such recipient, a body over
             # its limit) say what to fix; no retry changes them.
-            raise PermanentActionError(str(exc)) from exc
+            raise PermanentActionError(reason_of(exc)) from exc
 
     async def _execute_memory_write(
         self,
@@ -731,14 +744,11 @@ class AutomationDispatcher:
         first_attempt: bool,
     ) -> None:
         if self._vault_registry is None:
-            raise ActionError(
-                "this automation writes to a vault, but this hub has no vault "
-                "registry configured — memory_write actions cannot run here."
-            )
+            raise ActionError(T.later("no_memories"))
         try:
             engine = await self._vault_registry.get(rendered["vault"])
         except VaultNotFoundError as exc:
-            raise ActionError(str(exc)) from exc
+            raise ActionError(reason_of(exc)) from exc
         # Each delivery writes as a session of its own: the commit that adds
         # the capture is its receipt.
         service = EngineVaultService(
@@ -756,7 +766,7 @@ class AutomationDispatcher:
                 source=rendered.get("source") or None,
             )
         except VaultServiceError as exc:
-            raise ActionError(str(exc)) from exc
+            raise ActionError(reason_of(exc)) from exc
 
     def _captured_by(self, automation: AutomationRecord) -> HubEventHook | None:
         """The hook for a note ``automation`` saves: its event names the
@@ -769,20 +779,14 @@ class AutomationDispatcher:
 
     async def _execute_stash_set(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._stash_service is None:
-            raise ActionError(
-                "this automation sets a stash entry, but this hub has no stash "
-                "configured — stash_set actions cannot run here."
-            )
+            raise ActionError(T.later("no_stash"))
         await self._stash_service.set_once(
             rendered["namespace"], rendered["key"], rendered["value"], delivery=delivery
         )
 
     def _execute_notification(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._notification_store is None:
-            raise ActionError(
-                "this automation posts a notification, but this hub has no "
-                "notification center configured."
-            )
+            raise ActionError(T.later("no_notifications"))
         self._notification_store.create_once(
             delivery=delivery,
             title=rendered["title"],
@@ -815,7 +819,7 @@ class AutomationDispatcher:
                 action_kind=automation.action.kind,
                 rendered_action={},
                 status="condition_not_matched",
-                last_error="the sample data did not satisfy this automation's condition.",
+                last_error=T.later("condition"),
                 test=True,
             )
         rendered = render_action(
@@ -840,7 +844,7 @@ class AutomationDispatcher:
                 action_kind=automation.action.kind,
                 rendered_action=rendered,
                 status="dead",
-                last_error=str(exc),
+                last_error=reason_of(exc),
                 test=True,
             )
         return self._outbox.record_resolved(

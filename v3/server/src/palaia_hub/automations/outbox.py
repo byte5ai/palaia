@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..i18n import Text, said_text, stored_text
 from ..security.files import harden_sqlite_database
 from ..sqlite_columns import AddedColumn, add_missing_columns
 
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     test INTEGER NOT NULL DEFAULT 0,
     caused_by TEXT NOT NULL DEFAULT '[]',
     attempt_state TEXT NOT NULL DEFAULT '',
+    error_text TEXT NOT NULL DEFAULT '',
     UNIQUE(automation_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_automation_deliveries_due
@@ -68,6 +70,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_deliveries_automation
 _ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("deliveries", "caused_by", "TEXT NOT NULL DEFAULT '[]'"),  # before rc19
     ("deliveries", "attempt_state", "TEXT NOT NULL DEFAULT ''"),  # before rc23
+    ("deliveries", "error_text", "TEXT NOT NULL DEFAULT ''"),  # before 3.1.0
 )
 
 
@@ -106,12 +109,18 @@ def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
         rendered_action=json.loads(row["rendered_action"]),
         attempts=int(row["attempts"]),
         status=str(row["status"]),
-        last_error=str(row["last_error"]),
+        last_error=said_text(str(row["last_error"]), row["error_text"]),
         created_at=str(row["created_at"]),
         test=bool(row["test"]),
         caused_by=tuple(str(item) for item in json.loads(row["caused_by"] or "[]")),
         attempt_state=str(row["attempt_state"] or ""),
     )
+
+
+def _kept(error: str | Text) -> tuple[str, str]:
+    """The columns ``last_error`` and ``error_text`` for ``error``."""
+    words, stored = stored_text(error)
+    return words, stored or ""
 
 
 def _now_iso() -> str:
@@ -217,7 +226,7 @@ class AutomationOutbox:
         action_kind: str,
         rendered_action: dict[str, Any],
         status: str,
-        last_error: str,
+        last_error: str | Text,
         test: bool,
     ) -> DeliveryRow:
         """Insert one already-resolved row (used by test-fire, which runs
@@ -226,8 +235,8 @@ class AutomationOutbox:
             cursor = self._conn.execute(
                 "INSERT INTO deliveries "
                 "(automation_id, event_id, event_name, action_kind, rendered_action, "
-                "attempts, status, next_attempt_at, last_error, created_at, test) "
-                "VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                "attempts, status, next_attempt_at, last_error, error_text, created_at, test) "
+                "VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
                 (
                     automation_id,
                     event_id,
@@ -236,7 +245,7 @@ class AutomationOutbox:
                     json.dumps(rendered_action),
                     status,
                     time.time(),
-                    last_error,
+                    *_kept(last_error),
                     _now_iso(),
                     1 if test else 0,
                 ),
@@ -298,52 +307,55 @@ class AutomationOutbox:
     def mark_delivered(self, row_id: int) -> None:
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET status = 'delivered', last_error = '', "
+                "UPDATE deliveries SET status = 'delivered', last_error = '', error_text = '', "
                 "attempt_state = '' WHERE id = ?",
                 (row_id,),
             )
             self._conn.commit()
 
-    def mark_retry(self, row_id: int, *, delay_seconds: float, error: str) -> None:
+    def mark_retry(self, row_id: int, *, delay_seconds: float, error: str | Text) -> None:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "next_attempt_at = ?, last_error = ?, attempt_state = '' WHERE id = ?",
-                (time.time() + delay_seconds, error, row_id),
+                "next_attempt_at = ?, last_error = ?, error_text = ?, attempt_state = '' "
+                "WHERE id = ?",
+                (time.time() + delay_seconds, *_kept(error), row_id),
             )
             self._conn.commit()
 
-    def defer(self, row_id: int, *, delay_seconds: float, note: str) -> None:
+    def defer(self, row_id: int, *, delay_seconds: float, note: str | Text) -> None:
         """Look at a pending row again later *without* counting an attempt
         (issue #367) — nothing was tried, the automation is merely disabled,
         or the receiver did not take it. An ``interrupted`` mark stays: the
         earlier attempt may still have arrived."""
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET next_attempt_at = ?, last_error = ?, attempt_state = "
-                "CASE WHEN attempt_state = 'sending' THEN '' ELSE attempt_state END WHERE id = ?",
-                (time.time() + delay_seconds, note, row_id),
+                "UPDATE deliveries SET next_attempt_at = ?, last_error = ?, error_text = ?, "
+                "attempt_state = CASE WHEN attempt_state = 'sending' THEN '' "
+                "ELSE attempt_state END WHERE id = ?",
+                (time.time() + delay_seconds, *_kept(note), row_id),
             )
             self._conn.commit()
 
-    def mark_dead(self, row_id: int, *, error: str) -> None:
+    def mark_dead(self, row_id: int, *, error: str | Text) -> None:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "status = 'dead', last_error = ?, attempt_state = '' WHERE id = ?",
-                (error, row_id),
+                "status = 'dead', last_error = ?, error_text = ?, attempt_state = '' WHERE id = ?",
+                (*_kept(error), row_id),
             )
             self._conn.commit()
 
-    def mark_unclear(self, row_id: int, *, error: str) -> None:
+    def mark_unclear(self, row_id: int, *, error: str | Text) -> None:
         """Resolve a row whose interrupted attempt may have arrived at a
         receiver that would act twice on a second one (issue #1153): it is
         not sent again, and the log says the delivery is unclear."""
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "status = 'unclear', last_error = ?, attempt_state = '' WHERE id = ?",
-                (error, row_id),
+                "status = 'unclear', last_error = ?, error_text = ?, attempt_state = '' "
+                "WHERE id = ?",
+                (*_kept(error), row_id),
             )
             self._conn.commit()
 
@@ -411,6 +423,20 @@ class AutomationOutbox:
                     (automation_id, before_id, limit),
                 ).fetchall()
         return [_row_to_delivery(row) for row in rows]
+
+    def failure_of(self, automation_id: str) -> str | None:
+        """Why the newest finished delivery did not work, or ``None`` when it
+        did (issue #1389). A failed test marks nothing, a successful one
+        clears the mark: that is how a repair is tried."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM deliveries WHERE automation_id = ? AND (status = 'delivered' "
+                "OR (status IN ('dead', 'unclear') AND test = 0)) ORDER BY id DESC LIMIT 1",
+                (automation_id,),
+            ).fetchone()
+        if row is None or row["status"] == "delivered":
+            return None
+        return _row_to_delivery(row).last_error
 
     def count_recent(self, automation_id: str, *, window_seconds: float) -> int:
         """Rows created for ``automation_id`` within the last ``window_seconds``

@@ -178,6 +178,8 @@ class AutomationInfo(BaseModel):
     action: Action
     enabled: bool
     created_at: str
+    #: Why the last delivery did not work, ``None`` when it did (issue #1389).
+    failure: str | None = None
 
     @classmethod
     def from_record(cls, record: AutomationRecord) -> AutomationInfo:

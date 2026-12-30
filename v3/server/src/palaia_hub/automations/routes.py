@@ -119,7 +119,10 @@ def build_automations_router(
 
     @router.get("", response_model=list[AutomationInfo])
     async def list_automations() -> list[AutomationInfo]:
-        return store.list_info()
+        return [
+            info.model_copy(update={"failure": outbox.failure_of(info.id)})
+            for info in store.list_info()
+        ]
 
     @router.get("/{automation_id}", response_model=AutomationInfo)
     async def get_automation(automation_id: str) -> AutomationInfo:
