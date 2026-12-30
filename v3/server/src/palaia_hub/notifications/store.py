@@ -11,7 +11,6 @@ entries are trimmed on insert once the cap is exceeded.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 import time
@@ -21,7 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from .. import taken_deliveries
-from ..i18n import Text, text_from_json
+from ..i18n import Text, said_text, stored_text
 from ..security.files import harden_sqlite_database
 from ..sqlite_columns import AddedColumn, add_missing_columns
 from .models import NotificationRecord
@@ -57,30 +56,11 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _stored(text: str | Text) -> tuple[str, str | None]:
-    """``text`` as English words and, when translatable, its stored form."""
-    if isinstance(text, Text):
-        return text.render("en"), json.dumps(text.to_json())
-    return text, None
-
-
-def _said(words: str, stored: str | None) -> str:
-    """The text in the current language; its English words when this palaia
-    no longer knows it."""
-    if stored is None:
-        return words
-    try:
-        text = text_from_json(json.loads(stored))
-    except ValueError:
-        return words
-    return words if text is None else str(text)
-
-
 def _row_to_record(row: sqlite3.Row) -> NotificationRecord:
     return NotificationRecord(
         id=int(row["id"]),
-        title=_said(str(row["title"]), row["title_text"]),
-        body=_said(str(row["body"]), row["body_text"]),
+        title=said_text(str(row["title"]), row["title_text"]),
+        body=said_text(str(row["body"]), row["body_text"]),
         source=str(row["source"]),
         created_at=str(row["created_at"]),
         read=bool(row["read"]),
@@ -149,8 +129,8 @@ class NotificationStore:
     def _insert_locked(
         self, title: str | Text, body: str | Text, source: str, link: str | None = None
     ) -> sqlite3.Row:
-        title_words, title_text = _stored(title)
-        body_words, body_text = _stored(body)
+        title_words, title_text = stored_text(title)
+        body_words, body_text = stored_text(body)
         cursor = self._conn.execute(
             "INSERT INTO notifications "
             "(title, body, source, created_at, link, title_text, body_text) "

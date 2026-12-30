@@ -6,9 +6,9 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "1d1aa4a11b"
+  decide-where-messages-go: "d84cc5a2ba"
   let-an-ai-tool-answer: "ae2d870948"
-  keep-an-eye-on-it: "eab37322b6"
+  keep-an-eye-on-it: "077f549091"
   talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
@@ -84,6 +84,15 @@ chiunque altro in quella chat non vengono consegnati; *Messaggi recenti* mostra 
 id, così puoi aggiungerli se devono passare. Lascia il campo vuoto per accettare tutti
 nella chat.
 
+Una regola appartiene alla chat stessa, non al suo `@nome` pubblico: palaia
+salva il numero della chat, quindi nessuno riceve i tuoi messaggi
+prendendosi il nome.
+
+**Il messenger di un'app di AI.** Scegli un'app di AI o un progetto, e
+palaia consegna ogni messaggio alla sessione aperta lì in quel momento. Se
+ce ne sono più di una, prende l'ultima usata. Se non ce n'è nessuna, il
+messaggio non viene consegnato e non viene nemmeno tenuto per dopo.
+
 ## Lasciar rispondere uno strumento di AI {#let-an-ai-tool-answer}
 
 L'invio è **disattivato per impostazione predefinita**. In *Chi può inviare*, clicca
@@ -101,6 +110,10 @@ errore, disattivato o senza token), quando ha ricevuto l'ultimo messaggio e gli 
 50 messaggi di tutti i bot: dove è andato ciascuno, o perché non è stato consegnato. Non
 conserva né mostra mai il testo di un messaggio, e l'elenco riparte da zero quando l'hub
 si riavvia.
+
+Quando un messaggio non raggiunge nessuno, per esempio perché l'agente è
+disattivato o l'agente esterno lo rifiuta, la voce ne indica il motivo. Se
+doveva rispondere un agente, il bot lo dice anche nella chat.
 
 ## Parlare con una sessione di Claude Code {#talk-to-a-claude-code-session}
 

@@ -92,6 +92,7 @@ from .gateway.settings_bridge import (
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH as HOOKS_OUTBOX_RELATIVE_PATH
 from .hooks import HookOutbox, HookStore
+from .hub_time import HubTime, build_timezone_router
 from .importers.connect import upstream_connector
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -545,6 +546,8 @@ async def build_production_app(
     # SPEC-702: consolidation — the model judges groups of notes over the
     # read-only `consolidation` profile, plain code checks and writes. Idle
     # per memory until the user answered (setup, import, settings).
+    # Issue #1365: one time zone for every schedule.
+    hub_time = HubTime(config_file_path(stash_home), config.timezone)
     consolidation = build_consolidation(
         config,
         home=stash_home,
@@ -558,7 +561,9 @@ async def build_production_app(
         ledger=model_ledger,
         tokens=token_store,
         publish=lambda event, data: _publish_consolidation(event_bus, event, data),
+        timezone=hub_time.zone,
     )
+    hub_time.on_change.append(consolidation.zone_changed)
     memory_services.consolidation = consolidation
     for engine_service in engine_services:
         engine_service.consolidation = consolidation
@@ -584,8 +589,8 @@ async def build_production_app(
     # empty connector is inert: no bot, so no poll task; every webhook key
     # answers 404; and a `telegram: true` profile's tools list no chat and
     # can send nowhere, since outbound is default-deny. The vault map is the
-    # one opened above: a vault the wizard creates later is reachable by an
-    # `inbox` route after a restart (the runtime says so for such a route).
+    # one opened above, until the gateway below, which knows every vault
+    # created or deleted later, takes its place (issue #1392).
     # Its event hook is wired by `create_app`, like every other service's.
     bot_api: BotApi = telegram_api if telegram_api is not None else HttpBotApi()
     telegram_runtime = TelegramRuntime(
@@ -784,15 +789,22 @@ async def build_production_app(
         jobs=SupervisorClient(),
         publish=_publish_agent_event,
         notify=lambda title, body: notification_store.create(
-            title=title, body=body, source="agents"
+            title=title, body=body, source="agents", link="/agents"
         ),
         hub_model=lambda: model_selection.current,
         telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
         handles=AgentHandles(directory_service, messenger_service),
         # SPEC-709: script steps with network access follow the hub's route.
         route_provider=network_route_service,
+        hub_zone=hub_time.zone,
     )
+    hub_time.on_change.append(agent_service.zone_changed)
     telegram_runtime.service.agents = agent_service
+    telegram_runtime.service.vaults = lambda: dynamic_gateway.vault_services
+    telegram_runtime.service.notify = lambda title, body: notification_store.create(
+        title=title, body=body, source="telegram", link="/settings/telegram"
+    )
+    agent_service.message_refused = telegram_runtime.service.refuse_later
     telegram_runtime.service.fence = agent_service.fence
     event_bus.on(agent_service.on_event)
 
@@ -921,7 +933,7 @@ async def build_production_app(
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
-        extra_routers=[ai_tools_router, network_router],
+        extra_routers=[ai_tools_router, network_router, build_timezone_router(hub_time)],
         home=home,
         admin_toolkit=admin_toolkit,
         update_service=update_service,

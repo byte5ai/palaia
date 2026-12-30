@@ -114,7 +114,7 @@ async def test_memory_write_without_a_vault_registry_fails_with_a_plain_error(
 
     dead = outbox.all_rows()
     assert dead[0].status == "dead"
-    assert "no vault registry" in dead[0].last_error
+    assert "no memories to write to" in dead[0].last_error
 
 
 # ---------------------------------------------------------------- stash_set
@@ -158,7 +158,7 @@ async def test_stash_set_without_a_stash_service_fails_with_a_plain_error(tmp_pa
 
     row = outbox.all_rows()[0]
     assert row.status == "dead"
-    assert "no stash" in row.last_error
+    assert "stash is off" in row.last_error
 
 
 # ------------------------------------------------------------- notification

@@ -2,6 +2,7 @@ export * from "./Badge";
 export * from "./Button";
 export * from "./Callout";
 export * from "./Card";
+export * from "./ChoicesPending";
 export * from "./ConfigSchemaForm";
 export * from "./ConnectPanel";
 export * from "./Dialog";

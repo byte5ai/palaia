@@ -106,6 +106,21 @@ owner, not only into the thread. The owner's inbox is also available over
 REST (`GET /api/messenger/inbox`, acked over
 `POST /api/messenger/inbox/{id}/ack`). The owner cannot address `owner`.
 
+A rule of the owner's (a Telegram rule, an automation) outlives every
+session, so what the owner sends may also name an AI app or a project; the
+open session is found when the message is sent (issue #1390):
+
+| `to` | Reaches |
+|---|---|
+| `app:<name>` | An open session of that app, by the `platform` it registered with (`app:claude-code`). |
+| `project:<words>` | An open session whose scope contains these words. |
+
+Of several open sessions, the one heard from last gets the message, a working
+one before an idle one. When none is open, the message is refused with the
+reason and nothing waits for a later session: the Telegram page and the
+automation's history show it. A session's own `messenger_send` takes no such
+address; it picks its peer from the directory.
+
 For `type: "broadcast"`, `to` is a small query grammar instead of a
 handle, resolved against the directory *at send time*:
 

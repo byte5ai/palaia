@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...credentials.addresses import PrivateAddress, UnresolvedHost
+from ...i18n import Text
 from ...security.quiet_http_log import quiet_http_log
 from ..framing import Forward
 from ..ledger import TargetLedger
@@ -61,7 +62,7 @@ class CallFailed(Exception):
 
     def __init__(
         self,
-        message: str,
+        message: str | Text,
         *,
         arrived: bool | None,
         permanent: bool = False,
@@ -80,7 +81,7 @@ class CallOutcome:
     """What one successful call did."""
 
     #: One line for the log and the dashboard.
-    detail: str
+    detail: str | Text
     #: Where to look at the run, when the service says (a session address).
     link: str | None = None
     #: The target's answer, when its kind can answer and palaia waited.
@@ -184,17 +185,19 @@ async def send(
                         request=streamed.request,
                     )
     except PrivateAddress:
-        raise CallFailed(T("private", host=host), arrived=False, permanent=True) from None
+        raise CallFailed(T.later("private", host=host), arrived=False, permanent=True) from None
     except UnresolvedHost:
-        raise CallFailed(T("unreachable", host=host, error="no such name"), arrived=False) from None
+        raise CallFailed(
+            T.later("unreachable", host=host, error="no such name"), arrived=False
+        ) from None
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         raise CallFailed(
-            T("unreachable", host=host, error=type(exc).__name__), arrived=False
+            T.later("unreachable", host=host, error=type(exc).__name__), arrived=False
         ) from None
     except (httpx.TimeoutException, TimeoutError):
-        raise CallFailed(T("timeout", host=host), arrived=None) from None
+        raise CallFailed(T.later("timeout", host=host), arrived=None) from None
     except httpx.HTTPError:
-        raise CallFailed(T("broken", host=host), arrived=None) from None
+        raise CallFailed(T.later("broken", host=host), arrived=None) from None
     return response
 
 
@@ -205,15 +208,18 @@ def check_status(response: httpx.Response, *, host: str) -> None:
         return
     if 300 <= status < 400:
         raise CallFailed(
-            T("redirect", host=host, status=status), arrived=True, permanent=True, status=status
+            T.later("redirect", host=host, status=status),
+            arrived=True,
+            permanent=True,
+            status=status,
         )
     if status in (401, 403):
         raise CallFailed(
-            T("auth", host=host, status=status), arrived=True, permanent=True, status=status
+            T.later("auth", host=host, status=status), arrived=True, permanent=True, status=status
         )
     if status == 429:
         raise CallFailed(
-            T("rate_limited", host=host),
+            T.later("rate_limited", host=host),
             arrived=False,
             retry_after=_retry_after(response),
             status=status,
@@ -222,7 +228,7 @@ def check_status(response: httpx.Response, *, host: str) -> None:
     # may echo a token or the forwarded text, and this line goes into the
     # log, the ``target.failed`` event, the REST answer and an automation's
     # delivery log.
-    text = T("status", host=host, status=status)
+    text = T.later("status", host=host, status=status)
     if status >= 500 or status == 408:
         raise CallFailed(text, arrived=None, retry_after=_retry_after(response), status=status)
     raise CallFailed(text, arrived=True, permanent=True, status=status)

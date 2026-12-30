@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { AddressInput, AmountInput, CountInput, LimitedText, NameInput, NumberInput } from "./RestrictedInput";
-import { toName } from "./inputRules";
+import { amountOf, amountText, toName } from "./inputRules";
 
 function Held({ children }: { children: (value: string, set: (value: string) => void) => ReactNode }) {
   const [value, setValue] = useState("");
@@ -79,6 +79,22 @@ describe("restricted fields (issue 1358)", () => {
       expect(field()).toHaveValue(text);
       expect(screen.getByText(/Enter an amount/)).toBeInTheDocument();
     }
+  });
+
+  it("asks about an amount that can mean two, and takes one that can't (issue 1362)", () => {
+    render(<Held>{(v, set) => <AmountInput label="F" value={v} onValue={set} />}</Held>);
+    type("1,000");
+    fireEvent.blur(field());
+    expect(screen.getByText("1,000 can mean two amounts. Write 1000 or 1,00.")).toBeInTheDocument();
+    type("1.125");
+    expect(screen.getByText("1.125 can mean two amounts. Write 1125 or 1.1250.")).toBeInTheDocument();
+    for (const text of ["1000", "1,00", "1.1250", "0.125", ",125", "1000,125"]) {
+      type(text);
+      expect(field()).not.toHaveAttribute("aria-invalid", "true");
+    }
+    // A saved price is shown in a way the field takes back.
+    expect(amountOf(amountText(1.125))).toBe(1.125);
+    expect(amountOf("1,000")).toBeNaN();
   });
 
   it("a whole number is not made out of another one", () => {

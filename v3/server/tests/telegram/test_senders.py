@@ -139,7 +139,7 @@ async def test_any_destination_delivers_only_the_named_senders(
         "personal", message_update(1, chat_id=6666, text="secret plans", sender=EVE)
     )
     assert (refused.routed, refused.delivered) == (True, False)
-    assert "Telegram user 99 is not among the senders" in refused.detail
+    assert "Telegram user 99 is not among the people" in refused.detail
     assert "secret plans" not in refused.detail
     recent = service.recent_messages()[0]
     assert recent.delivered is False and "Telegram user 99" in recent.detail
@@ -148,7 +148,7 @@ async def test_any_destination_delivers_only_the_named_senders(
     del post["message"]["from"]
     no_sender = await service.handle_update("personal", post)
     assert no_sender.delivered is False
-    assert "no sender" in no_sender.detail
+    assert "names no sender" in no_sender.detail
 
     delivered = await service.handle_update("personal", message_update(3, chat_id=6666))
     assert delivered.delivered is True

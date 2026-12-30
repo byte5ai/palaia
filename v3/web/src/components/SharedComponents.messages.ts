@@ -20,6 +20,7 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     moveUp: (name: string) => `Move ${name} up`,
     moveDown: (name: string) => `Move ${name} down`,
     orderHint: "Asked in this order. Tick what you want to use.",
+    choicesFailed: "palaia couldn't load the choices.",
   },
   de: {
     tryAgain: "Noch einmal versuchen",
@@ -35,6 +36,7 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     moveUp: (name: string) => `${name} nach oben`,
     moveDown: (name: string) => `${name} nach unten`,
     orderHint: "In dieser Reihenfolge gefragt. Hake an, was du nutzen willst.",
+    choicesFailed: "palaia konnte die Auswahl nicht laden.",
   },
   es: {
     tryAgain: "Volver a intentarlo",
@@ -50,6 +52,7 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     moveUp: (name: string) => `Subir ${name}`,
     moveDown: (name: string) => `Bajar ${name}`,
     orderHint: "Se consultan en este orden. Marca los que quieras usar.",
+    choicesFailed: "palaia no pudo cargar las opciones.",
   },
   fr: {
     tryAgain: "Réessayer",
@@ -65,6 +68,7 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     moveUp: (name: string) => `Monter ${name}`,
     moveDown: (name: string) => `Descendre ${name}`,
     orderHint: "Interrogés dans cet ordre. Coche ceux que tu veux utiliser.",
+    choicesFailed: "palaia n'a pas pu charger les choix.",
   },
   it: {
     tryAgain: "Riprova",
@@ -80,5 +84,6 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     moveUp: (name: string) => `Sposta ${name} in alto`,
     moveDown: (name: string) => `Sposta ${name} in basso`,
     orderHint: "Interrogati in quest'ordine. Spunta quelli che vuoi usare.",
+    choicesFailed: "palaia non è riuscita a caricare le scelte.",
   },
 });

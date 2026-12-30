@@ -19,19 +19,21 @@ import {
   LabeledInput,
   LoadingState,
   PageHeader,
+  StatusPill,
   Switch,
   TabPanel,
   Tabs,
   useToast,
 } from "../components";
-import type { AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
-import { api, ApiError } from "../lib/api/client";
+import type { AutomationInfo, CreatedHook, DeadLetter, HookInfo, TargetInfo } from "../lib/api/client";
+import { api } from "../lib/api/client";
 import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { exactTime, shortDate } from "../lib/format";
+import { exactTime, shortDate, timeAgo } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
+import { type Load, useList } from "../lib/useList";
 import { useTabParam } from "../lib/useTabParam";
 import { CopyIcon, LinkIcon, TrashIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
@@ -44,33 +46,6 @@ const EVENTS_ADDRESS_EXAMPLE = "https://example.com/palaia-events";
 
 const VIEWS = ["automations", "targets", "webhooks"] as const;
 type View = (typeof VIEWS)[number];
-
-/** A list that is loading, ready, turned off on this server (404) or
- * failed — with the failure's own words. */
-type Load<T> = { data: T | null; state: "loading" | "ready" | "off" | "error"; error: string | null };
-
-/** `active` false holds the first load back until the list's tab is opened. */
-function useList<T>(load: () => Promise<T>, active = true): [Load<T>, () => void] {
-  const [value, setValue] = useState<Load<T>>({ data: null, state: "loading", error: null });
-  const refresh = useCallback(() => {
-    load()
-      .then((data) => setValue({ data, state: "ready", error: null }))
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 404) {
-          setValue({ data: null, state: "off", error: null });
-          return;
-        }
-        // Issue 378: any other failure is said, never shown as empty.
-        setValue((prev) => ({ data: prev.data, state: "error", error: describeApiError(err) }));
-      });
-    // `load` is a stable module-level call in both uses below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (active) refresh();
-  }, [active, refresh]);
-  return [value, refresh];
-}
 
 function HookRow({
   hook,
@@ -85,6 +60,7 @@ function HookRow({
   const locale = useLocale();
   const labelId = useId();
   const allEvents = hook.events.length === 0 || hook.events.includes("*");
+  const [showDropped, setShowDropped] = useState(false);
   return (
     <div className="automations-row">
       <div className="automations-row__head">
@@ -100,6 +76,7 @@ function HookRow({
           </span>
         </div>
         <div className="automations-row__actions">
+          {hook.failure ? <StatusPill tone="error">{t.failing}</StatusPill> : null}
           <span className="t-sm t-muted" aria-hidden="true">
             {hook.enabled ? t.on : t.off}
           </span>
@@ -109,7 +86,54 @@ function HookRow({
           </IconButton>
         </div>
       </div>
+      {hook.failure ? <p className="t-sm automations-reason">{hook.failure}</p> : null}
+      <div className="automations-row__tools">
+        <Button
+          size="sm"
+          variant="plain"
+          onClick={() => setShowDropped((shown) => !shown)}
+          aria-expanded={showDropped}
+        >
+          {showDropped ? t.hideDropped : t.showDropped}
+        </Button>
+      </div>
+      {showDropped ? <DroppedEvents hookId={hook.id} /> : null}
     </div>
+  );
+}
+
+/** The events palaia gave up on, newest first (issue 1389). */
+function DroppedEvents({ hookId }: { hookId: string }) {
+  const t = useMessages(automationsMessages);
+  const locale = useLocale();
+  const [dropped, setDropped] = useState<DeadLetter[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api
+      .hookDeadLetters(hookId)
+      .then((list) => {
+        setDropped(list);
+        setError(null);
+      })
+      .catch((err: unknown) => setError(describeApiError(err)));
+  }, [hookId]);
+  useEffect(load, [load]);
+
+  if (error) return <ErrorState title={t.droppedErrorTitle} details={error} onRetry={load} />;
+  if (dropped === null) return <p className="t-sm t-muted">{t.droppedLoading}</p>;
+  if (dropped.length === 0) return <p className="t-sm t-muted">{t.noneDropped}</p>;
+  return (
+    <ul className="automations-log">
+      {dropped.map((event) => (
+        <li key={event.id}>
+          <span title={exactTime(event.created_at, locale)}>
+            {timeAgo(event.created_at, undefined, locale)}
+          </span>
+          <span className="t-mono">{event.event_name}</span>
+          <p className="automations-reason">{event.last_error}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 

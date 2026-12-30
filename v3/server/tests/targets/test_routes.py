@@ -353,7 +353,7 @@ async def test_an_agent_that_does_not_take_the_order_is_not_marked_delivered(
     await dispatcher.deliver_due()
     [row] = outbox.list_for_automation(rule.id, limit=1)
     assert row.status == "dead"
-    assert "switched off" in row.last_error
+    assert "is off" in row.last_error
 
     busy = _Agents("full")
     dispatcher.agents = busy
@@ -404,7 +404,10 @@ async def test_another_automation_hears_that_an_automations_target_call_failed(
     assert outbox.list_for_automation(caller.id, limit=1)[0].status == "dead"
     [row] = outbox.list_for_automation(alarm.id, limit=5)
     assert row.status == "delivered"
-    assert [n.title for n in notes.list()] == ["call to hook failed"]
+    assert [n.title for n in notes.list()] == [
+        "call to hook failed",
+        "The automation to n8n does not work any more",
+    ]
 
 
 async def test_automations_that_react_to_failed_calls_cannot_feed_each_other_forever(

@@ -158,6 +158,7 @@ def normalise_update(bot: str, update: dict[str, Any]) -> InboundMessage | None:
         sender_id=_int_or_none(sender.get("id")),
         sender_username=_str_or_none(sender.get("username")),
         sender_name=_full_name(sender),
+        sender_language=_str_or_none(sender.get("language_code")),
         text=text,
         attachments=_attachments(payload),
         date=float(payload.get("date") or 0),

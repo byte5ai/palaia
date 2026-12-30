@@ -56,6 +56,7 @@ from ..directory.models import (
 from ..i18n import define_messages
 from ..notifications.store import NotificationStore
 from .models import (
+    APP_PREFIX,
     MAX_BROADCAST_RECIPIENTS,
     OWNER_HANDLE,
     AckResult,
@@ -83,6 +84,7 @@ from .models import (
     Urgency,
     broadcast_query,
     check_refs,
+    session_choice,
 )
 from .store import DEFAULT_FLOW_LIMIT, MessengerStore
 
@@ -164,6 +166,18 @@ _T = define_messages(
                 "recall it."
             ),
             "envelope_not_found": "no envelope {envelope_id!r} (never sent, or expired away).",
+            "no_open_app": (
+                "No session of {name} is open right now, so nothing was sent. Open {name} and "
+                "connect it to palaia, then send the message again."
+            ),
+            "no_open_project": (
+                "No AI app is working on “{name}” right now, so nothing was sent. Open one for "
+                "this project, then send the message again."
+            ),
+            "session_over": (
+                "The AI app session {handle} is over, so nothing was sent. In a rule, choose the "
+                "AI app or the project instead: palaia then finds the open session."
+            ),
         },
         "de": {
             "broadcast_not_reply": (
@@ -230,6 +244,19 @@ _T = define_messages(
             "envelope_not_found": (
                 "Es gibt keine Nachricht {envelope_id!r} (nie gesendet oder abgelaufen)."
             ),
+            "no_open_app": (
+                "Gerade ist keine Sitzung von {name} offen, deshalb wurde nichts gesendet. Öffne "
+                "{name}, verbinde es mit palaia und sende die Nachricht noch einmal."
+            ),
+            "no_open_project": (
+                "Gerade arbeitet keine KI-App an „{name}“, deshalb wurde nichts gesendet. Öffne "
+                "eine für dieses Projekt und sende die Nachricht noch einmal."
+            ),
+            "session_over": (
+                "Die KI-App-Sitzung {handle} ist beendet, deshalb wurde nichts gesendet. Wähl in "
+                "einer Regel stattdessen die KI-App oder das Projekt: Dann findet palaia die "
+                "offene Sitzung."
+            ),
         },
         "es": {
             "broadcast_not_reply": (
@@ -292,6 +319,19 @@ _T = define_messages(
             ),
             "envelope_not_found": (
                 "No hay ningún sobre {envelope_id!r} (nunca enviado, o caducado)."
+            ),
+            "no_open_app": (
+                "Ahora no hay ninguna sesión de {name} abierta, así que no se ha enviado nada. "
+                "Abre {name}, conéctalo a palaia y vuelve a enviar el mensaje."
+            ),
+            "no_open_project": (
+                "Ahora ninguna app de IA trabaja en «{name}», así que no se ha enviado nada. "
+                "Abre una para este proyecto y vuelve a enviar el mensaje."
+            ),
+            "session_over": (
+                "La sesión {handle} de la app de IA ha terminado, así que no se ha enviado nada. "
+                "En una regla, elige mejor la app de IA o el proyecto: así palaia encuentra la "
+                "sesión abierta."
             ),
         },
         "fr": {
@@ -357,6 +397,19 @@ _T = define_messages(
             ),
             "envelope_not_found": (
                 "Aucune enveloppe {envelope_id!r} (jamais envoyée, ou expirée)."
+            ),
+            "no_open_app": (
+                "Aucune session de {name} n'est ouverte en ce moment, rien n'a donc été envoyé. "
+                "Ouvre {name}, connecte-le à palaia, puis renvoie le message."
+            ),
+            "no_open_project": (
+                "Aucune app d'IA ne travaille sur « {name} » en ce moment, rien n'a donc été "
+                "envoyé. Ouvres-en une pour ce projet, puis renvoie le message."
+            ),
+            "session_over": (
+                "La session {handle} de l'app d'IA est terminée, rien n'a donc été envoyé. Dans "
+                "une règle, choisis plutôt l'app d'IA ou le projet : palaia trouve alors la "
+                "session ouverte."
             ),
         },
         "it": {
@@ -424,6 +477,19 @@ _T = define_messages(
                 "oppure scrivilo una volta nella memoria e lascia che gli altri lo richiamino."
             ),
             "envelope_not_found": ("Nessuna busta {envelope_id!r} (mai inviata, o scaduta)."),
+            "no_open_app": (
+                "In questo momento nessuna sessione di {name} è aperta, quindi non è stato "
+                "inviato nulla. Apri {name}, collegalo a palaia e invia di nuovo il messaggio."
+            ),
+            "no_open_project": (
+                "In questo momento nessuna app di AI lavora a «{name}», quindi non è stato "
+                "inviato nulla. Aprine una per questo progetto e invia di nuovo il messaggio."
+            ),
+            "session_over": (
+                "La sessione {handle} dell'app di AI è terminata, quindi non è stato inviato "
+                "nulla. In una regola scegli invece l'app di AI o il progetto: così palaia trova "
+                "la sessione aperta."
+            ),
         },
     },
 )
@@ -717,15 +783,18 @@ class MessengerService:
                 "messenger_check handed you."
             )
         if parent is not None and message_type == "broadcast":
-            raise InvalidEnvelopeError(_T("broadcast_not_reply"))
+            raise InvalidEnvelopeError(_T.later("broadcast_not_reply"))
         if sender == OWNER_HANDLE and to.strip() == OWNER_HANDLE:
-            raise InvalidEnvelopeError(_T("owner_to_owner"))
+            raise InvalidEnvelopeError(_T.later("owner_to_owner"))
         if message_type == "broadcast":
             recipients = await self._broadcast_recipients(sender, to)
             addressed_to = to.strip()
             broadcast: str | None = addressed_to
         else:
-            recipient = await self._directed_recipient(to)
+            # Only the owner's own sends name an app or a project; a session
+            # picks its peer from the directory itself.
+            chosen = to if fence_reply else await self._chosen_session(to)
+            recipient = await self._directed_recipient(chosen, for_owner=not fence_reply)
             recipients = [recipient]
             addressed_to = recipient
             broadcast = None
@@ -767,10 +836,10 @@ class MessengerService:
         if not refs:
             return
         if self._ref_validator is None:
-            raise UnresolvableRefError(_T("refs_not_checkable", refs=refs))
+            raise UnresolvableRefError(_T.later("refs_not_checkable", refs=refs))
         missing = self._ref_validator.unresolvable(refs, readable_vaults=readable_vaults)
         if missing:
-            raise UnresolvableRefError(_T("refs_unresolvable", missing=missing))
+            raise UnresolvableRefError(_T.later("refs_unresolvable", missing=missing))
 
     async def _reply_target(self, reply_to: str | None) -> InboxItem | None:
         """The envelope ``reply_to`` names, or ``None`` — no participant
@@ -784,15 +853,30 @@ class MessengerService:
         item, expired = await asyncio.to_thread(self._store.item, reply_to)
         self._emit_expired(expired)
         if item is None:
-            raise EnvelopeNotFoundError(_T("reply_target_missing", reply_to=reply_to))
+            raise EnvelopeNotFoundError(_T.later("reply_target_missing", reply_to=reply_to))
         return item
 
-    async def _directed_recipient(self, to: str) -> str:
+    async def _chosen_session(self, to: str) -> str:
+        """The handle of the open session ``to`` means now, when it names an
+        AI app or a project (issue #1390); else ``to`` itself."""
+        found = await self._directory.query()
+        is_choice, handle = session_choice(to, found.sessions)
+        if not is_choice:
+            return to
+        if handle is None:
+            name = to.partition(":")[2].strip()
+            by_app = to.strip().lower().startswith(APP_PREFIX)
+            raise UnknownRecipientError(
+                _T.later("no_open_app" if by_app else "no_open_project", name=name)
+            )
+        return handle
+
+    async def _directed_recipient(self, to: str, *, for_owner: bool = False) -> str:
         """The recipient handle, refusing an unknown or stale session in
         plain language (SPEC-403 deliverable #3)."""
         handle = to.strip()
         if not handle:
-            raise InvalidEnvelopeError(_T("to_empty"))
+            raise InvalidEnvelopeError(_T.later("to_empty"))
         if handle == OWNER_HANDLE:
             # The owner has no directory row (there is no session to
             # register) but does have an inbox (issue #365): the dashboard
@@ -801,9 +885,15 @@ class MessengerService:
         try:
             session = await self._directory.get(handle)
         except DirectoryError as exc:
-            raise UnknownRecipientError(_T("unknown_recipient", handle=handle, reason=exc)) from exc
+            if for_owner:
+                raise UnknownRecipientError(_T.later("session_over", handle=handle)) from exc
+            raise UnknownRecipientError(
+                _T.later("unknown_recipient", handle=handle, reason=str(exc))
+            ) from exc
         if session.status == "stale":
-            raise StaleRecipientError(_T("stale_recipient", handle=handle))
+            if for_owner:
+                raise StaleRecipientError(_T.later("session_over", handle=handle))
+            raise StaleRecipientError(_T.later("stale_recipient", handle=handle))
         return session.handle
 
     async def _broadcast_recipients(self, sender: str, to: str) -> list[str]:
@@ -817,7 +907,7 @@ class MessengerService:
         """
         query = to.strip()
         if not query:
-            raise InvalidEnvelopeError(_T("broadcast_query_empty"))
+            raise InvalidEnvelopeError(_T.later("broadcast_query_empty"))
         scope_contains, capability = broadcast_query(query)
         result = await self._directory.query(scope_contains=scope_contains, capability=capability)
         recipients = [
@@ -826,10 +916,10 @@ class MessengerService:
             if session.handle != sender and session.status != "stale"
         ]
         if not recipients:
-            raise BroadcastError(_T("broadcast_nobody", query=to))
+            raise BroadcastError(_T.later("broadcast_nobody", query=to))
         if len(recipients) > MAX_BROADCAST_RECIPIENTS:
             raise BroadcastError(
-                _T(
+                _T.later(
                     "broadcast_too_many",
                     query=to,
                     count=len(recipients),
@@ -982,7 +1072,7 @@ class MessengerService:
         item, expired = await asyncio.to_thread(self._store.item, envelope_id)
         self._emit_expired(expired)
         if item is None:
-            raise EnvelopeNotFoundError(_T("envelope_not_found", envelope_id=envelope_id))
+            raise EnvelopeNotFoundError(_T.later("envelope_not_found", envelope_id=envelope_id))
         return EnvelopeDetailResult(item=item)
 
     async def end_conversation(self, envelope_id: str) -> EndConversationResult:

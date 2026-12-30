@@ -6,9 +6,9 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "1d1aa4a11b"
+  decide-where-messages-go: "d84cc5a2ba"
   let-an-ai-tool-answer: "ae2d870948"
-  keep-an-eye-on-it: "eab37322b6"
+  keep-an-eye-on-it: "077f549091"
   talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
@@ -96,6 +96,15 @@ personne dans ce chat ne sont pas livrés ; *Messages récents* affiche leur
 identifiant, pour que tu puisses les ajouter s'ils doivent passer. Laisse
 le champ vide pour accepter tout le monde dans le chat.
 
+Une règle appartient au chat lui-même, pas à son `@nom` public : palaia
+enregistre le numéro du chat, donc personne ne reçoit tes messages en
+reprenant le nom.
+
+**La messagerie d'une app d'IA.** Choisis une app d'IA ou un projet, et
+palaia remet chaque message à la session qui y est ouverte à ce moment-là.
+S'il y en a plusieurs, il prend la dernière utilisée. S'il n'y en a aucune,
+le message n'est pas livré et n'est pas non plus gardé pour plus tard.
+
 ## Laisser un outil d'IA répondre {#let-an-ai-tool-answer}
 
 L'envoi est **désactivé par défaut**. Sous *Qui peut envoyer*, clique sur
@@ -114,6 +123,10 @@ message pour la dernière fois, et les 50 derniers messages de tous les
 bots : où chacun est allé, ou pourquoi il n'a pas été livré. Il ne stocke
 ni n'affiche jamais le texte d'un message, et la liste repart de zéro quand
 le hub redémarre.
+
+Quand un message n'atteint personne, par exemple parce que l'agent est
+désactivé ou que l'agent externe le refuse, l'entrée en donne la raison. Si
+un agent devait répondre, le bot le dit aussi dans le chat.
 
 ## Parler à une session Claude Code {#talk-to-a-claude-code-session}
 

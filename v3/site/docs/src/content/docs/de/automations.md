@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "74b28d29bf"
+  trying-a-rule-before-its-live: "9676467ed0"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -69,6 +69,11 @@ der „Dann“-Teil tut, bevor du testest. Jedes Mal, wenn eine Regel auslöst,
 echt oder als Test, wird das mit dem Ergebnis festgehalten. So siehst du auf
 einen Blick, ob eine Regel, die du vor einer Weile eingerichtet hast,
 überhaupt noch etwas tut.
+
+Schlägt eine Regel fehl, bekommt sie in der Liste die Marke **Schlägt fehl**
+mit dem Grund, und palaia schickt dir eine Benachrichtigung. Bei weiteren
+Fehlschlägen wiederholt es das nicht. Die Marke verschwindet, sobald die
+Regel wieder funktioniert. Bei [Webhooks](#webhooks) ist es genauso.
 
 ## Agenten-Ziele {#agent-targets}
 

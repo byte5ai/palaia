@@ -842,7 +842,7 @@ function SignInCard({
               {t.setUp}
             </Link>
           ) : owner ? (
-            <StatusPill tone="ok">{t.setUp}</StatusPill>
+            <StatusPill tone="ok">{t.ownerIsSetUp}</StatusPill>
           ) : null
         }
       />

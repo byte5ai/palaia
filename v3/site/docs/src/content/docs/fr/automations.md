@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "74b28d29bf"
+  trying-a-rule-before-its-live: "9676467ed0"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -68,6 +68,11 @@ vérifie ce que fait la partie « alors » avant de la tester. Chaque fois
 qu'une règle se déclenche, en vrai ou en test, c'est consigné avec le
 résultat : tu vois ainsi d'un coup d'œil si une règle créée il y a un
 moment fait encore quelque chose.
+
+Quand une règle échoue, la liste la marque **En échec** et dit pourquoi, et
+palaia t'envoie une notification. Il ne la répète pas à chaque nouvel échec.
+La marque disparaît dès que la règle fonctionne à nouveau. Les
+[webhooks](#webhooks) l'affichent de la même façon.
 
 ## Cibles d'agents {#agent-targets}
 

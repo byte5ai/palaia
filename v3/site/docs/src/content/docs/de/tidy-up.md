@@ -4,7 +4,7 @@ description: Wie palaia Doppeltes zusammenführt, importierte Notizen einsortier
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "5621e17972"
+  you-decide-per-memory: "64f98e216b"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "845504508a"
   the-journal-and-undo: "9e578bc1d5"
@@ -46,7 +46,8 @@ aufräumen** klickst. Auch deine KI kann einen Lauf starten, wenn du sie
 darum bittest (`<memory>_memory_consolidate_run`), und auf der
 Kommandozeile tut `palaia consolidate <memory>` dasselbe.
 
-Die Zeiten sind die Ortszeit deines palaia-Servers und folgen der Sommerzeit.
+Die Zeiten gelten in der Zeitzone, die unter **Einstellungen › Zeitzone**
+gewählt ist (ohne Wahl in der deines palaia-Servers), und folgen der Sommerzeit.
 Steht ein Lauf an, während noch ein Import in das Gedächtnis läuft, wartet er
 darauf, und zuerst zählt deine Antwort für diesen Import: Bei „Nicht
 aufräumen“ bricht der wartende Lauf ab, bei „Änderungen vorschlagen, ich

@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "74b28d29bf"
+  trying-a-rule-before-its-live: "9676467ed0"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -63,6 +63,11 @@ davvero la sua azione (manda la notifica, salva la nota o imposta il valore), qu
 controlla cosa fa la parte "allora" prima di provarla. Ogni volta che una regola scatta,
 dal vivo o come prova, viene registrata insieme all'esito, così vedi a colpo d'occhio se
 una regola impostata tempo fa sta ancora facendo qualcosa.
+
+Quando una regola non riesce, l'elenco la segna con **Non riesce** e dice
+perché, e palaia ti manda una notifica. Non la ripete a ogni nuovo errore.
+Il segno sparisce appena la regola funziona di nuovo. I [webhook](#webhooks)
+lo mostrano allo stesso modo.
 
 ## Destinazioni agente {#agent-targets}
 

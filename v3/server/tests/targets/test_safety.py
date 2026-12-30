@@ -436,7 +436,7 @@ async def test_an_answer_that_keeps_trickling_in_is_cut_off(tmp_path: Path, monk
     started = asyncio.get_running_loop().time()
     result = await asyncio.wait_for(svc.test("r"), timeout=10)
     assert not result.ok
-    assert "did not answer in time" in result.detail
+    assert "did not answer in time" in str(result.detail)
     assert asyncio.get_running_loop().time() - started < 3
 
 

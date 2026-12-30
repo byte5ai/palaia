@@ -34,7 +34,6 @@ export const consolidationChoiceMessages = defineMessages(
         "Saturday",
         "Sunday",
       ],
-      timeZoneHint: "The time is the palaia server's local time.",
     },
     de: {
       modeOffName: "Nicht aufräumen",
@@ -62,7 +61,6 @@ export const consolidationChoiceMessages = defineMessages(
         "Samstag",
         "Sonntag",
       ],
-      timeZoneHint: "Die Uhrzeit ist die Ortszeit des palaia-Servers.",
     },
     es: {
       modeOffName: "No ordenar",
@@ -90,7 +88,6 @@ export const consolidationChoiceMessages = defineMessages(
         "sábado",
         "domingo",
       ],
-      timeZoneHint: "La hora es la hora local del servidor de palaia.",
     },
     fr: {
       modeOffName: "Ne pas ranger",
@@ -118,7 +115,6 @@ export const consolidationChoiceMessages = defineMessages(
         "samedi",
         "dimanche",
       ],
-      timeZoneHint: "L'heure est l'heure locale du serveur palaia.",
     },
     it: {
       modeOffName: "Non riordinare",
@@ -146,7 +142,6 @@ export const consolidationChoiceMessages = defineMessages(
         "sabato",
         "domenica",
       ],
-      timeZoneHint: "L'orario è l'ora locale del server di palaia.",
     },
   },
 );

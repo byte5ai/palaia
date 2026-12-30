@@ -4,11 +4,11 @@ description: "De petits assistants qui tournent tout seuls sur ton serveur palai
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "6d84516803"
+  setting-one-up: "27eb6230fd"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "0ab3efb3e0"
+  runs: "2f2f76a739"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -63,7 +63,8 @@ Un agent a :
   fait la précédente. Il peut tout modifier dans cette mémoire : donne-lui
   donc une mémoire à lui.
 - **Quand il tourne** : selon un horaire (`0 7 * * *`, c'est tous les jours
-  à 7 h 00, dans le fuseau horaire du serveur ou celui que tu indiques),
+  à 7 h 00, dans le fuseau de **Réglages › Fuseau
+  horaire** ou celui que tu indiques pour l'agent),
   lors d'un événement (par exemple une note écrite dans un certain dossier ;
   les événements de mémoire ne viennent que de sa propre mémoire), sur un
   message Telegram, sur un message à son identifiant dans la messagerie, ou
@@ -85,6 +86,12 @@ Un agent a :
   étape de script ne reçoit pas plus que le temps qui reste à l'exécution,
   et s'arrête en même temps qu'elle, y compris pendant que son image est
   encore en cours de téléchargement.
+
+Pour modifier un agent plus tard, choisis **Modifier** à côté de lui sous
+**Agents**, ou demande-le à ton app d'IA. palaia montre le nouveau résumé
+avant d'enregistrer quoi que ce soit. Un agent encore utilisé par une règle
+Telegram ou une automatisation ne peut pas être supprimé : palaia indique la
+règle, pour que tu puisses la modifier d'abord.
 
 ## Ce qu'un agent ne peut jamais faire {#what-an-agent-can-never-do}
 
@@ -201,6 +208,9 @@ messages Telegram te reviennent au lieu d'être envoyés. Ce qu'il écrit dans
 sa mémoire pendant un essai est conservé, et un essai compte dans les
 exécutions par jour comme n'importe quelle autre exécution, puisqu'il coûte
 autant.
+
+Activer un agent ou changer son horaire ne rattrape rien : il s'exécute à la
+prochaine échéance.
 
 ## Étapes de script {#script-steps}
 

@@ -141,7 +141,7 @@ class ConsolidationService:
         import_busy: Callable[[str], bool] = lambda _vault: False,
         purpose_for: Callable[[str], str] = lambda _vault: "",
         publish: Publish | None = None,
-        timezone: tzinfo | None = None,
+        timezone: Callable[[], tzinfo | None] = lambda: None,
         clock: Callable[[], datetime] | None = None,
         utc_now: Callable[[], datetime] = lambda: datetime.now(UTC),
         poll_seconds: float = POLL_SECONDS,
@@ -157,12 +157,12 @@ class ConsolidationService:
         self._import_busy = import_busy
         self._purpose_for = purpose_for
         self._publish = publish
-        #: ``None``: the hub's local time zone with its rules (daylight
-        #: saving), resolved again for every moment — never a fixed offset
-        #: taken once at start.
+        #: The hub's time zone (issue #1365), asked at every moment.
+        #: ``None``: the server's own with its rules (daylight saving),
+        #: never a fixed offset taken once at start.
         self._tz = timezone
         self._utc_now = utc_now
-        self._clock = clock or (lambda: local_time(self._utc_now(), self._tz))
+        self._clock = clock or (lambda: local_time(self._utc_now(), self._tz()))
         self._poll = poll_seconds
         self._running: dict[str, asyncio.Task[RunRecord]] = {}
         #: Memories whose run still waits for an import to end.
@@ -1045,6 +1045,18 @@ class ConsolidationService:
                 except Exception:  # noqa: BLE001 - see above
                     logger.exception("the clean-up of old imports failed")
             await asyncio.sleep(SCHEDULE_TICK_SECONDS)
+
+    def zone_changed(self) -> None:
+        """The hub's time zone is another one now: a time that already passed
+        there today counts as done, so no memory is tidied up at once."""
+        now = self._clock()
+        for vault in list(self._vault_names()):
+            settings = self.store.settings(vault)
+            if not settings.runs or settings.schedule.kind == "off":
+                continue
+            slot = due_slot(settings, now)
+            if slot is not None:
+                self.store.set_state(vault, "last_slot", slot)
 
     async def tick(self) -> list[RunRecord]:
         """Start every scheduled run that is due (once per slot), and the

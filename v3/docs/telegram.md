@@ -166,12 +166,10 @@ Settings › Telegram page writes each change to this section and hands it to th
 running connector in the same step (§8): a new polling bot starts polling, a
 removed or switched-off one stops, and the next message meets the new rules.
 Editing `config.yaml` by hand is still possible, but the hub reads the file
-once, when it starts — a hand edit applies after a restart. What is fixed at
-startup either way is the set of vaults an `inbox` route can deliver into: a
-vault created later, through the wizard, is reachable by such a route after
-a restart. For every part of the section it can already tell will not work —
+once, when it starts — a hand edit applies after a restart. A vault created
+or deleted later counts at once for an `inbox` route. For every part of the section it can already tell will not work —
 an `inbox` route to a vault it does not have, a `messenger` route on a hub
-with no messenger, a `target` route to a target that does not exist, a
+with no messenger, a `target` or `agent` route to one that does not exist, a
 webhook bot on a `locked` hub — the hub logs a warning
 at startup, and the dashboard shows the same list after every save; the
 rest runs.
@@ -193,6 +191,13 @@ The key is `(bot, chat)`. For each inbound message three chat keys are tried,
 The first rule that exists wins. **Order in `config.yaml` does not matter**:
 an operator who appends a catch-all to the bottom of the file and one who
 puts it at the top get the same delivery.
+
+A public name can move to somebody else, who would then get the messages. So
+the dashboard and `/api/telegram/routes` save a rule by the numeric id: an
+`@name` given there is looked up (Telegram knows groups and channels, the last
+message knows a person) and refused when nobody can say which chat has it. A
+rule saved with an `@name` before, or written into `config.yaml` by hand, keeps
+working and gets the id the next time it is saved.
 
 A wildcard is a wildcard over *chats within one bot*. It never reaches across
 bots — that is the whole point of the `(bot, chat)` key, and it is what lets
@@ -234,7 +239,7 @@ An admin key (`hub:admin`) may do all this too.
 
 | `kind` | Lands in | Needs |
 |---|---|---|
-| `messenger` | A [messenger](messenger.md) envelope, sent **as the owner** to `to` | `to` |
+| `messenger` | A [messenger](messenger.md) envelope, sent **as the owner** to `to`: `app:<name>` or `project:<words>` for the open session of an AI app or a project, `*` with `message_type: broadcast` for all, or one handle, which works until that session ends | `to` |
 | `inbox` | A capture in that vault's `inbox/`, for the curator | `vault` |
 | `event` | A `telegram.routed` event on the hub's bus | — (optional `label`) |
 | `agent` | A run of a [palaia agent](../specs/SPEC-704-palaia-agents.md) (SPEC-704), which answers in this chat | `agents` (one or more agent names; with several, a message names its agent with `@name`) |
@@ -258,7 +263,15 @@ either limit is not handed on, and a `target.failed` event says so. Whether
 the target takes the message (it exists, is switched on and has calls left)
 is decided before the route returns, so the webhook answer, the dashboard's
 recent list and `telegram.message.handled` report a refused message as not
-delivered, with the reason.
+delivered, with the reason. A call that fails for good later changes the
+entry in the recent list to not delivered, sends `telegram.message.handled`
+again, answers in the chat, and posts one notification until the target
+takes a message again.
+
+An `agent` route works the same way: a deleted or switched-off agent, one
+that has done its runs for the day, or a message that names none of several
+agents is reported as not delivered with the reason, and palaia says so in
+the chat, at most once in ten minutes for the same reason.
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.

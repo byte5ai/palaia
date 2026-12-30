@@ -341,19 +341,57 @@ async def test_a_rule_is_validated_like_config_yaml(app: FastAPI) -> None:
     assert duplicate.status_code == 409
 
 
-async def test_a_rule_is_replaced_and_may_move(app: FastAPI, config_path: Path) -> None:
+async def test_a_rule_is_replaced_and_may_move(
+    app: FastAPI, config_path: Path, api: FakeBotApi
+) -> None:
+    api.chat_usernames["-1003"] = "OpsRoom"
     status = await _ok(
         app,
         "PUT",
         "/api/telegram/routes/support/-1001",
         {"bot": "support", "chat": "@OpsRoom", "destination": {"kind": "event", "label": "ops"}},
     )
-    moved = next(r for r in status["routes"] if r["chat"] == "@opsroom")
+    moved = next(r for r in status["routes"] if r["chat"] == "-1003")
     assert moved["target"]["label"] == "ops"
     assert all(r["chat"] != "-1001" for r in status["routes"])
-    # Addressed by its normalised key — whatever case the operator typed.
-    await _ok(app, "DELETE", "/api/telegram/routes/support/@OPSROOM")
-    assert all(r.chat != "@opsroom" for r in _saved(config_path).routes)
+    await _ok(app, "DELETE", "/api/telegram/routes/support/-1003")
+    assert all(r.chat != "-1003" for r in _saved(config_path).routes)
+
+
+async def test_a_rule_is_saved_by_the_chats_id_never_by_a_name_that_can_move(
+    app: FastAPI, service: TelegramService, config_path: Path
+) -> None:
+    """Issue #1391: whoever takes over a public name would get the messages."""
+    rule = {"bot": "support", "chat": "@Alice_A", "destination": {"kind": "event"}}
+    refused = await _call(app, "POST", "/api/telegram/routes", rule)
+    assert refused.status_code == 400
+    assert "@alice_a" in refused.json()["detail"]
+    # A private chat: Telegram names no person by @name, her message does.
+    await service.handle_update(
+        "support",
+        message_update(1, chat_id=77, chat_type="private", chat_username="Alice_A"),
+    )
+    await _ok(app, "POST", "/api/telegram/routes", rule)
+    assert "77" in {r.chat for r in _saved(config_path).routes}
+
+
+async def test_an_older_rule_with_a_name_works_on_and_gets_the_id_when_it_is_saved(
+    app: FastAPI, service: TelegramService, config_path: Path, api: FakeBotApi
+) -> None:
+    named = {"bot": "support", "chat": "@opsroom", "destination": {"kind": "event"}}
+    old = service.settings.model_dump(mode="json")
+    old["routes"].append(named)
+    service.apply_settings(TelegramSettings.model_validate(old))
+
+    # Nobody can say which chat has the name: the rule keeps it.
+    edited = {**named, "destination": {"kind": "event", "label": "ops"}}
+    await _ok(app, "PUT", "/api/telegram/routes/support/@OpsRoom", edited)
+    assert "@opsroom" in {r.chat for r in _saved(config_path).routes}
+
+    api.chat_usernames["-1003"] = "opsroom"
+    await _ok(app, "PUT", "/api/telegram/routes/support/@opsroom", edited)
+    chats = {r.chat for r in _saved(config_path).routes}
+    assert "-1003" in chats and "@opsroom" not in chats
 
 
 async def test_replacing_onto_another_rule_is_refused(app: FastAPI) -> None:
@@ -462,7 +500,7 @@ async def test_a_save_carries_the_configuration_check(
         "/api/telegram/routes",
         {"bot": "support", "destination": {"kind": "inbox", "vault": "later"}},
     )
-    assert len(status["warnings"]) == 1 and "'later'" in status["warnings"][0]
+    assert len(status["warnings"]) == 1 and "memory later" in status["warnings"][0]
     assert status["vaults"] == ["work"]
     # The saved rule is kept all the same — structurally valid, and right
     # once that vault exists.

@@ -18,11 +18,15 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import httpx
 
 from ..events.schema import Envelope
+from ..i18n import Text, define_messages
 from ..netroute.transport import routed_client
+from .models import HookRecord
 from .outbox import HookOutbox, OutboxRow
 from .signing import ATTEMPT_HEADER, EVENT_HEADER, EVENT_ID_HEADER, SIGNATURE_HEADER, sign
 from .store import HookStore
@@ -36,6 +40,49 @@ DEFAULT_MAX_ATTEMPTS = 5
 _BASE_BACKOFF_SECONDS = 2.0
 _MAX_BACKOFF_SECONDS = 300.0
 _DELIVERY_TIMEOUT_SECONDS = 10.0
+
+
+_T = define_messages(
+    "hooks_delivery",
+    {
+        "en": {
+            "off": "The address was removed or switched off before this event was sent.",
+            "unreachable": "The address could not be reached ({error}).",
+            "answered": "The address answered with error {status}.",
+            "failing_title": "Events no longer reach {host}",
+            "failing_body": "palaia tried {count} times and dropped an event. {reason}",
+        },
+        "de": {
+            "off": "Die Adresse wurde entfernt oder ausgeschaltet, bevor das Ereignis raus war.",
+            "unreachable": "Die Adresse war nicht erreichbar ({error}).",
+            "answered": "Die Adresse antwortete mit Fehler {status}.",
+            "failing_title": "Ereignisse kommen bei {host} nicht mehr an",
+            "failing_body": "palaia hat es {count} Mal versucht und ein Ereignis verworfen. "
+            "{reason}",
+        },
+        "es": {
+            "off": "La dirección se quitó o se desactivó antes de enviar este evento.",
+            "unreachable": "No se pudo contactar con la dirección ({error}).",
+            "answered": "La dirección respondió con el error {status}.",
+            "failing_title": "Los eventos ya no llegan a {host}",
+            "failing_body": "palaia lo intentó {count} veces y descartó un evento. {reason}",
+        },
+        "fr": {
+            "off": "L'adresse a été retirée ou désactivée avant l'envoi de cet événement.",
+            "unreachable": "L'adresse n'a pas pu être jointe ({error}).",
+            "answered": "L'adresse a répondu avec l'erreur {status}.",
+            "failing_title": "Les événements n'arrivent plus à {host}",
+            "failing_body": "palaia a essayé {count} fois et a abandonné un événement. {reason}",
+        },
+        "it": {
+            "off": "L'indirizzo è stato rimosso o spento prima dell'invio di questo evento.",
+            "unreachable": "L'indirizzo non è raggiungibile ({error}).",
+            "answered": "L'indirizzo ha risposto con l'errore {status}.",
+            "failing_title": "Gli eventi non arrivano più a {host}",
+            "failing_body": "palaia ha provato {count} volte e ha scartato un evento. {reason}",
+        },
+    },
+)
 
 
 def _backoff_seconds(attempt: int) -> float:
@@ -58,12 +105,14 @@ class HookDispatcher:
         *,
         client: httpx.AsyncClient | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+        notify: Callable[[Text, Text], object] | None = None,
     ) -> None:
         self._store = store
         self._outbox = outbox
         self._client = client or routed_client(timeout=_DELIVERY_TIMEOUT_SECONDS)
         self._owns_client = client is None
         self._max_attempts = max_attempts
+        self._notify = notify
 
     # -------------------------------------------------------- event -> outbox
 
@@ -100,7 +149,7 @@ class HookDispatcher:
     async def _attempt(self, row: OutboxRow) -> None:
         hook = self._store.get(row.hook_id)
         if hook is None or not hook.enabled:
-            self._outbox.mark_dead(row.id, error="hook was removed or disabled")
+            self._outbox.mark_dead(row.id, error=_T.later("off"))
             return
         attempt = row.attempts + 1
         try:
@@ -116,20 +165,40 @@ class HookDispatcher:
                 },
             )
         except httpx.HTTPError as exc:
-            self._fail(row.id, attempt, error=f"request failed: {exc}")
+            self._fail(
+                hook, row.id, attempt, _T.later("unreachable", error=str(exc) or type(exc).__name__)
+            )
             return
         if 200 <= response.status_code < 300:
             self._outbox.mark_delivered(row.id)
             return
-        self._fail(row.id, attempt, error=f"HTTP {response.status_code}")
+        self._fail(hook, row.id, attempt, _T.later("answered", status=response.status_code))
 
-    def _fail(self, row_id: int, attempt: int, *, error: str) -> None:
+    def _fail(self, hook: HookRecord, row_id: int, attempt: int, error: Text) -> None:
         if attempt >= self._max_attempts:
             logger.warning("hook delivery dead-lettered after %d attempt(s): %s", attempt, error)
+            starts = self._outbox.failure_of(hook.id) is None
             self._outbox.mark_dead(row_id, error=error)
+            if starts:
+                self._tell_owner(hook, attempt, error)
         else:
             logger.info("hook delivery failed (attempt %d), retrying: %s", attempt, error)
             self._outbox.mark_retry(row_id, delay_seconds=_backoff_seconds(attempt), error=error)
+
+    def _tell_owner(self, hook: HookRecord, attempts: int, error: Text) -> None:
+        """One notification when an address starts to fail (issue #1389),
+        not one per event. It names the host: the rest of the address can
+        carry a key."""
+        if self._notify is None:
+            return
+        host = urlsplit(hook.url).hostname or "?"
+        try:
+            self._notify(
+                _T.later("failing_title", host=host),
+                _T.later("failing_body", count=attempts, reason=error),
+            )
+        except Exception:  # noqa: BLE001 - a notification must not break delivery
+            logger.exception("could not post a notification about hook %s", hook.id)
 
     async def run_forever(
         self, *, poll_seconds: float = 2.0, prune_every_seconds: float = 300.0

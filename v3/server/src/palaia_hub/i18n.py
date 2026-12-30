@@ -39,6 +39,7 @@ hub passes on (Tailscale's, Docker's, a provider's error).
 
 from __future__ import annotations
 
+import json
 import string
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -183,6 +184,14 @@ class Text:
 _registry: dict[str, Messages] = {}
 
 
+def reason_of(exc: BaseException) -> Text | str:
+    """What ``exc`` says, kept for later where it was raised with a ``Text``
+    (``raise SomeError(_T.later(...))``), so that a reason met in the
+    background is still read in the reader's language."""
+    first = exc.args[0] if len(exc.args) == 1 else None
+    return first if isinstance(first, Text) else str(exc)
+
+
 def text_from_json(stored: object) -> Text | None:
     """The text :meth:`Text.to_json` stored. ``None`` when this palaia cannot
     say it: it is none, or its catalog, key or placeholders changed since."""
@@ -201,6 +210,26 @@ def text_from_json(stored: object) -> Text | None:
         if said[name] is None:
             return None
     return messages.later(key, **said)
+
+
+def stored_text(text: str | Text) -> tuple[str, str | None]:
+    """``text`` as English words and, when translatable, its stored form:
+    the two columns a table keeps for a text shown later."""
+    if isinstance(text, Text):
+        return text.render(DEFAULT_LOCALE), json.dumps(text.to_json())
+    return text, None
+
+
+def said_text(words: str, stored: str | None) -> str:
+    """What :func:`stored_text` kept, in the current language; its English
+    words when this palaia no longer knows the text."""
+    if not stored:
+        return words
+    try:
+        text = text_from_json(json.loads(stored))
+    except ValueError:
+        return words
+    return words if text is None else str(text)
 
 
 def define_messages(namespace: str, translations: Mapping[str, Mapping[str, str]]) -> Messages:
@@ -294,6 +323,9 @@ __all__ = [
     "current_locale",
     "define_messages",
     "pick_locale",
+    "reason_of",
+    "said_text",
+    "stored_text",
     "registered_messages",
     "text_from_json",
     "use_locale",

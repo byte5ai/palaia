@@ -4,11 +4,11 @@ description: "Piccoli aiutanti che lavorano da soli sul tuo server palaia: a ora
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "6d84516803"
+  setting-one-up: "27eb6230fd"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "0ab3efb3e0"
+  runs: "2f2f76a739"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -58,7 +58,7 @@ Un agente ha:
   segnalato"), così l'esecuzione successiva sa cosa ha fatto quella precedente. Può
   modificare tutto in quella memoria, quindi dagli una memoria tutta sua.
 - **Quando gira**: a orari fissi (`0 7 * * *` vuol dire ogni giorno alle 7:00, nel fuso
-  orario del server o in quello che indichi), a un evento (per esempio una nota scritta
+  di **Impostazioni › Fuso orario** o in quello che indichi per l'agente), a un evento (per esempio una nota scritta
   in una certa cartella; gli eventi di memoria arrivano solo dalla sua memoria), a un
   messaggio Telegram, a un messaggio al suo handle nel messenger, oppure a mano. Può
   avviarlo anche un'[automazione](/automations/).
@@ -75,6 +75,12 @@ Un agente ha:
   giorno può mandare di sua iniziativa. Un passaggio di script non ha più tempo di quello
   che resta all'esecuzione, e si ferma quando si ferma l'esecuzione, anche mentre la sua
   immagine è ancora in download.
+
+Per modificare un agente più tardi, scegli **Modifica** accanto a lui in
+**Agenti**, oppure chiedilo alla tua app di AI. palaia mostra il nuovo
+riepilogo prima di salvare qualcosa. Un agente ancora usato da una regola di
+Telegram o da un'automazione non si può eliminare: palaia indica la regola,
+così puoi cambiarla prima.
 
 ## Cosa un agente non può mai fare {#what-an-agent-can-never-do}
 
@@ -173,6 +179,9 @@ un'[automazione](/automations/) può reagire.
 l'agente una volta davvero, ma i suoi messaggi Telegram tornano a te invece di essere
 inviati. Ciò che scrive nella sua memoria durante una prova resta, e una prova conta
 tra le esecuzioni al giorno come qualsiasi altra esecuzione, perché costa lo stesso.
+
+Attivare un agente o cambiarne l'orario non recupera nulla: viene eseguito
+alla prossima scadenza prevista.
 
 ## Passaggi di script {#script-steps}
 

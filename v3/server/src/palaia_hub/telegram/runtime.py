@@ -29,11 +29,9 @@ from ``config.yaml`` at startup, and the dashboard's editor hands every
 saved change to :meth:`TelegramRuntime.apply_settings`, which swaps the
 service's settings and starts or stops poll tasks to match — no restart.
 A bot that keeps polling keeps its poller, and with it the offset that is
-Telegram's only acknowledgement. What is still fixed at startup is the
-vault map an ``inbox`` route delivers into: a vault created later through
-the wizard is reachable after a restart. The configuration check below says
-so for every route it can already tell will fail — at startup in the log,
-and after every edit in the editor's answer.
+Telegram's only acknowledgement. The configuration check below says so for
+every route it can already tell will fail — at startup in the log, and after
+every edit in the editor's answer.
 
 **The dashboard's one outbound call lives here too** (issue #439):
 :meth:`TelegramRuntime.check_bot` runs ``getMe`` when the operator asks and
@@ -50,7 +48,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from ..i18n import Text
+from ..i18n import Text, define_messages
 from .api import BotApi, summary_line
 from .models import BotCheck, TelegramError, TelegramSettings
 from .poller import LongPoller
@@ -61,6 +59,71 @@ logger = logging.getLogger("palaia_hub.telegram.runtime")
 #: The prefix of each poll task's name — ``telegram-poll:<bot key>`` — so a
 #: task dump or a debugger names the bot a stuck task belongs to.
 POLL_TASK_PREFIX = "telegram-poll:"
+
+
+_T = define_messages(
+    "telegram_runtime",
+    {
+        "en": {
+            "warn_memory": (
+                "The rule for {bot}/{chat} saves messages in the memory {memory}, which does not "
+                "exist. Its messages are not delivered. Choose another memory in the rule, or "
+                "remove it."
+            ),
+            "warn_agent": (
+                "The rule for {bot}/{chat} hands messages to the agent {agent}, which does not "
+                "exist any more. Its messages are not delivered. Choose another recipient in the "
+                "rule, or remove it."
+            ),
+        },
+        "de": {
+            "warn_memory": (
+                "Die Regel für {bot}/{chat} speichert Nachrichten im Gedächtnis {memory}, das es "
+                "nicht gibt. Ihre Nachrichten werden nicht zugestellt. Wähl in der Regel ein "
+                "anderes Gedächtnis oder entferne sie."
+            ),
+            "warn_agent": (
+                "Die Regel für {bot}/{chat} übergibt Nachrichten an den Agenten {agent}, den es "
+                "nicht mehr gibt. Ihre Nachrichten werden nicht zugestellt. Wähl in der Regel "
+                "einen anderen Empfänger oder entferne sie."
+            ),
+        },
+        "es": {
+            "warn_memory": (
+                "La regla de {bot}/{chat} guarda mensajes en la memoria {memory}, que no existe. "
+                "Sus mensajes no se entregan. Elige otra memoria en la regla o quítala."
+            ),
+            "warn_agent": (
+                "La regla de {bot}/{chat} pasa mensajes al agente {agent}, que ya no existe. Sus "
+                "mensajes no se entregan. Elige otro destinatario en la regla o quítala."
+            ),
+        },
+        "fr": {
+            "warn_memory": (
+                "La règle pour {bot}/{chat} enregistre les messages dans la mémoire {memory}, "
+                "qui n'existe pas. Ses messages ne sont pas livrés. Choisis une autre mémoire "
+                "dans la règle, ou retire-la."
+            ),
+            "warn_agent": (
+                "La règle pour {bot}/{chat} transmet les messages à l'agent {agent}, qui "
+                "n'existe plus. Ses messages ne sont pas livrés. Choisis un autre destinataire "
+                "dans la règle, ou retire-la."
+            ),
+        },
+        "it": {
+            "warn_memory": (
+                "La regola per {bot}/{chat} salva i messaggi nella memoria {memory}, che non "
+                "esiste. I suoi messaggi non vengono consegnati. Scegli un'altra memoria nella "
+                "regola, oppure rimuovila."
+            ),
+            "warn_agent": (
+                "La regola per {bot}/{chat} passa i messaggi all'agente {agent}, che non esiste "
+                "più. I suoi messaggi non vengono consegnati. Scegli un altro destinatario nella "
+                "regola, oppure rimuovila."
+            ),
+        },
+    },
+)
 
 
 class TelegramRuntime:
@@ -197,12 +260,19 @@ class TelegramRuntime:
             destination = route.destination
             if destination.kind == "inbox" and (destination.vault or "") not in vaults:
                 warnings.append(
-                    f"telegram route {route.bot}/{route.chat} delivers into the inbox "
-                    f"of vault {destination.vault!r}, which this hub did not have when "
-                    f"it started (vaults: {sorted(vaults) or 'none'}), so every "
-                    "message it claims is refused for now. The route applies after a "
-                    "restart once that vault exists."
+                    _T(
+                        "warn_memory",
+                        bot=route.bot,
+                        chat=route.chat,
+                        memory=destination.vault or "",
+                    )
                 )
+            if destination.kind == "agent" and self.service.agents is not None:
+                for name in destination.agents or []:
+                    if not self.service.agents.exists(name):
+                        warnings.append(
+                            _T("warn_agent", bot=route.bot, chat=route.chat, agent=name)
+                        )
             if destination.kind == "messenger" and not self.service.has_messenger:
                 warnings.append(
                     f"telegram route {route.bot}/{route.chat} delivers to the "
