@@ -220,7 +220,7 @@ describe("a new Phone image", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("value", "3600");
     expect(screen.getByText("172 audio packets received, 90 of them with sound")).toBeVisible();
     const out = within(screen.getByRole("group", { name: en.toChatGpt }));
-    expect(out.getByText("Test tone, peak 76%")).toBeInTheDocument();
+    expect(out.getByText("Test greeting, peak 76%")).toBeInTheDocument();
     expect(out.getByText("Sent")).toBeInTheDocument();
     const back = within(screen.getByRole("group", { name: en.toPhone }));
     expect(back.getByText("Answer, peak 50%")).toBeInTheDocument();

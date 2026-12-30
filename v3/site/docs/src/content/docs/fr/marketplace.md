@@ -14,7 +14,7 @@ translated_from:
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "1baa40e328"
+  phone-beta: "d07956e28f"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -443,13 +443,13 @@ aucun numéro de téléphone et n'a pas de réglages. Tu le trouves sous
    demande, ouvrir la conversation que tu veux tester, démarrer Voice et autoriser
    le micro. Contrairement au navigateur géré, Téléphone ne garde pas les
    connexions : celle-ci disparaît quand le module s'arrête.
-3. **Appel test** : le téléphone joue un son court et mesure pendant dix secondes
-   ce qui revient. Tu vois les niveaux dans les deux sens, le temps restant et le
+3. **Appel test** : le téléphone salue ChatGPT et mesure pendant dix secondes ce qui
+   revient. Tu vois les niveaux dans les deux sens, le temps restant et le
    nombre de paquets audio, et tu peux arrêter l'appel à tout moment.
 
 Tu peux masquer la fenêtre de ChatGPT ou fermer la page ; le navigateur et un
 appel test en cours continuent. Un résultat montre que du son est revenu, pas que
-ChatGPT a compris le son de test.
+ChatGPT a compris la salutation.
 
 Si la fenêtre reste vide ou ne répond plus, clique sur **Redémarrer ChatGPT**
 au-dessus. Tu restes connecté. Téléphone a besoin de jusqu'à 2 Go de mémoire pour

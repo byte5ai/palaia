@@ -8,7 +8,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-browser:0.2.0"
+        "value": "ghcr.io/byte5ai/palaia-browser:0.2.1"
       },
       "permissions": [
         "network"
@@ -767,7 +767,7 @@
       "maintainer": "palaia",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.6"
+        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.7"
       },
       "container": {
         "port": 8000,
@@ -984,7 +984,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-30T12:46:37Z",
+  "generated_at": "2026-12-30T14:46:59Z",
   "schema_version": 1,
-  "signature": "gj5iRiNYlUhGcOUmkoQURpyUH4ZZv7Pmd0uaciL6/3FxmdTEIpnTNlg8+kYQNbidQfyPA08KSMYOCnW5/vpaDg=="
+  "signature": "o2QrIneRH6l6TXaNnUoYEm5J1BVEHZYVvlR5jbWcx9GsszJInU8Ar/47SULDWfj75VYH/UDnpr/J+dG2hCkoAg=="
 }

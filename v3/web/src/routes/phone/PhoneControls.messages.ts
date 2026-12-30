@@ -25,7 +25,7 @@ export const phoneMessages = defineMessages("phone", {
     progress: "Progress of the test call",
     toChatGpt: "Phone to ChatGPT",
     toPhone: "ChatGPT to phone",
-    testTone: "Test tone",
+    testTone: "Test greeting",
     answer: "Answer",
     peak: (what: string, percent: number) => `${what}, peak ${percent}%`,
     packets: (received: number, withSound: number) =>
@@ -53,7 +53,7 @@ export const phoneMessages = defineMessages("phone", {
     chromium: "Open in Chromium",
     chromiumText: "ChatGPT opens in Firefox. Chromium is there for comparison and may not start.",
     privacy:
-      "The add-on stores nothing you say. ChatGPT receives the test tone in the voice chat. You can't hear the call in the dashboard.",
+      "The add-on stores nothing you say. ChatGPT hears the test greeting in the voice chat. You can't hear the call in the dashboard.",
     chatTitle: "ChatGPT",
     chatLabel: "ChatGPT's window in the add-on",
     chatSteps: [
@@ -94,7 +94,7 @@ export const phoneMessages = defineMessages("phone", {
     progress: "Fortschritt des Testanrufs",
     toChatGpt: "Telefon zu ChatGPT",
     toPhone: "ChatGPT zum Telefon",
-    testTone: "Testton",
+    testTone: "Testansage",
     answer: "Antwort",
     peak: (what: string, percent: number) => `${what}, Spitze ${percent} %`,
     packets: (received: number, withSound: number) =>
@@ -123,7 +123,7 @@ export const phoneMessages = defineMessages("phone", {
     chromiumText:
       "ChatGPT öffnet sich in Firefox. Chromium ist zum Vergleich da und startet vielleicht nicht.",
     privacy:
-      "Das Add-on speichert nichts, was du sagst. ChatGPT empfängt den Testton im Sprachchat. Im Dashboard hörst du den Anruf nicht.",
+      "Das Add-on speichert nichts, was du sagst. ChatGPT hört die Testansage im Sprachchat. Im Dashboard hörst du den Anruf nicht.",
     chatTitle: "ChatGPT",
     chatLabel: "Fenster von ChatGPT im Add-on",
     chatSteps: [
@@ -165,7 +165,7 @@ export const phoneMessages = defineMessages("phone", {
     progress: "Progreso de la llamada de prueba",
     toChatGpt: "Del teléfono a ChatGPT",
     toPhone: "De ChatGPT al teléfono",
-    testTone: "Tono de prueba",
+    testTone: "Saludo de prueba",
     answer: "Respuesta",
     peak: (what: string, percent: number) => `${what}, pico ${percent} %`,
     packets: (received: number, withSound: number) =>
@@ -200,7 +200,7 @@ export const phoneMessages = defineMessages("phone", {
     chromiumText:
       "ChatGPT se abre en Firefox. Chromium está para comparar y puede que no arranque.",
     privacy:
-      "El complemento no guarda nada de lo que dices. ChatGPT recibe el tono de prueba en el chat de voz. En el panel no oyes la llamada.",
+      "El complemento no guarda nada de lo que dices. ChatGPT oye el saludo de prueba en el chat de voz. En el panel no oyes la llamada.",
     chatTitle: "ChatGPT",
     chatLabel: "Ventana de ChatGPT en el complemento",
     chatSteps: [
@@ -241,7 +241,7 @@ export const phoneMessages = defineMessages("phone", {
     progress: "Progression de l'appel test",
     toChatGpt: "Du téléphone à ChatGPT",
     toPhone: "De ChatGPT au téléphone",
-    testTone: "Son de test",
+    testTone: "Message de test",
     answer: "Réponse",
     peak: (what: string, percent: number) => `${what}, pic ${percent} %`,
     packets: (received: number, withSound: number) =>
@@ -276,7 +276,7 @@ export const phoneMessages = defineMessages("phone", {
     chromiumText:
       "ChatGPT s'ouvre dans Firefox. Chromium est là pour comparer et ne démarre peut-être pas.",
     privacy:
-      "Le module n'enregistre rien de ce que tu dis. ChatGPT reçoit le son de test dans la conversation vocale. Tu n'entends pas l'appel dans le tableau de bord.",
+      "Le module n'enregistre rien de ce que tu dis. ChatGPT entend le message de test dans la conversation vocale. Tu n'entends pas l'appel dans le tableau de bord.",
     chatTitle: "ChatGPT",
     chatLabel: "Fenêtre de ChatGPT dans le module",
     chatSteps: [
@@ -317,7 +317,7 @@ export const phoneMessages = defineMessages("phone", {
     progress: "Avanzamento della chiamata di prova",
     toChatGpt: "Dal telefono a ChatGPT",
     toPhone: "Da ChatGPT al telefono",
-    testTone: "Tono di prova",
+    testTone: "Messaggio di prova",
     answer: "Risposta",
     peak: (what: string, percent: number) => `${what}, picco ${percent}%`,
     packets: (received: number, withSound: number) =>
@@ -352,7 +352,7 @@ export const phoneMessages = defineMessages("phone", {
     chromiumText:
       "ChatGPT si apre in Firefox. Chromium serve per un confronto e potrebbe non avviarsi.",
     privacy:
-      "Il componente aggiuntivo non salva niente di ciò che dici. ChatGPT riceve il tono di prova nella chat vocale. Nella dashboard non senti la chiamata.",
+      "Il componente aggiuntivo non salva niente di ciò che dici. ChatGPT sente il messaggio di prova nella chat vocale. Nella dashboard non senti la chiamata.",
     chatTitle: "ChatGPT",
     chatLabel: "Finestra di ChatGPT nel componente aggiuntivo",
     chatSteps: [
@@ -425,23 +425,23 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     ],
     ready: [
       "Ready for the test call",
-      "The phone plays a short tone and then measures for ten seconds what comes back. Ask ChatGPT in the chat to say something.",
+      "The phone says “Hello, this is a test call. Can you hear me?” and then measures for ten seconds what comes back.",
     ],
     starting: ["The test call is starting", "The local phone connects to the voice chat."],
-    live: ["The test call is running", "The phone plays a short tone and measures whether ChatGPT answers."],
+    live: ["The test call is running", "The phone greets ChatGPT and measures whether it answers."],
     stopping: ["The call is ending", "The local phone disconnects."],
     stopped: ["The test was stopped", "You ended the call, so there is no result."],
     done: [
       "ChatGPT's sound arrives at the phone",
-      "The tone went to the voice chat and sound came back. The test can't tell whether ChatGPT heard or understood the tone.",
+      "The greeting went to the voice chat and sound came back. The test can't tell whether ChatGPT understood the greeting.",
     ],
     silent: [
       "No answer from ChatGPT",
-      "The connection was stable, but it stayed silent. Write to ChatGPT that it should speak during the next test.",
+      "The connection was stable, but it stayed silent. Check in ChatGPT that the voice chat is running, then test again.",
     ],
     brief: [
       "The answer was too short",
-      "Less than a tenth of a second of sound came back. Ask ChatGPT to speak during the test.",
+      "Less than a tenth of a second of sound came back. Test again.",
     ],
     drop: [
       "The sound from ChatGPT stopped",
@@ -497,23 +497,23 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     ],
     ready: [
       "Bereit für den Testanruf",
-      "Das Telefon spielt einen kurzen Ton und misst dann zehn Sekunden lang, was zurückkommt. Bitte ChatGPT im Chat, etwas zu sagen.",
+      "Das Telefon sagt auf Englisch „Hallo, das ist ein Testanruf. Hörst du mich?“ und misst dann zehn Sekunden lang, was zurückkommt.",
     ],
     starting: ["Der Testanruf startet", "Das lokale Telefon verbindet sich mit dem Sprachchat."],
-    live: ["Der Testanruf läuft", "Das Telefon spielt einen kurzen Ton und misst, ob ChatGPT antwortet."],
+    live: ["Der Testanruf läuft", "Das Telefon begrüßt ChatGPT und misst, ob es antwortet."],
     stopping: ["Der Anruf wird beendet", "Das lokale Telefon trennt die Verbindung."],
     stopped: ["Der Test wurde gestoppt", "Du hast den Anruf beendet, deshalb gibt es kein Ergebnis."],
     done: [
       "Der Ton von ChatGPT kommt am Telefon an",
-      "Der Testton ging an den Sprachchat, und es kam Ton zurück. Ob ChatGPT den Testton gehört oder verstanden hat, zeigt der Test nicht.",
+      "Die Testansage ging an den Sprachchat, und es kam Ton zurück. Ob ChatGPT die Ansage verstanden hat, zeigt der Test nicht.",
     ],
     silent: [
       "Keine Antwort von ChatGPT",
-      "Die Verbindung war stabil, aber es blieb still. Schreib ChatGPT, dass es während des nächsten Tests sprechen soll.",
+      "Die Verbindung war stabil, aber es blieb still. Prüf in ChatGPT, ob der Sprachchat läuft, und teste noch einmal.",
     ],
     brief: [
       "Die Antwort war zu kurz",
-      "Es kam weniger als eine Zehntelsekunde Ton zurück. Bitte ChatGPT, während des Tests zu sprechen.",
+      "Es kam weniger als eine Zehntelsekunde Ton zurück. Teste noch einmal.",
     ],
     drop: [
       "Der Ton von ChatGPT ist abgebrochen",
@@ -575,26 +575,26 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     ],
     ready: [
       "Todo listo para la llamada de prueba",
-      "El teléfono reproduce un tono corto y mide durante diez segundos lo que vuelve. Pide a ChatGPT en el chat que diga algo.",
+      "El teléfono dice en inglés «Hola, esta es una llamada de prueba. ¿Me oyes?» y mide durante diez segundos lo que vuelve.",
     ],
     starting: ["Empieza la llamada de prueba", "El teléfono local se conecta con el chat de voz."],
     live: [
       "La llamada de prueba está en curso",
-      "El teléfono reproduce un tono corto y mide si ChatGPT responde.",
+      "El teléfono saluda a ChatGPT y mide si responde.",
     ],
     stopping: ["La llamada está terminando", "El teléfono local se desconecta."],
     stopped: ["La prueba se detuvo", "Terminaste la llamada, así que no hay resultado."],
     done: [
       "El sonido de ChatGPT llega al teléfono",
-      "El tono llegó al chat de voz y volvió sonido. La prueba no puede decir si ChatGPT oyó o entendió el tono.",
+      "El saludo llegó al chat de voz y volvió sonido. La prueba no puede decir si ChatGPT entendió el saludo.",
     ],
     silent: [
       "Sin respuesta de ChatGPT",
-      "La conexión fue estable, pero hubo silencio. Escribe a ChatGPT que hable durante la próxima prueba.",
+      "La conexión fue estable, pero hubo silencio. Comprueba en ChatGPT que el chat de voz está activo y repite la prueba.",
     ],
     brief: [
       "La respuesta fue demasiado corta",
-      "Volvió menos de una décima de segundo de sonido. Pide a ChatGPT que hable durante la prueba.",
+      "Volvió menos de una décima de segundo de sonido. Repite la prueba.",
     ],
     drop: [
       "El sonido de ChatGPT se cortó",
@@ -656,23 +656,23 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     ],
     ready: [
       "Prêt pour l'appel test",
-      "Le téléphone joue un son court, puis mesure pendant dix secondes ce qui revient. Demande à ChatGPT dans la conversation de dire quelque chose.",
+      "Le téléphone dit en anglais « Bonjour, ceci est un appel test. Tu m'entends ? », puis mesure pendant dix secondes ce qui revient.",
     ],
     starting: ["L'appel test démarre", "Le téléphone local se connecte à la conversation vocale."],
-    live: ["L'appel test est en cours", "Le téléphone joue un son court et mesure si ChatGPT répond."],
+    live: ["L'appel test est en cours", "Le téléphone salue ChatGPT et mesure s'il répond."],
     stopping: ["L'appel se termine", "Le téléphone local se déconnecte."],
     stopped: ["Le test a été arrêté", "Tu as mis fin à l'appel, il n'y a donc pas de résultat."],
     done: [
       "Le son de ChatGPT arrive au téléphone",
-      "Le son de test est parti dans la conversation vocale et du son est revenu. Le test ne dit pas si ChatGPT l'a entendu ou compris.",
+      "Le message de test est parti dans la conversation vocale et du son est revenu. Le test ne dit pas si ChatGPT l'a compris.",
     ],
     silent: [
       "Aucune réponse de ChatGPT",
-      "La connexion était stable, mais tout est resté silencieux. Écris à ChatGPT de parler pendant le prochain test.",
+      "La connexion était stable, mais tout est resté silencieux. Vérifie dans ChatGPT que la conversation vocale est active, puis refais le test.",
     ],
     brief: [
       "La réponse était trop courte",
-      "Moins d'un dixième de seconde de son est revenu. Demande à ChatGPT de parler pendant le test.",
+      "Moins d'un dixième de seconde de son est revenu. Refais le test.",
     ],
     drop: [
       "Le son de ChatGPT s'est interrompu",
@@ -734,26 +734,26 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     ],
     ready: [
       "Pronto per la chiamata di prova",
-      "Il telefono riproduce un tono breve e misura per dieci secondi ciò che torna. Chiedi a ChatGPT nella chat di dire qualcosa.",
+      "Il telefono dice in inglese «Ciao, questa è una chiamata di prova. Mi senti?» e misura per dieci secondi ciò che torna.",
     ],
     starting: ["La chiamata di prova sta iniziando", "Il telefono locale si collega alla chat vocale."],
     live: [
       "La chiamata di prova è in corso",
-      "Il telefono riproduce un tono breve e misura se ChatGPT risponde.",
+      "Il telefono saluta ChatGPT e misura se risponde.",
     ],
     stopping: ["La chiamata sta terminando", "Il telefono locale si scollega."],
     stopped: ["La prova è stata fermata", "Hai terminato la chiamata, quindi non c'è un risultato."],
     done: [
       "Il suono di ChatGPT arriva al telefono",
-      "Il tono è andato alla chat vocale ed è tornato del suono. La prova non può dire se ChatGPT ha sentito o capito il tono.",
+      "Il messaggio è andato alla chat vocale ed è tornato del suono. La prova non può dire se ChatGPT lo ha capito.",
     ],
     silent: [
       "Nessuna risposta da ChatGPT",
-      "La connessione era stabile, ma è rimasto il silenzio. Scrivi a ChatGPT di parlare durante la prossima prova.",
+      "La connessione era stabile, ma è rimasto il silenzio. Controlla in ChatGPT che la chat vocale sia attiva, poi ripeti la prova.",
     ],
     brief: [
       "La risposta era troppo breve",
-      "È tornato meno di un decimo di secondo di suono. Chiedi a ChatGPT di parlare durante la prova.",
+      "È tornato meno di un decimo di secondo di suono. Ripeti la prova.",
     ],
     drop: [
       "Il suono di ChatGPT si è interrotto",
