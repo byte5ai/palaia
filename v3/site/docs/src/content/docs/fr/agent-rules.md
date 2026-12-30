@@ -6,7 +6,7 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "ab909a35b6"
+  how-each-app-gets-them: "a7279c5762"
   keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
@@ -95,7 +95,7 @@ ton ordinateur. Pour elles, il y a deux voies :
 - **Un court résumé à la connexion.** Les instructions que palaia envoie
   alors contiennent tes règles *toujours* pour toutes les apps et
   tous les projets, autant qu'il en tient, et demandent à l'agent de
-  récupérer le reste. Tu peux le désactiver dans l'onglet **Règles** avec
+  récupérer le reste. Tu peux le désactiver dans l'onglet **Comment chaque app reçoit les règles** avec
   **Envoyer les règles pour toutes les apps quand une app d'IA se
   connecte** ; les instructions ne contiennent alors aucune règle.
 - **L'outil `rules_briefing`.** Il renvoie toutes les règles applicables, y

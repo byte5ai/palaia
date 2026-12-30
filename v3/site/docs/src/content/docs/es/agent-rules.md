@@ -6,7 +6,7 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "ab909a35b6"
+  how-each-app-gets-them: "a7279c5762"
   keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
@@ -93,7 +93,7 @@ ordenador. Para ellas hay dos vías:
 - **Un breve resumen al conectarse.** Las instrucciones que palaia envía
   entonces contienen tus reglas de tipo *siempre* para todas las apps y
   todos los proyectos, tantas como quepan, y piden al agente que obtenga el
-  resto. Puedes desactivarlo en la pestaña **Reglas** con **Enviar las
+  resto. Puedes desactivarlo en la pestaña **Cómo recibe cada app las reglas** con **Enviar las
   reglas para todas las apps cuando una app de IA se conecta**; entonces
   las instrucciones no contienen reglas.
 - **La herramienta `rules_briefing`.** Devuelve todas las reglas que se
