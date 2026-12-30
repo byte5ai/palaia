@@ -274,6 +274,10 @@ oauth:
 # (`palaia oauth set-password`) or configured a sign-in provider.
 # dashboard:
 #   require_sign_in: true
+#   # Without sign-in, the dashboard answers only at an IP address, a name in
+#   # your own network or an https address. If you open it over plain http at
+#   # a domain of your own, list the name here.
+#   trusted_hosts: [palaia.example.com]
 
 # Public exposure (SPEC-205): how this hub is reached from outside the
 # operator's own network in 'cloud'/'open' mode. Purely descriptive — it
@@ -761,6 +765,10 @@ class DashboardSettings(BaseModel):
 
     #: ``None`` = follow the operating mode's own policy.
     require_sign_in: bool | None = None
+
+    #: Names besides palaia's own at which the dashboard answers without a
+    #: sign-in (:mod:`palaia_hub.security.own_address`).
+    trusted_hosts: list[str] = Field(default_factory=list)
 
 
 class GatewayVaultSettings(BaseModel):

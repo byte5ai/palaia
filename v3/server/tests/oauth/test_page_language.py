@@ -133,3 +133,19 @@ def test_a_scope_reads_as_a_sentence_in_every_language() -> None:
         assert _describe_scope("vault:work:write") == "In das Gedächtnis „work“ speichern"
         assert _describe_scope("stash:read") == "Den gemeinsamen Zwischenspeicher lesen"
         assert _describe_scope("unknown:thing") == "unknown:thing"
+
+
+def test_the_consent_page_names_the_host_the_browser_goes_to() -> None:
+    """Also for an app registered before such a return address was refused."""
+    outcome = ConsentRequired(
+        client_id="app",
+        client_name="App",
+        redirect_uri="https://known.example@other.example/cb",
+        audience="https://hub.example.test/mcp/alpha",
+        scopes=(),
+        params={},
+        admin_requested=False,
+    )
+    page = _consent_page(outcome, csrf="x")
+    assert "https://other.example" in page
+    assert "known.example" not in page
