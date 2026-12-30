@@ -532,6 +532,20 @@ def build_telegram_dashboard_router(
                 return index
         raise HTTPException(status_code=404, detail=_T("no_rule", bot=bot, chat=chat))
 
+    async def _pinned(body: TelegramRoute, saved_as: str | None = None) -> TelegramRoute:
+        """``body`` with its chat named by the numeric id (issue #1391): a
+        public ``@name`` can move to somebody else, who would then get the
+        rule's messages. A rule saved with a name before keeps it while
+        nobody can say which chat has it; a new one is refused."""
+        if not body.chat.startswith("@"):
+            return body
+        chat_id = await service.chat_id_of(body.bot, body.chat)
+        if chat_id is not None:
+            return body.model_copy(update={"chat": chat_id})
+        if body.chat == saved_as:
+            return body
+        raise HTTPException(status_code=400, detail=_T("chat_name_unknown", chat=body.chat))
+
     # ------------------------------------------------------------------ bots
 
     @router.post("/bots", response_model=TelegramStatus)
@@ -612,6 +626,7 @@ def build_telegram_dashboard_router(
     async def create_telegram_route(request: Request, body: TelegramRoute) -> TelegramStatus:
         """Add a rule. ``body`` is already a validated rule: its chat is
         normalised and its destination has the fields its kind needs."""
+        body = await _pinned(body)
         async with lock:
             edited = _dump()
             if any((r["bot"], r["chat"]) == (body.bot, body.chat) for r in edited["routes"]):
@@ -629,6 +644,8 @@ def build_telegram_dashboard_router(
         request: Request, bot: str, chat: str, body: TelegramRoute
     ) -> TelegramStatus:
         """Replace one rule — its bot and chat may change too."""
+        same_bot = body.bot == bot
+        body = await _pinned(body, saved_as=_route_key(bot, chat)[1] if same_bot else None)
         async with lock:
             edited = _dump()
             index = _route_index(edited["routes"], bot, chat)
@@ -750,6 +767,11 @@ _T = define_messages(
                 "run commands on that computer. Fix: turn on sign-in in Settings › "
                 "Access & sign-in, then sign in."
             ),
+            "chat_name_unknown": (
+                "palaia can't tell which chat has the name {chat} now, and a name can move to "
+                "another chat. Fix: write to the bot in that chat, then choose the chat from the "
+                "list, or enter its number."
+            ),
         },
         "de": {
             "no_bot": "Es ist kein Telegram-Bot als {key!r} eingerichtet.",
@@ -787,6 +809,11 @@ _T = define_messages(
                 "schalte die Anmeldung unter Einstellungen › Zugang & Anmeldung ein und "
                 "melde dich dann an."
             ),
+            "chat_name_unknown": (
+                "palaia kann nicht feststellen, welcher Chat jetzt den Namen {chat} hat, und ein "
+                "Name kann an einen anderen Chat übergehen. Schreib dem Bot in diesem Chat und "
+                "wähl den Chat dann aus der Liste, oder gib seine Nummer ein."
+            ),
         },
         "es": {
             "no_bot": "No hay ningún bot de Telegram configurado como {key!r}.",
@@ -823,6 +850,11 @@ _T = define_messages(
                 "de tu red podría dejar que alguien ejecute órdenes en ese ordenador. "
                 "Solución: activa el inicio de sesión en Ajustes › Acceso e inicio de "
                 "sesión y luego inicia sesión."
+            ),
+            "chat_name_unknown": (
+                "palaia no puede saber qué chat tiene ahora el nombre {chat}, y un nombre puede "
+                "pasar a otro chat. Escribe al bot en ese chat y luego elige el chat en la "
+                "lista, o escribe su número."
             ),
         },
         "fr": {
@@ -862,6 +894,11 @@ _T = define_messages(
                 "ordinateur. Solution : active la connexion dans Réglages › Accès et "
                 "connexion, puis connecte-toi."
             ),
+            "chat_name_unknown": (
+                "palaia ne peut pas savoir quel chat porte maintenant le nom {chat}, et un nom "
+                "peut passer à un autre chat. Écris au bot dans ce chat, puis choisis le chat "
+                "dans la liste, ou saisis son numéro."
+            ),
         },
         "it": {
             "no_bot": "Nessun bot Telegram è configurato come {key!r}.",
@@ -899,6 +936,11 @@ _T = define_messages(
                 "accesso, chiunque nella tua rete potrebbe far eseguire comandi a "
                 "qualcuno su quel computer. Soluzione: attiva l'accesso in Impostazioni › "
                 "Accesso e login, poi accedi."
+            ),
+            "chat_name_unknown": (
+                "palaia non riesce a capire quale chat ha ora il nome {chat}, e un nome può "
+                "passare a un'altra chat. Scrivi al bot in quella chat, poi scegli la chat "
+                "dall'elenco, oppure inserisci il suo numero."
             ),
         },
     },

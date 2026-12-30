@@ -290,7 +290,7 @@ describe("Telegram screen", () => {
 
     // Recent messages: one of each outcome, newest first.
     expect(screen.getByText(/No rule matched/)).toBeInTheDocument();
-    for (const key of ["-1003", "@opsroom", "*"]) {
+    for (const key of ["-1003", "*"]) {
       expect(
         screen.getByText(key, { selector: ".chip" }),
       ).toBeInTheDocument();
@@ -513,17 +513,18 @@ describe("editing (issue 463)", () => {
 
     mount();
     await screen.findByText(/No rule matched/);
-    fireEvent.click(screen.getByRole("button", { name: "@opsroom" }));
+    fireEvent.click(screen.getByRole("button", { name: "-1003" }));
 
     // Prefilled with the bot and the chat key picked.
-    expect(screen.getByLabelText("Chat")).toHaveValue("@opsroom");
+    expect(screen.getByLabelText("Chat")).toHaveValue("-1003");
+    expect(screen.getByLabelText("Chat")).toHaveDisplayValue("Group @opsroom");
     expect(screen.getByLabelText("Bot")).toHaveValue("support");
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith({
         bot: "support",
-        chat: "@opsroom",
+        chat: "-1003",
         destination: { kind: "inbox", vault: "work" },
       }),
     );
@@ -549,7 +550,7 @@ describe("editing (issue 463)", () => {
 
     mount();
     await screen.findByText(/No rule matched/);
-    fireEvent.click(screen.getByRole("button", { name: "@opsroom" }));
+    fireEvent.click(screen.getByRole("button", { name: "-1003" }));
     fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "target" } });
 
     // Nothing is picked yet: the rule cannot be saved.
@@ -566,7 +567,7 @@ describe("editing (issue 463)", () => {
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith({
         bot: "support",
-        chat: "@opsroom",
+        chat: "-1003",
         destination: { kind: "target", target: "silent", max_calls_per_hour: 4 },
       }),
     );
@@ -788,8 +789,9 @@ describe("editing (issue 463)", () => {
     const wrote = FULL_STATUS.recent.filter((entry) => entry.bot === bot);
     expect(wrote.length).toBeGreaterThan(0);
     for (const entry of wrote) {
-      const key = entry.chat_username ? `@${entry.chat_username}` : String(entry.chat_id);
-      expect([...chat.options].map((option) => option.value)).toContain(key);
+      // Issue 1391: a public name can move to somebody else, the number can't.
+      const option = [...chat.options].find((o) => o.value === String(entry.chat_id));
+      expect(option?.text).toContain(entry.chat_username ? `@${entry.chat_username}` : String(entry.chat_id));
     }
 
     const other = [...chat.options].find((option) => option.text === "Another chat…")!;
@@ -803,6 +805,23 @@ describe("editing (issue 463)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ bot, chat: "-1009" })),
+    );
+  });
+
+  it("puts the chat's number in an older rule that goes by a public name (issue 1391)", async () => {
+    const status: TelegramStatus = {
+      ...FULL_STATUS,
+      routes: [{ ...FULL_STATUS.routes[2]!, bot: "support", chat: "@opsroom" }],
+    };
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(status);
+    const replace = vi.spyOn(api, "replaceTelegramRoute").mockResolvedValue(status);
+    mount();
+    const row = (await screen.findByText("Event for automations")).closest("tr")!;
+    fireEvent.click(row.querySelector("button")!);
+    expect(screen.getByLabelText("Chat")).toHaveDisplayValue("Group @opsroom");
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("support", "@opsroom", expect.objectContaining({ chat: "-1003" })),
     );
   });
 
@@ -844,6 +863,23 @@ describe("editing (issue 463)", () => {
     fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "agent" } });
     expect(screen.getByRole("link", { name: "Create an agent" })).toHaveAttribute("href", "/agents");
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  });
+
+  it("keeps the half-filled rule while an external agent is added elsewhere (issue 1368)", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    const list = vi.spyOn(api, "listTargets").mockResolvedValue([]);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
+    fireEvent.change(screen.getByLabelText("Chat"), { target: { value: "-1002" } });
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "target" } });
+    const link = await screen.findByRole("link", { name: "Add an external agent" });
+    expect(link).toHaveAttribute("href", "/automations?view=targets");
+    expect(link).toHaveAttribute("target", "_blank");
+
+    list.mockResolvedValue([{ target: { name: "talker", label: null }, capabilities: {} } as TargetInfo]);
+    fireEvent.focus(window);
+    expect(await screen.findByRole("option", { name: "talker" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Chat")).toHaveValue("-1002");
   });
 
   it("shows a refused rule's reason from the hub", async () => {

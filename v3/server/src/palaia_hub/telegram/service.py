@@ -984,6 +984,25 @@ class TelegramService:
         while len(self._chat_names) > CHAT_NAME_CAPACITY:
             self._chat_names.popitem(last=False)
 
+    async def chat_id_of(self, bot: str, name: str) -> str | None:
+        """The numeric id of the chat that is ``@name`` now, or ``None`` when
+        nobody can say (issue #1391). Telegram is asked first; it answers for
+        groups and channels only, so a private chat is known by the last
+        message that came from it."""
+        try:
+            config = self.require_bot(bot)
+            chat = await self._api.get_chat(self._token(config), chat_id=name)
+        except (UnknownBotError, MissingSecretError, TelegramApiError):
+            pass
+        else:
+            if isinstance(chat.get("id"), int):
+                return str(chat["id"])
+        wanted = name.removeprefix("@").lower()
+        for (known_bot, chat_id), known in self._chat_names.items():
+            if known_bot == bot and known == wanted:
+                return str(chat_id)
+        return None
+
     def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> str | bool:
         """Whether ``grant`` covers ``chat_ref``: ``True`` when it names the
         chat itself, the learned public name (without ``@``) when it covers a

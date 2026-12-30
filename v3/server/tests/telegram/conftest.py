@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from palaia_hub.telegram.api import TelegramApiError
 from palaia_hub.telegram.models import TelegramSettings
 from palaia_hub.telegram.service import TelegramService
 
@@ -170,6 +171,12 @@ class FakeBotApi:
         self.get_chat_calls.append(chat_id)
         if self.fail_with is not None:
             raise self.fail_with
+        if chat_id.startswith("@"):
+            # Telegram names groups and channels this way, never a person.
+            for known, username in self.chat_usernames.items():
+                if username.lower() == chat_id[1:]:
+                    return {"id": int(known), "type": "supergroup", "username": username}
+            raise TelegramApiError("getChat", "Bad Request: chat not found", status=400)
         chat: dict[str, Any] = {"id": int(chat_id), "type": "supergroup"}
         if chat_id in self.chat_usernames:
             chat["username"] = self.chat_usernames[chat_id]

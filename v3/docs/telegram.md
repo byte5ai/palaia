@@ -194,6 +194,13 @@ The first rule that exists wins. **Order in `config.yaml` does not matter**:
 an operator who appends a catch-all to the bottom of the file and one who
 puts it at the top get the same delivery.
 
+A public name can move to somebody else, who would then get the messages. So
+the dashboard and `/api/telegram/routes` save a rule by the numeric id: an
+`@name` given there is looked up (Telegram knows groups and channels, the last
+message knows a person) and refused when nobody can say which chat has it. A
+rule saved with an `@name` before, or written into `config.yaml` by hand, keeps
+working and gets the id the next time it is saved.
+
 A wildcard is a wildcard over *chats within one bot*. It never reaches across
 bots — that is the whole point of the `(bot, chat)` key, and it is what lets
 the same chat id mean different things through two different bots.

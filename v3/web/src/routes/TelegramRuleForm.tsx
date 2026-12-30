@@ -4,7 +4,7 @@
  * wrote to the bot, the palaia agents, the open Claude Code sessions, the AI
  * apps. Typing is left for what palaia has not seen yet.
  */
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -176,12 +176,15 @@ function KnownOrTyped({
   );
 }
 
+/** What is missing is created in a tab of its own, so the half-filled rule
+ * stays (issue 1368); the lists are read again when the person comes back. */
 function Missing({ label, text, to, action }: { label: string; text: string; to: string; action: string }) {
+  const t = useMessages(telegramRuleMessages);
   return (
-    <Field label={label}>
+    <Field label={label} hint={t.newTab}>
       <div className="row row--wrap">
         <span className="t-sm t-muted">{text}</span>
-        <LinkButton size="sm" to={to}>
+        <LinkButton size="sm" to={to} target="_blank">
           {action}
         </LinkButton>
       </div>
@@ -189,15 +192,30 @@ function Missing({ label, text, to, action }: { label: string; text: string; to:
   );
 }
 
-/** The chats that wrote to `bot`, newest first, as a rule names them. */
+/** The chats that wrote to `bot`, newest first. A rule names a chat by its
+ * number; the public name is only what a person reads, because it can move to
+ * somebody else (issue 1391). */
 function chatsOf(recent: TelegramRecentMessage[], bot: string, named: (type: string, chat: string) => string): Option[] {
   const found = new Map<string, string>();
   for (const entry of recent) {
     if (entry.bot !== bot) continue;
-    const key = entry.chat_username ? `@${entry.chat_username.toLowerCase()}` : String(entry.chat_id);
-    if (!found.has(key)) found.set(key, named(entry.chat_type, key));
+    const id = String(entry.chat_id);
+    if (!found.has(id)) found.set(id, named(entry.chat_type, entry.chat_username ? `@${entry.chat_username}` : id));
   }
   return [...found].map(([value, label]) => ({ value, label }));
+}
+
+/** The number of the chat a rule goes by its public name for, if exactly one
+ * chat that wrote to the bot had that name; else `chat` as it is. */
+function byNumber(recent: TelegramRecentMessage[], bot: string, chat: string): string {
+  if (!chat.startsWith("@")) return chat;
+  const name = chat.slice(1).toLowerCase();
+  const ids = new Set(
+    recent
+      .filter((entry) => entry.bot === bot && entry.chat_username?.toLowerCase() === name)
+      .map((entry) => String(entry.chat_id)),
+  );
+  return ids.size === 1 ? [...ids][0]! : chat;
 }
 
 const sessionKey = (profile: string, name: string) => `${profile}/${name}`;
@@ -208,6 +226,7 @@ export function TelegramRuleForm({
   agents,
   grantedProfiles,
   explain,
+  onReturn,
   onSaved,
   onCancel,
 }: {
@@ -218,6 +237,9 @@ export function TelegramRuleForm({
   /** Tool sets with a send permission: only their sessions can receive (issue 494). */
   grantedProfiles: string[];
   explain: (error: unknown) => string;
+  /** The person came back from another tab, where they may have created what
+   * was missing here. */
+  onReturn: () => void;
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
@@ -227,7 +249,7 @@ export function TelegramRuleForm({
   const toast = useToast();
   const start = draft.destination;
   const [bot, setBot] = useState(draft.bot || status.bots[0]?.key || "");
-  const [chat, setChat] = useState(draft.chat);
+  const [chat, setChat] = useState(() => byNumber(status.recent, draft.bot, draft.chat));
   const [kind, setKind] = useState<TelegramDestinationKind>(start.kind);
   const [chosenAgents, setChosenAgents] = useState<string[]>(start.agents ?? []);
   const [to, setTo] = useState(start.to ?? EVERY);
@@ -235,7 +257,8 @@ export function TelegramRuleForm({
     isGroup(start.to ?? EVERY) ? "inform" : (start.message_type ?? "inform"),
   );
   const [urgency, setUrgency] = useState<TelegramUrgency>(start.urgency ?? "normal");
-  const [vault, setVault] = useState(start.vault ?? status.vaults[0] ?? "");
+  const [chosenVault, setVault] = useState(start.vault ?? "");
+  const vault = chosenVault || (status.vaults[0] ?? "");
   const [eventLabel, setEventLabel] = useState(start.label ?? "");
   const [targetName, setTargetName] = useState(start.target ?? "");
   const [targetCalls, setTargetCalls] = useState(
@@ -260,9 +283,20 @@ export function TelegramRuleForm({
   const sessionOpen = open.some((s) => s.name === channel && s.profile === profile);
   const typedSession = typingSession || !sessionOpen;
 
+  const [returned, setReturned] = useState(0);
+  const back = useEffectEvent(() => {
+    setReturned((count) => count + 1);
+    onReturn();
+  });
+  useEffect(() => {
+    const listener = () => back();
+    window.addEventListener("focus", listener);
+    return () => window.removeEventListener("focus", listener);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    if (kind === "target" && targets === null) {
+    if (kind === "target") {
       api
         .listTargets()
         .then((list) => !cancelled && setTargets(list))
@@ -278,7 +312,7 @@ export function TelegramRuleForm({
     return () => {
       cancelled = true;
     };
-  }, [kind, targets]);
+  }, [kind, returned]);
 
   const kinds: { value: TelegramDestinationKind; label: string; hint: string }[] = [
     { value: "agent", label: t.agent, hint: t.agentHint },
@@ -364,7 +398,7 @@ export function TelegramRuleForm({
       </Choice>
       <KnownOrTyped
         label={t.chat}
-        hint={chat === EVERY ? t.everyChatHint : undefined}
+        hint={chat === EVERY ? t.everyChatHint : chat.startsWith("@") && chat === draft.original?.chat ? t.byName : undefined}
         every={t.everyChat}
         known={chatsOf(status.recent, bot, t.chatNamed)}
         knownLabel={t.wroteToBot}
@@ -472,7 +506,7 @@ export function TelegramRuleForm({
         <Missing
           label={t.target}
           text={t.noTargets}
-          to="/automations/targets"
+          to="/automations?view=targets"
           action={t.createTarget}
         />
       ) : null}

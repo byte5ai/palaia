@@ -28,7 +28,7 @@
  * (system.md §0). The status read never reaches Telegram; "Check
  * connection" is the one thing on this screen that does.
  */
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import type { BadgeVariant, Column } from "../components";
@@ -576,8 +576,19 @@ interface RouteRow extends TelegramRoute {
   id: string;
 }
 
+/** What the chats that wrote are called now, by `bot/number`. */
+function chatNames(recent: TelegramRecentMessage[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const entry of recent) {
+    const key = `${entry.bot}/${entry.chat_id}`;
+    if (entry.chat_username && !names.has(key)) names.set(key, `@${entry.chat_username}`);
+  }
+  return names;
+}
+
 function RoutesTable({
   routes,
+  names,
   labels,
   sessions,
   editable,
@@ -585,6 +596,7 @@ function RoutesTable({
   onSaved,
 }: {
   routes: TelegramRoute[];
+  names: Map<string, string>;
   labels: Map<string, string>;
   sessions: TelegramChannelSession[];
   editable: boolean;
@@ -608,7 +620,12 @@ function RoutesTable({
         route.chat === EVERY ? (
           t.everyChat
         ) : (
-          <span className="t-mono">{route.chat}</span>
+          <span className="row row--wrap">
+            <span className="t-mono">{route.chat}</span>
+            {names.has(`${route.bot}/${route.chat}`) ? (
+              <span className="t-sm t-muted">{names.get(`${route.bot}/${route.chat}`)}</span>
+            ) : null}
+          </span>
         ),
     },
     {
@@ -951,7 +968,10 @@ function RecentRow({
             <Dot variant="warn" /> {t.noRuleMatched(editable)}
           </p>
           <div className="row row--wrap">
-            {(entry.candidates ?? []).map((key) =>
+            {(entry.candidates ?? [])
+              // A rule goes by the chat's number, not by a name that can move.
+              .filter((key) => !key.startsWith("@"))
+              .map((key) =>
               editable ? (
                 <Button
                   key={key}
@@ -1022,18 +1042,13 @@ export function Telegram() {
 
   // Whom a rule can hand a chat to. Without the list the form says so.
   const [agents, setAgents] = useState<string[]>([]);
-  useEffect(() => {
-    let cancelled = false;
+  const loadAgents = useCallback(() => {
     api
       .listAgents()
-      .then((list) => {
-        if (!cancelled) setAgents(list.map((view) => view.agent.name));
-      })
+      .then((list) => setAgents(list.map((view) => view.agent.name)))
       .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
   }, []);
+  useEffect(loadAgents, [loadAgents]);
 
   const bots = status?.bots ?? [];
   const labels = new Map(bots.map((bot) => [bot.key, bot.label]));
@@ -1165,6 +1180,10 @@ export function Telegram() {
             agents={agents}
             grantedProfiles={status.grants.map((grant) => grant.profile)}
             explain={explain}
+            onReturn={() => {
+              loadAgents();
+              refresh();
+            }}
             onSaved={(next) => {
               setStatus(next);
               setRouteDraft(null);
@@ -1185,6 +1204,7 @@ export function Telegram() {
         ) : (
           <RoutesTable
             routes={status.routes}
+            names={chatNames(status.recent)}
             labels={labels}
             sessions={status.sessions}
             editable={editable}
