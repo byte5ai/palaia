@@ -18,9 +18,14 @@
 .settings-nav__item--on, .settings-nav__item--on:hover { background: var(--info-bg); color: var(--action); }
 @media (max-width: 1023px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-  .settings-nav { position: static; flex-direction: row; gap: var(--space-1); overflow-x: auto; scrollbar-width: none;
+  .settings-nav { --fade-before: 0px; --fade-after: 0px; position: relative; top: auto; flex-direction: row; gap: var(--space-1); overflow-x: auto; scrollbar-width: none;
     padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); }
   .settings-nav__item { flex: none; }
+  /* The row continues behind an edge that fades out. */
+  .settings-nav--before, .settings-nav--after {
+    mask-image: linear-gradient(to right, transparent, black var(--fade-before), black calc(100% - var(--fade-after)), transparent); }
+  .settings-nav--before { --fade-before: var(--space-8); }
+  .settings-nav--after { --fade-after: var(--space-8); }
 }
 
 /* A card's stack of content, with the card's own padding. */
