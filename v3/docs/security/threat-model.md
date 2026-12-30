@@ -76,7 +76,9 @@ refused (403), so a tunnel prepared by the installer leads nowhere until the
 owner turns on Cloud mode. A third listener, the *tunnel door* (`:8423`, which
 the installer publishes on the server's loopback address only), is the private
 door for a tunnel on the server in Open mode: it takes the caller's address
-from the tunnel and passes everything on.
+from the tunnel and passes everything on. Where an installation publishes no
+tunnel door, such a tunnel uses the private door, and that door takes the
+caller's address from the gateway of Docker's bridge as well.
 
 Nine boundaries, and what each one is:
 
@@ -258,7 +260,7 @@ server's sign-in), and the discovery documents
 | A session cookie read by script, or sent cross-site | `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` whenever the request came over https — directly, or as `X-Forwarded-Proto: https` from a TLS tunnel or proxy, which the packaged nginx passes on at both doors — and deliberately not on plain http, so the dashboard on the owner's own network can still sign its operator in | `server/src/palaia_hub/oauth/routes.py`, `deploy/nginx.conf.template`, `server/tests/security/test_session_and_cookies.py`, `server/tests/deploy/test_nginx_template.py` |
 | An incomplete sign-out | The session row is deleted server-side, not just the cookie cleared; the CSRF cookie goes with it, so no token outlives the session it belonged to | `server/src/palaia_hub/oauth/routes.py`, `server/tests/security/test_session_and_cookies.py` |
 | Open redirect with a fresh session attached | `next` is refused unless it is a local dashboard path or the authorization endpoint | `server/src/palaia_hub/oauth/routes.py`, `server/tests/oauth/test_login.py` |
-| Credential spraying | The failed-attempt limiter covers `/oauth/token`, `/oauth/login`, `/oauth/register`, `/oauth/revoke` and `/oauth/logout` in `cloud`/`open`, per caller. A caller is the address of the connection; only a tunnel on the server itself may name another one, and only its own last entry counts | `server/src/palaia_hub/modes/rate_limit.py`, `deploy/nginx.conf.template`, `server/tests/modes/test_rate_limit.py` |
+| Credential spraying | The failed-attempt limiter covers `/oauth/token`, `/oauth/login`, `/oauth/register`, `/oauth/revoke` and `/oauth/logout` in `cloud`/`open`, per caller. A caller is the address of the connection; only a tunnel on the server itself may name another one, and only its own last entry counts. Without a tunnel door the tunnel is told by the gateway of Docker's bridge, which also stands for callers whose address Docker hides. The lock per user name (`oauth/login.py`) does not depend on the address, and an add-on is refused by the address of the connection | `server/src/palaia_hub/modes/rate_limit.py`, `deploy/nginx.conf.template`, `server/tests/modes/test_rate_limit.py` |
 | Credentials in logs | No handler in the OAuth package logs a request line, query string or form body; a redaction filter masks every credential shape as a second line of defense | `server/src/palaia_hub/logging.py`, `server/tests/oauth/test_redaction.py`, `server/tests/security/test_no_credentials_in_logs.py` |
 | A stale grant living forever | Refresh grants and login sessions are pruned on a schedule and on demand; an expired token, code or session is refused before that | `server/src/palaia_hub/oauth/store.py`, `server/tests/oauth/test_clients.py`, `server/tests/oauth/test_refresh_rotation.py`, `server/tests/oauth/test_login.py::test_an_expired_session_is_not_accepted` |
 

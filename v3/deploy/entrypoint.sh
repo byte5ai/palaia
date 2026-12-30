@@ -31,17 +31,34 @@ TUNNEL_LISTEN="${TUNNEL_PORT}"
 [ -z "$PALAIA_CLOUD_BIND" ] || TUNNEL_LISTEN="unix:/tmp/nginx/tunnel.sock"
 # Its one local hop: the gateway of Docker's bridge, this container's default
 # gateway (the kernel writes it as hex, last byte first).
-TUNNEL_HOP="$(awk '$2 == "00000000" && $3 != "00000000" { print $3; exit }' "${ROUTE_TABLE:-/proc/net/route}" 2>/dev/null || true)"
+# On the host network, where Docker's own bridge is in sight, the default
+# gateway is the network's router: no hop of palaia's.
+TUNNEL_HOP=""
+[ -n "$PALAIA_CLOUD_BIND" ] || [ -e "${NET_CLASS:-/sys/class/net}/docker0" ] || TUNNEL_HOP="$(awk '$2 == "00000000" && $3 != "00000000" { print $3; exit }' "${ROUTE_TABLE:-/proc/net/route}" 2>/dev/null || true)"
 if [ -n "$TUNNEL_HOP" ]; then
     TUNNEL_HOP="$((16#${TUNNEL_HOP:6:2})).$((16#${TUNNEL_HOP:4:2})).$((16#${TUNNEL_HOP:2:2})).$((16#${TUNNEL_HOP:0:2}))"
 else
     TUNNEL_HOP="127.0.0.1"
 fi
-export PUBLIC_PORT CLOUD_PORT CLOUD_LISTEN TUNNEL_LISTEN TUNNEL_HOP PALAIA_HOST PALAIA_PORT
+# The private door's local hop besides loopback. With a tunnel door
+# (PALAIA_TUNNEL_DOOR=1, get-palaia.sh) a tunnel has its own way in, and this
+# door believes loopback alone. Without one, a tunnel on this server comes in
+# here from the bridge's gateway, so the gateway may name the caller. A
+# get-palaia.sh from before the setting is known by the port it passes, and
+# stays with loopback alone.
+if [ -z "${PALAIA_TUNNEL_DOOR:-}" ]; then
+    PALAIA_TUNNEL_DOOR=0
+    if [ -n "${PALAIA_HUB_HOST_PORT:-}" ] || [ "${PALAIA_INSTALL:-}" = "installer" ]; then
+        PALAIA_TUNNEL_DOOR=1
+    fi
+fi
+PRIVATE_HOP="127.0.0.1"
+[ "$PALAIA_TUNNEL_DOOR" != "0" ] || PRIVATE_HOP="$TUNNEL_HOP"
+export PUBLIC_PORT CLOUD_PORT CLOUD_LISTEN TUNNEL_LISTEN TUNNEL_HOP PRIVATE_HOP PALAIA_HOST PALAIA_PORT
 
 rm -f /tmp/nginx/tunnel.sock
 mkdir -p /tmp/nginx/body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi
-envsubst '${PUBLIC_PORT} ${CLOUD_LISTEN} ${TUNNEL_LISTEN} ${TUNNEL_HOP} ${PALAIA_HOST} ${PALAIA_PORT}' \
+envsubst '${PUBLIC_PORT} ${CLOUD_LISTEN} ${TUNNEL_LISTEN} ${TUNNEL_HOP} ${PRIVATE_HOP} ${PALAIA_HOST} ${PALAIA_PORT}' \
     < /opt/palaia/nginx.conf.template > /tmp/nginx/nginx.conf
 
 pids=()
