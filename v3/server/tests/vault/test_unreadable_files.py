@@ -133,3 +133,28 @@ async def test_the_watcher_goes_on_beside_a_closed_folder(
                 await asyncio.sleep(0.05)
         assert watcher.running
     await engine.close()
+
+
+async def test_new_files_in_a_folder_that_was_closed_are_noticed(
+    tmp_path: Path, locked: list[Path]
+) -> None:
+    root = tmp_path / "v"
+    engine, events = await _vault(root)
+    (root / "closed" / "deep").mkdir()
+    for path in (root / "closed" / "deep", root / "closed"):
+        path.chmod(0)
+        locked.insert(0, path)
+
+    async def heard(path: str) -> None:
+        async with asyncio.timeout(10):
+            while path not in {event.path for event in events}:
+                await asyncio.sleep(0.05)
+
+    async with VaultWatcher(engine, debounce_ms=50, step_ms=20):
+        await asyncio.sleep(0.3)
+        for folder in ("closed", "closed/deep"):
+            (root / folder).chmod(0o700)
+            await asyncio.sleep(0.5)
+            (root / folder / "added.md").write_text(NOTE.format("added"), encoding="utf-8")
+            await heard(f"{folder}/added.md")
+    await engine.close()

@@ -20,7 +20,7 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,6 +65,9 @@ DEFAULT_SETTLE_MS = 1000
 DEFAULT_MAX_COALESCE_MS = 15_000
 
 
+type _Batch = set[tuple[Change, str]]
+
+
 @dataclass(slots=True)
 class WatcherStats:
     """Counters for observability and tests."""
@@ -91,6 +94,15 @@ class WatcherStats:
 def _lacks_identity(event: ChangeEvent) -> bool:
     """A note event for a note that has no permalink (issue #358)."""
     return isinstance(event, (NoteCreated, NoteModified, NoteMoved)) and event.permalink is None
+
+
+def _closed_folders(folder: Path) -> set[str]:
+    """``folder`` and those below it that palaia has no access to."""
+    found = [str(folder)]
+    for path, folders, _ in os.walk(folder):
+        folders[:] = [name for name in folders if name not in IGNORED_DIRS]
+        found += [os.path.join(path, name) for name in folders]
+    return {path for path in found if not os.access(path, os.R_OK | os.X_OK)}
 
 
 def is_vault_content(root: Path, path: Path) -> bool:
@@ -150,6 +162,14 @@ class VaultWatcher:
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._ready = asyncio.Event()
+        self._queue: asyncio.Queue[_Batch | None] = asyncio.Queue()
+        self._unsubscribe: Callable[[], None] | None = None
+        #: The engine published a note without a permalink (see `_heard`).
+        self._adoption_due = False
+        #: Folders palaia had no access to when their parent's watch began:
+        #: the system reports nothing from inside them (issue #1426).
+        self._unwatched: set[str] = set()
+        self._extra: set[asyncio.Task[None]] = set()
 
     @property
     def running(self) -> bool:
@@ -168,6 +188,11 @@ class VaultWatcher:
             return
         self._stop.clear()
         self._ready.clear()
+        self._queue = asyncio.Queue()
+        self._adoption_due = False
+        self._unwatched = await asyncio.to_thread(_closed_folders, self.engine.root)
+        if self.engine.bus is not None:
+            self._unsubscribe = self.engine.bus.subscribe(self._heard)
         self._task = asyncio.create_task(self._run(), name=f"vault-watcher:{self.engine.name}")
         await self._ready.wait()
         # "Assigned by the engine on first index" (format spec §3.1): notes
@@ -182,6 +207,9 @@ class VaultWatcher:
         than left to raise into the caller's shutdown sequence.
         """
         self._stop.set()
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
         task = self._task
         self._task = None
         if task is not None:
@@ -199,12 +227,22 @@ class VaultWatcher:
     async def __aexit__(self, *exc_info: object) -> None:
         await self.stop()
 
+    def _heard(self, event: ChangeEvent) -> None:
+        """Have a note without a permalink adopted that the engine noticed
+        before the watcher: the watcher's own report of it is an echo then."""
+        if self._adoption_due or not _lacks_identity(event):
+            return
+        entry = self.engine.catalog.get(event.path)
+        if entry is not None and entry.permalink is None:
+            self._adoption_due = True
+            self._queue.put_nowait(set())
+
     async def _run(self) -> None:
         """Producer/consumer pair: ``_produce`` drains ``awatch`` into a queue
         (never cancelled mid-iteration — cancelling an async generator's
         ``__anext__`` is not something ``watchfiles`` promises to survive),
         ``_consume`` collects and processes batches from that queue."""
-        queue: asyncio.Queue[set[tuple[Change, str]] | None] = asyncio.Queue()
+        queue = self._queue
         producer = asyncio.create_task(
             self._produce(queue), name=f"vault-watcher-source:{self.engine.name}"
         )
@@ -220,24 +258,58 @@ class VaultWatcher:
             with contextlib.suppress(asyncio.CancelledError):
                 await producer
 
-    async def _produce(self, queue: asyncio.Queue[set[tuple[Change, str]] | None]) -> None:
+    async def _produce(self, queue: asyncio.Queue[_Batch | None]) -> None:
         try:
-            async for raw in awatch(
-                self.engine.root,
-                debounce=self.debounce_ms,
-                step=self.step_ms,
-                stop_event=self._stop,
-                recursive=True,
-                yield_on_timeout=False,
-                # A folder palaia has no access to must not end the watching
-                # of all others (issue #1426).
-                ignore_permission_denied=True,
-            ):
-                await queue.put(set(raw))
+            await self._watch(self.engine.root, queue)
         finally:
+            self._stop.set()  # also for the folders watched beside
+            await asyncio.gather(*self._extra, return_exceptions=True)
             await queue.put(None)
 
-    async def _consume(self, queue: asyncio.Queue[set[tuple[Change, str]] | None]) -> None:
+    async def _watch(self, folder: Path, queue: asyncio.Queue[_Batch | None]) -> None:
+        async for raw in awatch(
+            folder,
+            debounce=self.debounce_ms,
+            step=self.step_ms,
+            stop_event=self._stop,
+            recursive=True,
+            yield_on_timeout=False,
+            # A folder palaia has no access to must not end the watching
+            # of all others (issue #1426).
+            ignore_permission_denied=True,
+        ):
+            await self._watch_reopened(raw, queue)
+            await queue.put(set(raw))
+
+    async def _watch_reopened(self, raw: _Batch, queue: asyncio.Queue[_Batch | None]) -> None:
+        """Watch a folder that can be read again. Before the batch that says
+        so is processed, which takes in what is in the folder by then: a file
+        added after that is reported by the new watch."""
+        for change, name in raw:
+            if change is Change.added and os.path.isdir(name):
+                self._unwatched |= await asyncio.to_thread(_closed_folders, Path(name))
+            elif name in self._unwatched and os.access(name, os.R_OK | os.X_OK):
+                self._unwatched.discard(name)
+                self._unwatched |= await asyncio.to_thread(_closed_folders, Path(name))
+                task = asyncio.create_task(
+                    self._watch_beside(Path(name), queue),
+                    name=f"vault-watcher-folder:{self.engine.name}",
+                )
+                self._extra.add(task)
+                task.add_done_callback(self._extra.discard)
+                await asyncio.sleep(0)  # `awatch` begins to watch at once
+
+    async def _watch_beside(self, folder: Path, queue: asyncio.Queue[_Batch | None]) -> None:
+        try:
+            await self._watch(folder, queue)
+        except (OSError, RuntimeError) as exc:  # gone again, or the system's limit
+            logger.warning(
+                "changes in %s are noticed at the next write only: %s",
+                os.path.relpath(folder, self.engine.root),
+                exc,
+            )
+
+    async def _consume(self, queue: asyncio.Queue[_Batch | None]) -> None:
         while True:
             raw = await queue.get()
             if raw is None:
@@ -245,7 +317,8 @@ class VaultWatcher:
             merged = await self._coalesce(queue, raw)
             if merged is None:
                 return
-            self.stats.batches += 1
+            if merged:
+                self.stats.batches += 1
             # Off the event loop, under the engine's write lock (issue #357 /
             # #331): checksums and directory walks for a big drop of files
             # run in a worker thread while requests keep being served, and an
@@ -254,7 +327,8 @@ class VaultWatcher:
                 events = await asyncio.to_thread(self._process_batch_as_one_snapshot, merged)
             if events and self.bus is not None:
                 await self.bus.publish_all(events)
-            if any(_lacks_identity(event) for event in events):
+            if self._adoption_due or any(_lacks_identity(event) for event in events):
+                self._adoption_due = False
                 await self.adopt_unidentified_notes()
 
     async def adopt_unidentified_notes(self) -> list[str]:
@@ -293,9 +367,9 @@ class VaultWatcher:
 
     async def _coalesce(
         self,
-        queue: asyncio.Queue[set[tuple[Change, str]] | None],
-        first: set[tuple[Change, str]],
-    ) -> set[tuple[Change, str]] | None:
+        queue: asyncio.Queue[_Batch | None],
+        first: _Batch,
+    ) -> _Batch | None:
         """Fold follow-up batches into ``first`` while something big is landing.
 
         A batch below :attr:`coalesce_threshold` is returned as is. A larger

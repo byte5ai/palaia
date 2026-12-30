@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import time
+from collections.abc import AsyncIterator
 
 import pytest
 from vault_helpers import EngineFactory, write_raw
@@ -96,3 +97,25 @@ async def test_a_malformed_note_is_left_exactly_as_written(make_engine: EngineFa
 
     assert (engine.root / "notes/broken.md").read_text(encoding="utf-8") == MALFORMED
     assert watcher.stats.permalinks_assigned == 1
+
+
+async def test_a_note_palaia_noticed_before_the_watcher_gets_a_permalink(
+    make_engine: EngineFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = await make_engine("work", bus=EventBus())
+
+    async def hears_nothing(
+        *_: object, stop_event: asyncio.Event, **__: object
+    ) -> AsyncIterator[None]:
+        await stop_event.wait()
+        for nothing in ():
+            yield nothing
+
+    monkeypatch.setattr("palaia_hub.vault.watcher.awatch", hears_nothing)
+    async with VaultWatcher(engine) as watcher:
+        (engine.root / "Dropped.md").write_text("Just text.\n", encoding="utf-8")
+        await engine.write_note("mine.md", body="Mine.\n")
+        async with asyncio.timeout(10):
+            while engine.catalog["Dropped.md"].permalink is None:
+                await asyncio.sleep(0.02)
+        assert watcher.stats.permalinks_assigned == 1
