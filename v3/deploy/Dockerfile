@@ -244,7 +244,9 @@ LABEL com.centurylinklabs.watchtower.enable="true"
 
 # 8420: the dashboard and everything else (the private door). 8422: the
 # cloud entry, AI-connection routes only (nginx.conf.template), for a tunnel.
-EXPOSE 8420 8422
+# 8423: the tunnel door, the whole hub for a tunnel on the server (Public
+# mode); get-palaia.sh publishes it on loopback where the image exposes it.
+EXPOSE 8420 8422 8423
 VOLUME ["/data"]
 
 USER palaia

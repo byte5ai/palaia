@@ -21,6 +21,7 @@ from palaia_hub.market.supervisor_client import (
     SupervisorRequestError,
     SupervisorUnavailable,
 )
+from palaia_hub.security.addon_origin import NETWORKS_NAME, AddonNetwork, AddonNetworks
 from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
 from palaia_hub.supervisor.docker_api import (
@@ -33,6 +34,7 @@ from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.server import (
     SupervisorSettings,
     bind_control_socket,
+    write_networks,
     write_token,
 )
 from palaia_hub.supervisor.service import AddonSupervisor, DataVolume
@@ -143,6 +145,11 @@ def test_the_token_and_socket_are_only_for_the_hub_user(tmp_path: Path) -> None:
         sock.close()
     # A second start writes a new token.
     assert write_token(settings) != token
+    # The add-ons' networks reach the hub the same way (issue #1450).
+    write_networks(settings, [AddonNetwork("172.30.0.0/16", "172.30.0.1")])
+    path = settings.control_dir / NETWORKS_NAME
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert AddonNetworks(path).contains("172.30.0.2")
 
 
 async def test_the_control_socket_is_bound_only_once_the_supervisor_started(

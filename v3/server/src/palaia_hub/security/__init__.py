@@ -8,6 +8,8 @@ down so no caller re-derives it:
 * :mod:`palaia_hub.security.headers` — the response headers the browser
   surfaces answer with (content security policy, sniffing, referrer,
   framing, and HSTS where the hub is reachable over TLS).
+* :mod:`palaia_hub.security.addon_origin` — requests that come from an
+  add-on's own network, which the hub refuses.
 * :mod:`palaia_hub.security.client_ip` — who a request is *from*, which the
   failed-attempt limiter keys on and which a reverse proxy in front of the
   hub otherwise flattens to one address.
@@ -28,6 +30,7 @@ resources.
 
 from __future__ import annotations
 
+from .addon_origin import NETWORKS_NAME, AddonNetworks, AddonOriginMiddleware
 from .client_ip import client_ip_for_scope
 from .cookies import request_cookies
 from .cross_site import CrossSiteRequestGuard
@@ -52,8 +55,11 @@ __all__ = [
     "DASHBOARD_CSP",
     "DIR_MODE",
     "FILE_MODE",
+    "NETWORKS_NAME",
     "OAUTH_PAGE_CSP",
     "SQLITE_SIBLING_SUFFIXES",
+    "AddonNetworks",
+    "AddonOriginMiddleware",
     "CrossSiteRequestGuard",
     "SecurityHeadersMiddleware",
     "WebSocketTickets",

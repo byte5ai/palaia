@@ -286,6 +286,29 @@ def test_the_hub_is_published_with_the_port_80_choice(tmp_path: Path) -> None:
     assert "-p 100.64.0.7:8420:8420 -p 100.64.0.7:80:8420 -p 127.0.0.1:8420:8420" in calls[0]
 
 
+@pytest.mark.parametrize(
+    ("bind", "ports", "publish"),
+    [
+        ("100.64.0.7", '{"8420/tcp":{},"8422/tcp":{},"8423/tcp":{}}', "-p 127.0.0.1:8430:8423"),
+        # An image from before the tunnel door.
+        ("100.64.0.7", '{"8420/tcp":{},"8422/tcp":{}}', "-p 127.0.0.1:8430:8420"),
+        ("0.0.0.0", '{"8423/tcp":{}}', ""),
+    ],
+)
+def test_a_tunnel_on_the_server_gets_a_door_of_its_own(
+    tmp_path: Path, bind: str, ports: str, publish: str
+) -> None:
+    """Issue #1449: only what the server's loopback publishes leads to the door
+    that takes the caller's address from the tunnel."""
+    _stub(tmp_path, "docker", f"echo '{ports}'\n")
+    result = _run(
+        _function("choose_loopback_publish") + 'choose_loopback_publish; echo "$LOOPBACK_PUBLISH"',
+        {**HUB_ENV, "BIND_ADDR": bind, "PORT": "8430"},
+        tmp_path,
+    )
+    assert result.stdout.strip() == publish, result.stderr
+
+
 HUB_ENV = {
     "SUDO": "",
     "DOCKER": "docker",
@@ -1962,6 +1985,11 @@ def test_a_rerun_keeps_the_ports_palaia_was_installed_with(tmp_path: Path) -> No
     show = 'adopt_installed_ports\necho "$PORT $CLOUD_PORT $CLOUD_TARGET"\n'
     kept = _sh(tmp_path, show)
     assert kept.stdout.strip() == "8430 8432 http://127.0.0.1:8432", kept.stderr
+    # The same with the tunnel door behind loopback (#1449).
+    door = bindings.replace("8420/tcp 127.0.0.1", "8423/tcp 127.0.0.1")
+    door = "8420/tcp 100.64.0.7 80\n" + door.replace("8420/tcp 100.64.0.7 80\n", "")
+    _server(tmp_path, palaia={"bindings": door, "state": "running x\n"})
+    assert _sh(tmp_path, show).stdout == kept.stdout
     given = _sh(tmp_path, show, PALAIA_INSTALL_PORT="8500", PORT="8500")
     assert given.stdout.strip() == "8500 8432 http://127.0.0.1:8432", given.stderr
     (tmp_path / "fake" / "state.txt").unlink()
