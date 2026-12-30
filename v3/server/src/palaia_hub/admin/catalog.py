@@ -421,6 +421,7 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                     "key": a.get("upstream_key"),
                     "name": a.get("name"),
                     "up": a.get("up"),
+                    "starting": a.get("starting"),
                     "update_available": a.get("update_available"),
                     "memory_use": a.get("memory"),
                 }

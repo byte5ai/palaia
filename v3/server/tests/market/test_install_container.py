@@ -748,6 +748,32 @@ async def test_startup_reconnects_an_add_on_that_moved(
 # --------------------------------------------- update: settings and rollback
 
 
+async def test_an_add_on_that_does_not_answer_yet_is_starting_until_an_install_gives_up(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1355: right after a start the row said it is not running."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        production.upstream_service._replace_status(
+            "acme-tool", up=False, detail="No answer.", tools=()
+        )
+
+        async def row() -> dict[str, Any]:
+            return (await http.get("/api/market/installed")).json()[0]  # type: ignore[no-any-return]
+
+        found = await row()
+        assert (found["up"], found["starting"]) == (False, True)
+        assert found["status"].startswith("Starting")
+
+        monkeypatch.setattr("palaia_hub.market.install.READY_TIMEOUT_SECONDS", 0.0)
+        found = await row()
+        assert (found["starting"], found["status"]) == (False, "No answer.")
+
+
 def _follow(production: ProductionApp, body: dict[str, Any]) -> dict[str, Any]:
     """Make ``body`` the only entry of the reviewed list; returns the holder
     a test swaps a changed listing into."""

@@ -1402,6 +1402,9 @@ export interface InstalledAddon {
   current_ref: string | null;
   update_available: boolean;
   up: boolean;
+  /** Issue 1355: its container was started a moment ago and does not answer
+   * yet. Absent on an older hub. */
+  starting?: boolean;
   status: string;
   profiles: string[];
   installed_at: number;
