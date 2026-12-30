@@ -11,6 +11,7 @@
  */
 
 import { browserLocale } from "../i18n";
+import { reportUnknownAddress } from "../unknownAddress";
 import type { components, paths } from "./schema.gen";
 
 export type HealthResponse =
@@ -2242,6 +2243,11 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+function detailOf(body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" ? detail : "";
+}
+
 function signInUrlFrom(body: unknown): string | null {
   if (typeof body !== "object" || body === null) return null;
   const candidate = (body as { sign_in_url?: unknown }).sign_in_url;
@@ -2261,6 +2267,9 @@ async function failWith(path: string, response: Response): Promise<never> {
     const signInUrl = signInUrlFrom(body);
     if (signInUrl) redirectToSignIn(signInUrl);
   }
+  // Every call fails alike at an address palaia does not know, so the whole
+  // page says what to do (`components/UnknownAddress.tsx`).
+  if (response.status === 421) reportUnknownAddress(detailOf(body));
   throw new ApiError(path, response.status, body);
 }
 

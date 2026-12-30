@@ -123,6 +123,7 @@ from .security import (
     SecurityHeadersMiddleware,
     WebSocketTickets,
     build_ws_ticket_router,
+    configured_names,
 )
 from .setup_api import build_setup_router
 from .startup import PROBLEM_PAGES as STARTUP_PROBLEM_PAGES
@@ -1066,7 +1067,7 @@ def create_app(
     # Issue #493: every WebSocket under `/api/*` opens only with a one-time
     # ticket from `POST /api/ws-tickets`, spent by the cross-site guard.
     ws_tickets = WebSocketTickets()
-    app.add_middleware(CrossSiteRequestGuard, tickets=ws_tickets)
+    app.add_middleware(CrossSiteRequestGuard, tickets=ws_tickets, names=configured_names(config))
     if admin_session_enforced:
         app.add_middleware(
             AdminSessionMiddleware,

@@ -208,6 +208,12 @@ def validate_redirect_uri(uri: str) -> str:
         )
     if not parts.netloc:
         raise OAuthError("invalid_redirect_uri", "a redirect_uri must be an absolute URL.")
+    # Browsers read "\\" as "/", so the host they open would not be the one shown.
+    if "@" in parts.netloc or "\\" in uri or not parts.hostname:
+        raise OAuthError(
+            "invalid_redirect_uri",
+            "a redirect_uri must name a host, without a user name or a backslash.",
+        )
     if parts.scheme == "https":
         return uri
     if parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost"):

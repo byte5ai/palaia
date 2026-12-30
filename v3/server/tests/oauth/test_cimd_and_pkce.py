@@ -355,6 +355,21 @@ def test_loopback_port_exemption_never_applies_to_https_registrations() -> None:
         match_redirect_uri(registered, "http://localhost:49152/callback")
 
 
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://app.test@other.test/cb",
+        "https://app.test:443@other.test/cb",
+        "http://127.0.0.1@localhost/cb",
+        "https://other.test\\@app.test/cb",
+        "https://:443/cb",
+    ],
+)
+def test_a_return_address_names_its_host_and_nothing_else(uri: str) -> None:
+    with pytest.raises(OAuthError):
+        validate_redirect_uri(uri)
+
+
 # --------------------------------------------------------------- SSRF fence
 
 

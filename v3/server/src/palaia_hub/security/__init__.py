@@ -1,6 +1,6 @@
 """Cross-cutting security machinery (SPEC-502).
 
-Six small modules, each the single place one hardening rule is written
+Small modules, each the single place one hardening rule is written
 down so no caller re-derives it:
 
 * :mod:`palaia_hub.security.files` — the on-disk posture every store shares
@@ -14,6 +14,8 @@ down so no caller re-derives it:
 * :mod:`palaia_hub.security.cross_site` — the changes under ``/api/*`` that
   another site's page could make through the owner's browser, refused in
   every mode (issue #587).
+* :mod:`palaia_hub.security.own_address` — the addresses palaia answers at
+  where no sign-in is asked for (issue #1447).
 * :mod:`palaia_hub.security.cookies` — the cookies a request carries, read
   by the admin gate and by the limiter that counts its refusals.
 * :mod:`palaia_hub.security.ws_tickets` — the one-time tickets a WebSocket
@@ -43,6 +45,7 @@ from .headers import (
     OAUTH_PAGE_CSP,
     SecurityHeadersMiddleware,
 )
+from .own_address import configured_names
 from .ws_tickets import WebSocketTickets, build_ws_ticket_router
 
 __all__ = [
@@ -56,6 +59,7 @@ __all__ = [
     "WebSocketTickets",
     "build_ws_ticket_router",
     "client_ip_for_scope",
+    "configured_names",
     "enforce_private_mode",
     "harden_directory",
     "harden_file",

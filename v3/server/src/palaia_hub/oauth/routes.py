@@ -467,14 +467,18 @@ def _is_safe_next(next_url: str) -> bool:
     one is an open redirect with the operator's freshly minted session cookie
     attached.
     """
+    # Browsers read "\\" as "/" and drop control characters, so the raw value
+    # must be a plain path before urlsplit's reading of it counts.
+    if not next_url.startswith("/") or next_url.startswith("//"):
+        return False
+    if "\\" in next_url or any(ord(char) < 0x20 for char in next_url):
+        return False
     parts = urlsplit(next_url)
     if parts.scheme or parts.netloc:
         return False
     path = parts.path
     if path == AUTHORIZE_PATH:
         return True
-    if not path.startswith("/") or path.startswith("//"):
-        return False
     return not any(
         path == prefix.rstrip("/") or path.startswith(prefix) for prefix in _NEVER_NEXT_PREFIXES
     )
@@ -1048,7 +1052,8 @@ def _consent_page(outcome: ConsentRequired, *, csrf: str) -> str:
         for scope in outcome.scopes
     ) or (f"<li>{_words('consent_nothing')}</li>")
     target = urlsplit(outcome.redirect_uri)
-    where = html.escape(f"{target.scheme}://{target.netloc}")
+    # Never the user part: a client registered before it was refused may have one.
+    where = html.escape(f"{target.scheme}://{target.netloc.rpartition('@')[2]}")
     title = _words("consent_title")
     app = f"<strong>{html.escape(outcome.client_name)}</strong>"
     return _PAGE_TEMPLATE.format(

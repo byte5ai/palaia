@@ -31,14 +31,16 @@ never grants one: it sends no CORS headers at all. So:
   refused too: another app on a neighbouring host is still another site.
 
 A client that is not a browser sends no ``Sec-Fetch-Site`` and is unaffected
-as long as it sends JSON. ``/mcp`` (AI apps, with their own tokens),
-``/oauth`` (the sign-in pages post forms to themselves) and
-``/telegram/webhook`` (Telegram's secret header) are outside ``/api/`` and
-never looked at.
+as long as it sends JSON. ``/oauth`` (the sign-in pages post forms to
+themselves) and ``/telegram/webhook`` (Telegram's secret header) are outside
+``/api/`` and never looked at. For ``/mcp`` (AI apps, with their own tokens)
+only the address in ``Origin`` is checked.
 
-No ``Origin``/``Host`` comparison: a reverse proxy that rewrites ``Host``
-would break the dashboard's own requests (the reasoning of issue #586's
-restart check, which this rule replaces).
+``Origin`` and ``Host`` are not compared with each other: a reverse proxy that
+rewrites ``Host`` would break the dashboard's own requests (the reasoning of
+issue #586's restart check, which this rule replaces). Where no sign-in is
+asked for, each must name an address of palaia's own, for reading too
+(:mod:`palaia_hub.security.own_address`, issue #1447).
 
 A WebSocket under ``/api/`` opens only with a one-time ticket for its path
 (:mod:`palaia_hub.security.ws_tickets`), also in every mode: a page on
@@ -53,9 +55,10 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from ..i18n import define_messages
+from .own_address import is_own_address
 from .ws_tickets import TICKET_PARAM, WebSocketTickets
 
 Scope = dict[str, Any]
@@ -65,6 +68,18 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 #: The prefix this rule covers: the dashboard's admin API.
 GUARDED_PREFIX = "/api/"
+
+#: The AI apps' surface, held to the ``Origin`` rule only.
+MCP_PREFIX = "/mcp"
+
+#: Set by the sign-in gate on a request with a live owner session. The same
+#: value as :data:`palaia_hub.admin_session.OWNER_SCOPE_KEY`, which a test
+#: compares; importing it here would be a cycle.
+_OWNER_SCOPE_KEY = "palaia.owner"
+
+#: Answers that hold nothing of the owner's and must work at any address: the
+#: liveness probe, and how to sign in here.
+ANY_ADDRESS_PATHS = frozenset({"/api/health", "/api/info"})
 
 #: Methods that change something.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -99,6 +114,11 @@ _T = define_messages(
                 "This change must be sent as JSON, as palaia's dashboard sends it. Fix: send "
                 "it with the header Content-Type: application/json."
             ),
+            "unknown_address": (
+                "palaia does not know the address {host}. Open palaia by its IP address or "
+                "its name in your network and turn on sign-in under Settings › Access & "
+                "sign-in. After that, this address works too."
+            ),
         },
         "de": {
             "cross_site": (
@@ -109,6 +129,11 @@ _T = define_messages(
                 "Diese Änderung muss als JSON kommen, so wie das Dashboard von palaia sie "
                 "schickt. Lösung: schick sie mit dem Header Content-Type: application/json."
             ),
+            "unknown_address": (
+                "palaia kennt die Adresse {host} nicht. Öffne palaia über die IP-Adresse oder "
+                "den Namen in deinem Netzwerk und schalte unter Einstellungen › Zugang & "
+                "Anmeldung die Anmeldung ein. Danach funktioniert auch diese Adresse."
+            ),
         },
         "es": {
             "cross_site": (
@@ -118,6 +143,11 @@ _T = define_messages(
             "not_json": (
                 "Este cambio debe enviarse como JSON, igual que lo envía el panel de palaia. "
                 "Solución: envíalo con la cabecera Content-Type: application/json."
+            ),
+            "unknown_address": (
+                "palaia no conoce la dirección {host}. Abre palaia con su dirección IP o su "
+                "nombre en tu red y activa el inicio de sesión en Ajustes › Acceso e inicio "
+                "de sesión. Después también funcionará esta dirección."
             ),
         },
         "fr": {
@@ -130,6 +160,11 @@ _T = define_messages(
                 "bord de palaia. Solution : envoie-la avec l'en-tête Content-Type: "
                 "application/json."
             ),
+            "unknown_address": (
+                "palaia ne connaît pas l'adresse {host}. Ouvre palaia avec son adresse IP ou "
+                "son nom dans ton réseau et active la connexion dans Réglages › Accès et "
+                "connexion. Ensuite, cette adresse fonctionnera aussi."
+            ),
         },
         "it": {
             "cross_site": (
@@ -139,6 +174,11 @@ _T = define_messages(
             "not_json": (
                 "Questa modifica deve essere inviata come JSON, come fa la dashboard di "
                 "palaia. Soluzione: inviala con l'intestazione Content-Type: application/json."
+            ),
+            "unknown_address": (
+                "palaia non conosce l'indirizzo {host}. Apri palaia con il suo indirizzo IP o "
+                "il suo nome nella tua rete e attiva l'accesso in Impostazioni › Accesso e "
+                "login. Dopo funzionerà anche questo indirizzo."
             ),
         },
     },
@@ -155,6 +195,30 @@ def _header(scope: Scope, name: bytes) -> str | None:
     for key, value in scope.get("headers") or ():
         if key == name:
             return str(value.decode("latin-1"))
+    return None
+
+
+def address_refusal(scope: Scope, names: frozenset[str]) -> tuple[int, str] | None:
+    """Refuse a request sent to an address that is not palaia's own.
+
+    ``names`` are the ones the owner configured. See
+    :mod:`palaia_hub.security.own_address` for what else passes and why.
+    """
+    if scope.get("type") != "http" or scope.get(_OWNER_SCOPE_KEY):
+        return None
+    path = str(scope.get("path", ""))
+    api = path.startswith(GUARDED_PREFIX) and path not in ANY_ADDRESS_PATHS
+    mcp = path == MCP_PREFIX or path.startswith(f"{MCP_PREFIX}/")
+    if not (api or mcp) or _header(scope, b"sec-fetch-site") is not None:
+        return None
+    asked = [_header(scope, b"host") or ""] if api else []
+    origin = _header(scope, b"origin")
+    # "null" is what a browser sends when it will not say, never a name.
+    if origin is not None and origin.strip().lower() != "null":
+        asked.append(urlsplit(origin.strip()).netloc)
+    for host in asked:
+        if not is_own_address(host, names):
+            return 421, _T("unknown_address", host=host[:255] or "?")
     return None
 
 
@@ -206,12 +270,19 @@ WEBSOCKET_REFUSED_CODE = 4403
 
 
 class CrossSiteRequestGuard:
-    """Apply :func:`refusal` to every request and :func:`websocket_refused` to
-    every WebSocket; pass everything else through."""
+    """Apply :func:`refusal` and :func:`address_refusal` to every request and
+    :func:`websocket_refused` to every WebSocket; pass everything else through."""
 
-    def __init__(self, app: ASGIApp, *, tickets: WebSocketTickets | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        tickets: WebSocketTickets | None = None,
+        names: frozenset[str] = frozenset(),
+    ) -> None:
         self.app = app
         self.tickets = tickets
+        self.names = names
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") == "websocket":
@@ -220,7 +291,7 @@ class CrossSiteRequestGuard:
                 return
             await self.app(scope, receive, send)
             return
-        refused = refusal(scope)
+        refused = refusal(scope) or address_refusal(scope, self.names)
         if refused is None:
             await self.app(scope, receive, send)
             return
@@ -249,5 +320,6 @@ __all__ = [
     "OWN_FETCH_SITES",
     "STATE_CHANGING_METHODS",
     "CrossSiteRequestGuard",
+    "address_refusal",
     "refusal",
 ]
