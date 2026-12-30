@@ -4,7 +4,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -584,15 +583,8 @@ describe("editing (issue 463)", () => {
     const row = screen.getByText("Event for automations").closest("tr")!;
     fireEvent.click(row.querySelector("button")!);
     fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "messenger" } });
-    // Everyone until somebody is chosen; an app palaia has not seen is typed.
+    // Everyone until somebody is chosen.
     expect(screen.getByLabelText("AI app")).toHaveValue("*");
-    fireEvent.change(screen.getByLabelText("AI app"), {
-      target: { value: within(screen.getByLabelText("AI app")).getByRole<HTMLOptionElement>("option", { name: "Another AI app…" }).value },
-    });
-    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Handle of the AI app"), {
-      target: { value: "ops-agent" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
     await waitFor(() =>
@@ -601,49 +593,58 @@ describe("editing (issue 463)", () => {
         chat: "@opsroom",
         destination: {
           kind: "messenger",
-          to: "ops-agent",
-          message_type: "inform",
+          to: "*",
+          message_type: "broadcast",
           urgency: "normal",
         },
       }),
     );
   });
 
-  it("reaches all AI apps as a group, and names the open ones to choose from", async () => {
-    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+  it("sends to all AI apps, to one app or to a project, never to a session that ends (issue 1390)", async () => {
     const app = {
-      handle: "k3v9", scope: "billing service", host: "studio", platform: "", agent_kind: "Codex",
+      handle: "k3v9", scope: "billing service", host: "studio", platform: "codex", agent_kind: "",
       model: "", status: "active" as const, capabilities: [], registered_at: NOW, last_seen_at: NOW, ttl_seconds: 60,
     };
+    const old = { kind: "messenger" as const, to: "k3v9", message_type: "request" as const, urgency: "normal" as const };
+    vi.spyOn(api, "telegramStatus").mockResolvedValue({
+      ...FULL_STATUS,
+      routes: [{ bot: "support", chat: "-1001", kind: "messenger", destination: "messenger:k3v9", target: old }],
+      recent: [],
+    });
     vi.spyOn(api, "listSessions").mockResolvedValue({
-      sessions: [app, { ...app, handle: "gone", status: "stale" }],
+      sessions: [app, { ...app, handle: "agent-scout", platform: "palaia", scope: "scouting" }],
     });
     const replace = vi.spyOn(api, "replaceTelegramRoute").mockResolvedValue(FULL_STATUS);
-    const saved = (to: string, message_type: string) =>
-      waitFor(() =>
-        expect(replace).toHaveBeenLastCalledWith("hooked", "@opsroom", {
-          bot: "hooked",
-          chat: "@opsroom",
-          destination: { kind: "messenger", to, message_type, urgency: "normal" },
-        }),
-      );
-    const edit = async () => {
-      fireEvent.click((await screen.findByText("Event for automations")).closest("tr")!.querySelector("button")!);
-      fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "messenger" } });
-      await screen.findByRole("option", { name: "Codex · studio · billing service (k3v9)" });
-      expect(screen.queryByRole("option", { name: /gone/ })).toBeNull();
-    };
-
     mount();
-    // The hub refuses "all" for anything but a message to a group.
-    await edit();
-    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
-    await saved("*", "broadcast");
+    fireEvent.click((await screen.findByText("Messenger → k3v9")).closest("tr")!.querySelector("button")!);
 
-    await edit();
-    fireEvent.change(screen.getByLabelText("AI app"), { target: { value: "k3v9" } });
+    // A rule saved for one session keeps it, and says what that means.
+    const field = screen.getByLabelText("AI app");
+    expect(field).toHaveValue("k3v9");
+    expect(screen.getByText(/Only this session gets the messages/)).toBeInTheDocument();
+    const project = await screen.findByRole<HTMLOptionElement>("option", { name: "billing service" });
+    const offered = [...field.querySelectorAll("option")].map((option) => option.value);
+    expect(offered).toEqual(expect.arrayContaining(["*", "app:codex", "app:claude-code", "agent-scout"]));
+    expect(offered).not.toContain("project:scouting");
+
+    fireEvent.change(field, { target: { value: project.value } });
+    expect(screen.getByText(/palaia finds the open session/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "*" } });
+    expect(screen.queryByText(/palaia finds the open session/)).toBeNull();
+    fireEvent.change(field, {
+      target: { value: screen.getByRole<HTMLOptionElement>("option", { name: "Another AI app…" }).value },
+    });
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Name of the AI app"), { target: { value: "zed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
-    await saved("k3v9", "inform");
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("support", "-1001", {
+        bot: "support",
+        chat: "-1001",
+        destination: { ...old, to: "app:zed" },
+      }),
+    );
   });
 
   it("routes a chat to a Claude Code session by its channel name", async () => {

@@ -357,7 +357,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
     const create = await mountEmpty();
     const dialog = openEditor("messenger");
 
-    fireEvent.change(within(dialog).getByLabelText("Send to"), { target: { value: "claude-code" } });
+    fireEvent.change(within(dialog).getByLabelText("Send to"), { target: { value: "app:claude-code" } });
     fireEvent.change(within(dialog).getByLabelText("Kind of message"), { target: { value: "handoff" } });
     fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "high" } });
     fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "check {{event}}" } });
@@ -368,7 +368,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
         expect.objectContaining({
           action: {
             kind: "messenger",
-            to: "claude-code",
+            to: "app:claude-code",
             message_type: "handoff",
             urgency: "high",
             subject_template: "check {{event}}",
@@ -401,7 +401,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
         name: "to messenger",
         action: {
           kind: "messenger",
-          to: "claude-code",
+          to: "app:claude-code",
           message_type: "inform",
           urgency: "normal",
           subject_template: "s",
@@ -414,7 +414,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
 
     expect(await screen.findByText(/hand it to the agent target triage/)).toBeInTheDocument();
     expect(screen.getByText(/start the agent scout/)).toBeInTheDocument();
-    expect(screen.getByText(/send a message to claude-code/)).toBeInTheDocument();
+    expect(screen.getByText(/send a message to Claude Code/)).toBeInTheDocument();
   });
 });
 

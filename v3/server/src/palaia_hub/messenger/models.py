@@ -35,10 +35,12 @@ class's invariant instead of a rule restated at every call site.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal, Protocol
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from ..directory.models import SessionRecord
 from ..i18n import define_messages
 
 #: The envelope's ``type`` vocabulary, verbatim from SPEC-403 deliverable #1
@@ -97,6 +99,11 @@ CAPABILITY_QUERY_PREFIX = "capability:"
 
 #: ``to`` value meaning "every live session in the directory".
 EVERYONE_QUERY = "*"
+
+#: The owner's rules name an AI app or a project instead of one session, whose
+#: handle ends with it (issue #1390): :func:`session_choice`.
+APP_PREFIX = "app:"
+PROJECT_PREFIX = "project:"
 
 #: The ``from`` every owner-sent envelope carries (SPEC-405 deliverable #2:
 #: "send as owner"). Never a SPEC-402 directory handle — the owner has no
@@ -711,6 +718,34 @@ def broadcast_query(to: str) -> tuple[str | None, str | None]:
     return text, None
 
 
+def session_choice(to: str, sessions: Sequence[SessionRecord]) -> tuple[bool, str | None]:
+    """The one open session a rule's ``to`` means right now (issue #1390).
+
+    * ``"app:<name>"``: a session of that AI app, by the ``platform`` it
+      reported (its ``agent_kind`` when it reported none).
+    * ``"project:<words>"``: a session whose ``scope`` holds these words.
+
+    Returns ``(is_choice, handle)``. ``is_choice`` is ``False`` for any other
+    ``to`` (a handle). Of several open sessions the one heard from last gets
+    the message, a working one before an idle one; ``handle`` is ``None`` when
+    none is open.
+    """
+    text = to.strip()
+    if text.lower().startswith(APP_PREFIX):
+        wanted = text[len(APP_PREFIX) :].strip().casefold()
+        matching = [s for s in sessions if (s.platform or s.agent_kind).casefold() == wanted]
+    elif text.lower().startswith(PROJECT_PREFIX):
+        wanted = text[len(PROJECT_PREFIX) :].strip().casefold()
+        matching = [s for s in sessions if wanted in s.scope.casefold()]
+    else:
+        return False, None
+    if not wanted:
+        return True, None
+    alive = [s for s in matching if s.status != "stale"]
+    best = max(alive, key=lambda s: (s.status == "active", s.last_seen_at), default=None)
+    return True, None if best is None else best.handle
+
+
 class RefValidator(Protocol):
     """What the messenger needs of a vault index: "do these refs resolve?".
 
@@ -731,6 +766,9 @@ class RefValidator(Protocol):
 
 
 __all__ = [
+    "APP_PREFIX",
+    "PROJECT_PREFIX",
+    "session_choice",
     "CAPABILITY_QUERY_PREFIX",
     "DEFAULT_TTL_SECONDS",
     "EVERYONE_QUERY",

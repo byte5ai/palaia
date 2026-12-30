@@ -183,6 +183,14 @@ class Text:
 _registry: dict[str, Messages] = {}
 
 
+def reason_of(exc: BaseException) -> Text | str:
+    """What ``exc`` says, kept for later where it was raised with a ``Text``
+    (``raise SomeError(_T.later(...))``), so that a reason met in the
+    background is still read in the reader's language."""
+    first = exc.args[0] if len(exc.args) == 1 else None
+    return first if isinstance(first, Text) else str(exc)
+
+
 def text_from_json(stored: object) -> Text | None:
     """The text :meth:`Text.to_json` stored. ``None`` when this palaia cannot
     say it: it is none, or its catalog, key or placeholders changed since."""
@@ -294,6 +302,7 @@ __all__ = [
     "current_locale",
     "define_messages",
     "pick_locale",
+    "reason_of",
     "registered_messages",
     "text_from_json",
     "use_locale",

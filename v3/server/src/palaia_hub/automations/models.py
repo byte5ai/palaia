@@ -121,7 +121,8 @@ class MessengerAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["messenger"] = "messenger"
-    #: A recipient handle, or a broadcast query (``*``, ``capability:<tag>``).
+    #: An AI app (``app:claude-code``), a project (``project:<words>``), a
+    #: recipient handle, or a broadcast query (``*``, ``capability:<tag>``).
     to: str
     message_type: Literal["request", "inform", "question", "handoff", "broadcast"] = "inform"
     urgency: Literal["low", "normal", "high"] = "normal"

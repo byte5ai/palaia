@@ -241,7 +241,7 @@ An admin key (`hub:admin`) may do all this too.
 
 | `kind` | Lands in | Needs |
 |---|---|---|
-| `messenger` | A [messenger](messenger.md) envelope, sent **as the owner** to `to` | `to` |
+| `messenger` | A [messenger](messenger.md) envelope, sent **as the owner** to `to`: `app:<name>` or `project:<words>` for the open session of an AI app or a project, `*` with `message_type: broadcast` for all, or one handle, which works until that session ends | `to` |
 | `inbox` | A capture in that vault's `inbox/`, for the curator | `vault` |
 | `event` | A `telegram.routed` event on the hub's bus | — (optional `label`) |
 | `agent` | A run of a [palaia agent](../specs/SPEC-704-palaia-agents.md) (SPEC-704), which answers in this chat | `agents` (one or more agent names; with several, a message names its agent with `@name`) |

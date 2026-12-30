@@ -19,7 +19,6 @@ import {
   wholeNumber,
 } from "../components";
 import type {
-  SessionRecord,
   TargetInfo,
   TelegramBotStatus,
   TelegramChannelSession,
@@ -36,21 +35,18 @@ import { useMessages } from "../lib/i18n";
 import { TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import { telegramRuleMessages } from "./TelegramRule.messages";
+import { MessengerRecipient } from "./MessengerRecipient";
+import { isGroup, namesSomebody } from "./MessengerRecipient.messages";
 import { parseSenders, telegramSendersMessages } from "./TelegramSenders.messages";
 import { SessionFields } from "./TelegramSession";
 import { DEFAULT_CHANNEL } from "./telegramSessionNames";
 
 /** The routing wildcard: every chat the bot receives from, or every AI app. */
 const EVERY = "*";
-/** An example value for the form, not a word. */
-const APP_EXAMPLE = "abc123handle";
-/** The choice that opens the text field; no chat, app or session is called so. */
+/** The choice that opens the text field; no chat or session is called so. */
 const OTHER = " other";
 /** How many calls a rule makes to an external agent per hour unless told otherwise. */
 const DEFAULT_TARGET_CALLS = 20;
-/** Whether the hub looks for several AI apps with this instead of one: it
- * takes that only as a message to a group. */
-const isGroup = (to: string) => to === EVERY || /^capability:/i.test(to);
 /** What the hub accepts as a chat: a numeric id or a public name. */
 const CHAT_RE = /^(-?[1-9]\d*|@[A-Za-z0-9_]{5,32})$/;
 
@@ -62,12 +58,6 @@ export interface RouteDraft {
   chat: string;
   destination: TelegramDestination;
   senders: number[];
-}
-
-/** An AI app as a person tells it from others; its handle alone is random. */
-function appLabel(app: SessionRecord): string {
-  const known = [app.agent_kind, app.host, app.scope].filter(Boolean).join(" · ");
-  return known ? `${known} (${app.handle})` : app.handle;
 }
 
 interface Option {
@@ -265,7 +255,6 @@ export function TelegramRuleForm({
     String(start.max_calls_per_hour ?? DEFAULT_TARGET_CALLS),
   );
   const [targets, setTargets] = useState<TargetInfo[] | null>(null);
-  const [apps, setApps] = useState<SessionRecord[]>([]);
   const [senders, setSenders] = useState(draft.senders.join(", "));
   const senderIds = parseSenders(senders);
   const [saving, setSaving] = useState(false);
@@ -302,13 +291,6 @@ export function TelegramRuleForm({
         .then((list) => !cancelled && setTargets(list))
         .catch(() => !cancelled && setTargets([]));
     }
-    if (kind === "messenger") {
-      api
-        .listSessions()
-        .then((list) => !cancelled && setApps(list.sessions))
-        // The names can still be typed.
-        .catch(() => {});
-    }
     return () => {
       cancelled = true;
     };
@@ -332,11 +314,10 @@ export function TelegramRuleForm({
   const free = agents.filter((name) => !rows.includes(name));
   const vaults = vault && !status.vaults.includes(vault) ? [...status.vaults, vault] : status.vaults;
   const target = targets?.find((info) => info.target.name === targetName) ?? null;
-  const openApps = apps.filter((app) => app.status !== "stale");
-  const group = isGroup(to.trim());
-  // One app is never a group; a typed text may be one the hub searches with.
-  const oneApp = openApps.some((app) => app.handle === to);
-  const sentAs = group ? "broadcast" : oneApp && messageType === "broadcast" ? "inform" : messageType;
+  const group = isGroup(to);
+  // An older rule may look for several AI apps by a word of its own.
+  const ownGroup = start.message_type === "broadcast" && to === start.to;
+  const sentAs = group ? "broadcast" : messageType === "broadcast" && !ownGroup ? "inform" : messageType;
   const chatValid = chat === EVERY || CHAT_RE.test(chat);
 
   function destination(): TelegramDestination {
@@ -361,7 +342,7 @@ export function TelegramRuleForm({
     // A rule made before this check keeps the chat it has.
     (chatValid || chat === draft.original?.chat) &&
     senderIds !== null &&
-    (kind !== "messenger" || to.trim() !== "") &&
+    (kind !== "messenger" || namesSomebody(to)) &&
     (kind !== "inbox" || vault !== "") &&
     (kind !== "agent" || rows.length > 0) &&
     (kind !== "session" || (channel !== "" && profile !== "")) &&
@@ -536,18 +517,7 @@ export function TelegramRuleForm({
         </Choice>
       ) : null}
 
-      {kind === "messenger" ? (
-        <KnownOrTyped
-          label={t.app}
-          every={t.everyApp}
-          known={openApps.map((app) => ({ value: app.handle, label: appLabel(app) }))}
-          other={t.otherApp}
-          typedLabel={t.appField}
-          placeholder={APP_EXAMPLE}
-          value={to}
-          onValue={setTo}
-        />
-      ) : null}
+      {kind === "messenger" ? <MessengerRecipient label={t.app} value={to} onValue={setTo} /> : null}
 
       <Disclosure summary={t.advanced} defaultOpen={draft.senders.length > 0}>
         <div className="stack stack--4">
@@ -592,7 +562,7 @@ export function TelegramRuleForm({
                   <option value="request">{page.typeRequest}</option>
                   <option value="question">{page.typeQuestion}</option>
                   <option value="handoff">{page.typeHandoff}</option>
-                  {oneApp ? null : <option value="broadcast">{page.typeBroadcast}</option>}
+                  {ownGroup ? <option value="broadcast">{page.typeBroadcast}</option> : null}
                 </Choice>
               )}
               <Choice

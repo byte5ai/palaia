@@ -674,7 +674,8 @@ class TelegramDestination(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: DestinationKind
-    #: ``messenger``: the recipient handle, or a broadcast query
+    #: ``messenger``: an AI app (``app:claude-code``), a project
+    #: (``project:<words>``), a recipient handle, or a broadcast query
     #: (``*``/``capability:<tag>``) — whatever
     #: :meth:`palaia_hub.messenger.service.MessengerService.send_as_owner`
     #: accepts. The envelope is sent *as the owner*: a Telegram message is

@@ -78,6 +78,7 @@ import { EditIcon, TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
 import { telegramSessionMessages } from "./TelegramSession.messages";
+import { recipientName } from "./MessengerRecipient.messages";
 import { type RouteDraft, TelegramRuleForm } from "./TelegramRuleForm";
 import { SessionDestinationLabel } from "./TelegramSession";
 import { sessionTarget } from "./telegramSessionNames";
@@ -206,7 +207,7 @@ function destinationLabel(
     );
   }
   if (destination.startsWith("messenger:")) {
-    return t.destMessenger(destination.slice("messenger:".length));
+    return t.destMessenger(recipientName(destination.slice("messenger:".length), locale));
   }
   if (destination.startsWith("inbox:")) {
     return t.destInbox(destination.slice("inbox:".length));

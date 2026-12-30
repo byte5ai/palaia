@@ -93,7 +93,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCalls: "Most calls per hour",
     targetMaxCallsHint: "A safety limit against cost and loops. Further matches are dropped.",
     recipient: "Send to",
-    recipientHint: "A recipient's handle. * reaches everyone. Capability:<tag> reaches whoever has that skill.",
     messageKind: "Kind of message",
     messageType: lookup({
       request: "A request",
@@ -167,6 +166,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     // List
     emptyTitle: "No automations yet",
     emptyBody: "Start from one of these, or create your own with New automation.",
+    recipientRequired: "Choose who gets the message.",
   },
   de: {
     trigger: lookup({
@@ -240,8 +240,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCallsHint:
       "Eine Sicherung gegen Kosten und Endlosschleifen. Weitere Treffer werden verworfen.",
     recipient: "Senden an",
-    recipientHint:
-      "Das Kürzel eines Empfängers. * erreicht alle. Capability:<tag> erreicht, wer diese Fähigkeit hat.",
     messageKind: "Art der Nachricht",
     messageType: lookup({
       request: "Eine Anfrage",
@@ -310,6 +308,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
 
     emptyTitle: "Noch keine Automationen",
     emptyBody: "Fang mit einer davon an oder erstell mit „Neue Automation“ eine eigene.",
+    recipientRequired: "Wähl aus, wer die Nachricht bekommt.",
   },
   es: {
     trigger: lookup({
@@ -383,8 +382,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCallsHint:
       "Un límite de seguridad contra costes y bucles. Las coincidencias de más se descartan.",
     recipient: "Enviar a",
-    recipientHint:
-      "El identificador de un destinatario. * llega a todos. Capability:<tag> llega a quien tenga esa capacidad.",
     messageKind: "Tipo de mensaje",
     messageType: lookup({
       request: "Una petición",
@@ -453,6 +450,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
 
     emptyTitle: "Todavía no hay automatizaciones",
     emptyBody: "Empieza con una de estas o crea la tuya con Nueva automatización.",
+    recipientRequired: "Elige quién recibe el mensaje.",
   },
   fr: {
     trigger: lookup({
@@ -526,8 +524,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCallsHint:
       "Une limite de sécurité contre les coûts et les boucles. Les correspondances en trop sont abandonnées.",
     recipient: "Envoyer à",
-    recipientHint:
-      "L'identifiant d'un destinataire. * touche tout le monde. Capability:<tag> touche ceux qui ont cette compétence.",
     messageKind: "Type de message",
     messageType: lookup({
       request: "Une demande",
@@ -596,6 +592,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
 
     emptyTitle: "Pas encore d'automatisation",
     emptyBody: "Pars de l'une d'elles, ou crée la tienne avec Nouvelle automatisation.",
+    recipientRequired: "Choisis qui reçoit le message.",
   },
   it: {
     trigger: lookup({
@@ -669,8 +666,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCallsHint:
       "Un limite di sicurezza contro costi e cicli. Le corrispondenze in più vengono scartate.",
     recipient: "Invia a",
-    recipientHint:
-      "L'identificativo di un destinatario. * raggiunge tutti. Capability:<tag> raggiunge chi ha quella capacità.",
     messageKind: "Tipo di messaggio",
     messageType: lookup({
       request: "Una richiesta",
@@ -739,5 +734,6 @@ export const automationEditorMessages = defineMessages("automationEditor", {
 
     emptyTitle: "Ancora nessuna automazione",
     emptyBody: "Parti da una di queste, oppure creane una tua con Nuova automazione.",
+    recipientRequired: "Scegli chi riceve il messaggio.",
   },
 });

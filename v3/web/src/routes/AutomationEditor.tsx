@@ -39,9 +39,11 @@ import type {
 import { api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
-import { useLocale, useMessages } from "../lib/i18n";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { AutomationsIcon, TrashIcon } from "../shell/icons";
 import { automationEditorMessages } from "./AutomationEditor.messages";
+import { MessengerRecipient } from "./MessengerRecipient";
+import { isGroup, namesSomebody, recipientName } from "./MessengerRecipient.messages";
 
 type EditorTexts = (typeof automationEditorMessages)["byLocale"]["en"];
 
@@ -74,10 +76,8 @@ const ACTION_KINDS: AutomationAction["kind"][] = [
  * happened, and the event's data as JSON — the hub's own default. */
 const FORWARD_TEMPLATE = "palaia event {{event}}\n{{data}}";
 const DEFAULT_RULE_CALLS = 20;
-const MESSAGE_TYPES: TelegramMessageType[] = ["inform", "request", "question", "handoff", "broadcast"];
+const MESSAGE_TYPES: TelegramMessageType[] = ["inform", "request", "question", "handoff"];
 const URGENCIES: TelegramUrgency[] = ["low", "normal", "high"];
-/** An example in an empty field, not language. */
-const RECIPIENT_EXAMPLE = "claude-code";
 
 const CONDITION_FIELDS = ["event", "origin", "vault"];
 
@@ -287,30 +287,41 @@ function ActionFields({
   if (action.kind === "messenger") {
     return (
       <div className="stack stack--4">
-        <LabeledInput
+        <MessengerRecipient
           label={t.recipient}
-          hint={t.recipientHint}
-          placeholder={RECIPIENT_EXAMPLE}
           value={action.to}
-          onChange={(e) => onChange({ ...action, to: e.target.value })}
+          onValue={(to) =>
+            onChange({
+              ...action,
+              to,
+              // The hub takes a group only as a message to a group.
+              message_type: isGroup(to)
+                ? "broadcast"
+                : action.message_type === "broadcast"
+                  ? "inform"
+                  : action.message_type,
+            })
+          }
         />
         <div className="row row--wrap">
-          <Field label={t.messageKind} controlId={typeId}>
-            <select
-              id={typeId}
-              className="input"
-              value={action.message_type}
-              onChange={(e) =>
-                onChange({ ...action, message_type: e.target.value as TelegramMessageType })
-              }
-            >
-              {MESSAGE_TYPES.map((value) => (
-                <option key={value} value={value}>
-                  {t.messageType(value)}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {isGroup(action.to) ? null : (
+            <Field label={t.messageKind} controlId={typeId}>
+              <select
+                id={typeId}
+                className="input"
+                value={action.message_type}
+                onChange={(e) =>
+                  onChange({ ...action, message_type: e.target.value as TelegramMessageType })
+                }
+              >
+                {MESSAGE_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {t.messageType(value)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label={t.priority} controlId={urgencyId}>
             <select
               id={urgencyId}
@@ -607,6 +618,10 @@ export function AutomationDialog({
     }
     // The field says what is wrong with the number.
     if (action.kind === "target" && wholeNumber(String(action.max_calls_per_hour), 1, 1000) === null) return;
+    if (action.kind === "messenger" && !namesSomebody(action.to)) {
+      setError(t.recipientRequired);
+      return;
+    }
     setSaving(true);
     try {
       const created = await api.createAutomation({
@@ -737,16 +752,17 @@ function DeliveryLog({ automationId }: { automationId: string }) {
 }
 
 /** What an automation does, as the end of a sentence. */
-function actionSummary(t: EditorTexts, action: AutomationAction): string {
+function actionSummary(t: EditorTexts, action: AutomationAction, locale: Locale): string {
   if (action.kind === "target") return t.summaryTarget(action.target);
   if (action.kind === "agent") return t.summaryAgent(action.agent);
-  if (action.kind === "messenger") return t.summaryMessenger(action.to);
+  if (action.kind === "messenger") return t.summaryMessenger(recipientName(action.to, locale));
   return lowerFirst(t.actionKind(action.kind));
 }
 
 function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; onChanged: () => void }) {
   const toast = useToast();
   const t = useMessages(automationEditorMessages);
+  const locale = useLocale();
   const labelId = useId();
   const [testResult, setTestResult] = useState<DeliveryLogEntry | null>(null);
   const [testing, setTesting] = useState(false);
@@ -800,7 +816,7 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
           <span className="listrow__desc">
             {t.rowSummary(
               lowerFirst(t.trigger(automation.trigger_event)),
-              actionSummary(t, automation.action),
+              actionSummary(t, automation.action, locale),
               automation.condition.length > 0,
             )}
           </span>
