@@ -8,7 +8,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-browser:0.2.1"
+        "value": "ghcr.io/byte5ai/palaia-browser:0.3.1"
       },
       "permissions": [
         "network"
@@ -36,6 +36,11 @@
             "type": "string",
             "title": "Allowed websites",
             "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
+          },
+          "private_addresses": {
+            "type": "string",
+            "title": "Private addresses the browser may open",
+            "description": "By default the browser opens public internet addresses only. To let it open a device or service in your own network, enter its host name, IP address or range, separated by commas, such as nas.example.com, 192.168.1.20, 192.168.1.0/24."
           }
         }
       },
@@ -53,6 +58,10 @@
             "allowed_sites": {
               "title": "Erlaubte Websites",
               "description": "Gilt nur, wenn der Browser nur aufgezählte Websites öffnen darf. Domainnamen mit Kommas getrennt, etwa example.com, mail.example.org. Jeder schließt seine Subdomains ein."
+            },
+            "private_addresses": {
+              "title": "Private Adressen, die der Browser öffnen darf",
+              "description": "Normalerweise öffnet der Browser nur öffentliche Internetadressen. Soll er ein Gerät oder einen Dienst in deinem eigenen Netz öffnen, trag Hostnamen, IP-Adresse oder Adressbereich ein, mit Kommas getrennt, etwa nas.example.com, 192.168.1.20, 192.168.1.0/24."
             }
           }
         },
@@ -67,6 +76,10 @@
             "allowed_sites": {
               "title": "Sitios web permitidos",
               "description": "Solo se usa si el navegador puede abrir únicamente los sitios indicados. Nombres de dominio separados por comas, como example.com, mail.example.org. Cada uno incluye sus subdominios."
+            },
+            "private_addresses": {
+              "title": "Direcciones privadas que puede abrir el navegador",
+              "description": "De forma predeterminada, el navegador solo abre direcciones públicas de internet. Para que abra un dispositivo o servicio de tu propia red, indica su nombre de host, dirección IP o rango, separados por comas, como nas.example.com, 192.168.1.20, 192.168.1.0/24."
             }
           }
         },
@@ -81,6 +94,10 @@
             "allowed_sites": {
               "title": "Sites web autorisés",
               "description": "Utilisé seulement si le navigateur ne peut ouvrir que les sites indiqués. Noms de domaine séparés par des virgules, par exemple example.com, mail.example.org. Chacun inclut ses sous-domaines."
+            },
+            "private_addresses": {
+              "title": "Adresses privées que le navigateur peut ouvrir",
+              "description": "Par défaut, le navigateur n'ouvre que des adresses Internet publiques. Pour qu'il ouvre un appareil ou un service de ton propre réseau, saisis son nom d'hôte, son adresse IP ou sa plage, séparés par des virgules, par exemple nas.example.com, 192.168.1.20, 192.168.1.0/24."
             }
           }
         },
@@ -95,6 +112,10 @@
             "allowed_sites": {
               "title": "Siti web consentiti",
               "description": "Vale solo se il browser può aprire soltanto i siti elencati. Nomi di dominio separati da virgole, per esempio example.com, mail.example.org. Ognuno include i suoi sottodomini."
+            },
+            "private_addresses": {
+              "title": "Indirizzi privati che il browser può aprire",
+              "description": "Di norma il browser apre solo indirizzi Internet pubblici. Per fargli aprire un dispositivo o un servizio della tua rete, inserisci nome host, indirizzo IP o intervallo, separati da virgole, per esempio nas.example.com, 192.168.1.20, 192.168.1.0/24."
             }
           }
         }
@@ -984,7 +1005,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-30T15:02:26Z",
+  "generated_at": "2026-12-30T21:07:03Z",
   "schema_version": 1,
-  "signature": "EZkFNjAD4sX4Rrbz0yxlNJ4djoF9PqHd/fTsTlEl20aq8yCN9rlds6Dr61mzh5EWedBhW5afTZif9CdTmqZGBQ=="
+  "signature": "0iakbR8BsQiKQUnmyI/UdRwZfMQexuakdIyVfJpYE/LpE4SMDdIRXcWJAIY5TeGf1tQ94hUDHpXAIgsGVdcVCg=="
 }

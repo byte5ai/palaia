@@ -76,8 +76,8 @@ are two ways:
 - **A short summary when they connect.** The instructions palaia sends then
   contain your *always* rules for every app and every project, as many as
   fit, and ask the agent to fetch the rest. You can switch this off on the
-  **Rules** tab with **Send the rules for every app when an AI app
-  connects**; the instructions then contain no rules.
+  tab **How each app gets the rules** with **Send the rules for every app
+  when an AI app connects**; the instructions then contain no rules.
 - **The `rules_briefing` tool.** It returns every rule that applies, also
   the situational ones and those for one app or one project.
 

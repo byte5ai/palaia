@@ -82,7 +82,7 @@ def test_the_browser_entry_installs_the_browser_add_on() -> None:
     # The route its traffic takes is palaia's network route (SPEC-709): the
     # entry takes it through the add-on's own route settings, which palaia
     # fills in, so they are no longer part of its form.
-    assert set(properties) == {"site_access", "allowed_sites"}
+    assert set(properties) == {"site_access", "allowed_sites", "private_addresses"}
     assert entry["network_route"] == "settings"
     assert properties["site_access"]["enum"] == ["all", "listed"]
     assert properties["site_access"]["default"] == "all"

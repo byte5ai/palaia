@@ -1,9 +1,9 @@
 /**
  * Agent rules › Rules (SPEC-710 "Dashboard"): the rules grouped by the four
  * levels of precedence, filtered by app and project; switching a rule on and
- * off, its history, removing it; the editor and the import from pasted text;
- * a preview of the briefing with its length against the limit; the
- * settings (the limit, and the rules in the server instructions).
+ * off, its history, removing it; the editor and the import from pasted text.
+ * The preview of the briefing and its settings (the limit, and the rules in
+ * the server instructions) are shown on the tab "How each app gets the rules".
  */
 import { useId, useRef, useState } from "react";
 
@@ -213,7 +213,7 @@ export function RulesTab({ onImport }: { onImport: () => void }) {
     <div className="stack stack--4">
       <div className="row row--between row--wrap">
         <p className="t-muted">{t.intro}</p>
-        <Button onClick={onImport}>{t.importText}</Button>
+        {live.length > 0 ? <Button onClick={onImport}>{t.importText}</Button> : null}
       </div>
 
       {live.length === 0 ? (
@@ -297,9 +297,6 @@ export function RulesTab({ onImport }: { onImport: () => void }) {
           </div>
         </Disclosure>
       ) : null}
-
-      <PreviewCard />
-      <SettingsCard />
 
       {history ? (
         <HistoryDialog
@@ -683,7 +680,7 @@ function meterTone(chars: number, budget: number): StatusTone {
   return "ok";
 }
 
-function PreviewCard() {
+export function PreviewCard() {
   const t = useMessages(rulesTabMessages);
   const { doc } = useAgentRules();
   const shared = useMessages(agentRulesMessages);
@@ -729,7 +726,7 @@ function PreviewCard() {
 
 // ------------------------------------------------------------- settings
 
-function SettingsCard() {
+export function SettingsCard() {
   const t = useMessages(rulesTabMessages);
   const shared = useMessages(agentRulesMessages);
   const toast = useToast();

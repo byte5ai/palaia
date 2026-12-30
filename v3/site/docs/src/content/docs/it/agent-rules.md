@@ -6,7 +6,7 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "ab909a35b6"
+  how-each-app-gets-them: "a7279c5762"
   keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
@@ -91,7 +91,7 @@ computer. Per loro ci sono due vie:
 - **Un breve riassunto alla connessione.** Le istruzioni che palaia invia in
   quel momento contengono le tue regole di tipo *sempre* per ogni app e ogni
   progetto, quante ce ne stanno, e chiedono all'agente di recuperare il
-  resto. Puoi disattivarlo nella scheda **Regole** con **Invia le regole per
+  resto. Puoi disattivarlo nella scheda **Come ogni app riceve le regole** con **Invia le regole per
   tutte le app quando un'app di AI si collega**; allora le istruzioni non
   contengono regole.
 - **Lo strumento `rules_briefing`.** Restituisce tutte le regole che valgono,

@@ -6,7 +6,7 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "ab909a35b6"
+  how-each-app-gets-them: "a7279c5762"
   keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
@@ -93,7 +93,7 @@ Computer. Für sie gibt es zwei Wege:
 - **Eine kurze Zusammenfassung beim Verbinden.** Die Anweisungen, die palaia
   dann schickt, enthalten deine *Immer*-Regeln für jede App und jedes
   Projekt, so viele wie hineinpassen, und bitten den Agenten, den Rest
-  abzurufen. Du kannst das auf dem Tab **Regeln** mit **Die Regeln für jede
+  abzurufen. Du kannst das auf dem Tab **So bekommt jede App die Regeln** mit **Die Regeln für jede
   App senden, wenn sich eine KI-App verbindet** ausschalten; dann enthalten
   die Anweisungen keine Regeln.
 - **Das Tool `rules_briefing`.** Es liefert jede zutreffende Regel, auch die
