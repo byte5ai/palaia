@@ -414,6 +414,7 @@ class EngineVaultService:
             mode="hybrid",
             limit=limit,
             filters=SearchFilters(exclude_types=("meta",)),
+            close_only=True,
         )
         return SearchResponse(
             hits=[

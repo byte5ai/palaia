@@ -45,7 +45,7 @@ from palaia_hub.vault.parse import ParsedNote, parse_note
 
 from .db import IndexDatabase
 from .embeddings import Chunk, EmbeddingConfig, chunk_text, embeddable_text
-from .models import observation_permalink, relation_permalink
+from .models import WORD_RE, observation_permalink, relation_permalink
 from .schema import KIND_NOTE, KIND_OBSERVATION, KIND_RELATION
 
 logger = logging.getLogger("palaia_hub.index.writer")
@@ -53,6 +53,25 @@ logger = logging.getLogger("palaia_hub.index.writer")
 #: Frontmatter keys with their own columns/tables — not duplicated into
 #: ``note_meta``, which exists for everything else (§2.1's unknown keys).
 _META_SKIP = frozenset({"title", "permalink", "type", "tags", "aliases"})
+
+
+_INSERT_SEARCH_ROW = (
+    "INSERT INTO search_rows(note_id, kind, ref, title, text, folded) VALUES (?, ?, ?, ?, ?, ?)"
+)
+
+
+def _folded(*texts: str) -> str:
+    """The words of ``texts`` that case folding spells differently (issue #1380).
+
+    Queries are folded the same way (:func:`~.search.query_tokens`), so both
+    sides agree on "Straße" and "Strasse".
+    """
+    return " ".join(
+        word.casefold()
+        for text in texts
+        for word in WORD_RE.findall(text)
+        if word.casefold() != word.lower()
+    )
 
 
 def _folder_of(path: str) -> str:
@@ -333,8 +352,8 @@ class IndexWriter:
         extra = " ".join([*aliases, *(f"#{tag}" for tag in parsed.tags)])
         text = f"{parsed.body}\n{extra}".strip() if extra else parsed.body
         self._db.conn.execute(
-            "INSERT INTO search_rows(note_id, kind, ref, title, text) VALUES (?, ?, ?, ?, ?)",
-            (note_id, KIND_NOTE, permalink, parsed.title, text),
+            _INSERT_SEARCH_ROW,
+            (note_id, KIND_NOTE, permalink, parsed.title, text, _folded(parsed.title, text)),
         )
 
     def _insert_observations(self, note_id: int, permalink: str, parsed: ParsedNote) -> None:
@@ -360,9 +379,17 @@ class IndexWriter:
             if obs.context:
                 parts.append(f"({obs.context})")
             parts.extend(f"#{tag}" for tag in obs.tags)
+            text = " ".join(parts)
             conn.execute(
-                "INSERT INTO search_rows(note_id, kind, ref, title, text) VALUES (?, ?, ?, ?, ?)",
-                (note_id, KIND_OBSERVATION, synthetic, parsed.title, " ".join(parts)),
+                _INSERT_SEARCH_ROW,
+                (
+                    note_id,
+                    KIND_OBSERVATION,
+                    synthetic,
+                    parsed.title,
+                    text,
+                    _folded(parsed.title, text),
+                ),
             )
 
     def _insert_relations(self, note_id: int, permalink: str, parsed: ParsedNote) -> None:
@@ -393,8 +420,15 @@ class IndexWriter:
             if rel.context:
                 text = f"{text} ({rel.context})"
             conn.execute(
-                "INSERT INTO search_rows(note_id, kind, ref, title, text) VALUES (?, ?, ?, ?, ?)",
-                (note_id, KIND_RELATION, synthetic, parsed.title, text),
+                _INSERT_SEARCH_ROW,
+                (
+                    note_id,
+                    KIND_RELATION,
+                    synthetic,
+                    parsed.title,
+                    text,
+                    _folded(parsed.title, text),
+                ),
             )
 
     # ------------------------------------------------------------- resolution
@@ -482,29 +516,37 @@ class IndexWriter:
             max_chars=self._embedding.max_chars,
             overlap_chars=self._embedding.overlap_chars,
         )
-        existing = {
-            int(row["seq"]): row
-            for row in conn.execute(
-                "SELECT id, seq, fingerprint FROM chunks WHERE note_id = ?", (note_id,)
-            ).fetchall()
-        }
+        existing: dict[int, list[sqlite3.Row]] = {}
+        for row in conn.execute(
+            "SELECT id, seq, fingerprint FROM chunks WHERE note_id = ? ORDER BY seq, piece",
+            (note_id,),
+        ).fetchall():
+            existing.setdefault(int(row["seq"]), []).append(row)
         for chunk in chunks:
-            row = existing.pop(chunk.seq, None)
-            if row is not None and str(row["fingerprint"]) == chunk.fingerprint:
-                conn.execute("UPDATE chunks SET ref = ? WHERE id = ?", (permalink, row["id"]))
-                continue
-            if row is not None:
-                self._drop_vector(int(row["id"]))
+            rows = existing.pop(chunk.seq, [])
+            if rows and str(rows[0]["fingerprint"]) == chunk.fingerprint:
                 conn.execute(
-                    "UPDATE chunks SET ref=?, fingerprint=?, text=?, state='pending', attempts=0 "
-                    "WHERE id=?",
-                    (permalink, chunk.fingerprint, chunk.text, int(row["id"])),
+                    "UPDATE chunks SET ref = ? WHERE note_id = ? AND seq = ?",
+                    (permalink, note_id, chunk.seq),
                 )
                 continue
-            self._insert_chunk(note_id, permalink, chunk)
-        for row in existing.values():
+            if not rows:
+                self._insert_chunk(note_id, permalink, chunk)
+                continue
+            self._drop_vector(int(rows[0]["id"]))
+            conn.execute(
+                "UPDATE chunks SET ref=?, fingerprint=?, text=?, state='pending', attempts=0 "
+                "WHERE id=?",
+                (permalink, chunk.fingerprint, chunk.text, int(rows[0]["id"])),
+            )
+            self._delete_chunks(rows[1:])
+        for rows in existing.values():
+            self._delete_chunks(rows)
+
+    def _delete_chunks(self, rows: Sequence[sqlite3.Row]) -> None:
+        for row in rows:
             self._drop_vector(int(row["id"]))
-            conn.execute("DELETE FROM chunks WHERE id = ?", (int(row["id"]),))
+            self._db.conn.execute("DELETE FROM chunks WHERE id = ?", (int(row["id"]),))
 
     def _insert_chunk(self, note_id: int, permalink: str, chunk: Chunk) -> None:
         self._db.conn.execute(

@@ -23,7 +23,8 @@ from __future__ import annotations
 #: Bumping this drops the database file and triggers a full reindex.
 #:
 #: 2 — SPEC-106 added ``note_access``, the recall layer's access counters.
-SCHEMA_VERSION = 2
+#: 3 — ``search_rows.folded`` (issue #1380) and ``chunks.piece`` (issue #1384).
+SCHEMA_VERSION = 3
 
 #: Metadata keys stored in the ``meta`` table.
 META_SCHEMA_VERSION = "schema_version"
@@ -135,38 +136,49 @@ CREATE TABLE search_rows (
     kind    TEXT NOT NULL,
     ref     TEXT NOT NULL,              -- addressable permalink of this row
     title   TEXT NOT NULL,
-    text    TEXT NOT NULL
+    text    TEXT NOT NULL,
+    -- Words that are spelled differently once case is folded, in their folded
+    -- spelling: "Straße" adds "strasse". The tokenizer cannot fold "ß" (issue
+    -- #1380), and title/text have to stay as written for the snippets.
+    folded  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX search_rows_note ON search_rows(note_id);
 
 CREATE VIRTUAL TABLE fts USING fts5(
     title,
     text,
+    folded,
     content='search_rows',
     content_rowid='id',
     tokenize='{_TOKENIZER}'
 );
 
 CREATE TRIGGER search_rows_ai AFTER INSERT ON search_rows BEGIN
-    INSERT INTO fts(rowid, title, text) VALUES (new.id, new.title, new.text);
+    INSERT INTO fts(rowid, title, text, folded)
+    VALUES (new.id, new.title, new.text, new.folded);
 END;
 CREATE TRIGGER search_rows_ad AFTER DELETE ON search_rows BEGIN
-    INSERT INTO fts(fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
+    INSERT INTO fts(fts, rowid, title, text, folded)
+    VALUES ('delete', old.id, old.title, old.text, old.folded);
 END;
 
 -- Embedding units. `fingerprint` is what makes an incremental update cheap:
 -- a chunk whose text is unchanged keeps its vector and its `ready` state, so
 -- editing a note's last paragraph re-embeds one chunk, not the whole note.
+-- A chunk longer than the model's window is several rows with the same `seq`
+-- and `fingerprint` and a `piece` each (issue #1384): the writer makes piece
+-- 0, the embed worker, which knows the model, splits it.
 CREATE TABLE chunks (
     id          INTEGER PRIMARY KEY,
     note_id     INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     seq         INTEGER NOT NULL,
+    piece       INTEGER NOT NULL DEFAULT 0,
     ref         TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
     text        TEXT NOT NULL,
     state       TEXT NOT NULL DEFAULT 'pending',   -- pending | ready | failed
     attempts    INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (note_id, seq)
+    UNIQUE (note_id, seq, piece)
 );
 CREATE INDEX chunks_state ON chunks(state);
 CREATE INDEX chunks_fingerprint ON chunks(fingerprint);
