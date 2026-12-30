@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 import httpx
 import pytest
 
-from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
+from palaia_hub.oauth.login import CSRF_COOKIE, LOGIN_CSRF_COOKIE, SESSION_COOKIE
 from palaia_hub.oauth.pkce import challenge_for
 from palaia_hub.security.headers import (
     OAUTH_PAGE_CSP,
@@ -218,7 +218,7 @@ async def test_the_sign_in_page_lets_an_error_redirect_reach_a_registered_client
                 data={
                     "username": OWNER_USERNAME,
                     "password": "not-the-password",
-                    "csrf_token": http.cookies[CSRF_COOKIE],
+                    "csrf_token": http.cookies[LOGIN_CSRF_COOKIE],
                     "next": "/oauth/authorize?" + urlencode(params),
                 },
             )
@@ -287,7 +287,7 @@ async def test_a_signed_in_owner_answering_the_page_gets_a_redirect_the_policy_a
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies[CSRF_COOKIE],
+                    "csrf_token": http.cookies[LOGIN_CSRF_COOKIE],
                     "next": "/oauth/authorize?" + urlencode(params),
                 },
             )

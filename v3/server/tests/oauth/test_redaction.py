@@ -52,7 +52,7 @@ async def test_a_complete_flow_logs_no_credential(
             follow_redirects=False,
         ) as http:
             await http.get("/oauth/login")
-            csrf = http.cookies["palaia_oauth_csrf"]
+            csrf = http.cookies["palaia_oauth_login_csrf"]
             await http.post(
                 "/oauth/login",
                 data={
@@ -130,7 +130,7 @@ async def test_a_failed_sign_in_logs_neither_the_password_nor_a_hash(
                 data={
                     "username": OWNER_USERNAME,
                     "password": "the-wrong-password-entirely",
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )

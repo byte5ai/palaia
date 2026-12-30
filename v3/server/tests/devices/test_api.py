@@ -27,7 +27,7 @@ from palaia_hub.devices.registry import (
 )
 from palaia_hub.modes.rate_limit import DEFAULT_LIMIT, FAILED_ATTEMPT_HEADER
 from palaia_hub.oauth import AuthorizationServer
-from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER
+from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER, LOGIN_CSRF_COOKIE
 
 from .conftest import (
     ISSUER,
@@ -443,7 +443,7 @@ def _sign_in(client: TestClient) -> None:
         data={
             "username": OWNER,
             "password": PASSWORD,
-            "csrf_token": client.cookies[CSRF_COOKIE],
+            "csrf_token": client.cookies[LOGIN_CSRF_COOKIE],
             "next": "",
         },
         follow_redirects=False,

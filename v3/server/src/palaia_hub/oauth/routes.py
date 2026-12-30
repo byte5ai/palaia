@@ -49,7 +49,10 @@ from .login import (
     CSRF_FIELD,
     CSRF_HEADER,
     IDP_NONCE_COOKIE,
+    LOGIN_CSRF_COOKIE,
+    LOGIN_CSRF_TTL_SECONDS,
     SESSION_COOKIE,
+    login_csrf_token,
     new_csrf_token,
 )
 from .models import ClientInfo
@@ -764,7 +767,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         async def login_form(request: Request) -> Response:
             """The owner sign-in form."""
             next_url = request.query_params.get("next", "")
-            csrf = new_csrf_token()
+            csrf = login_csrf_token(request.cookies.get(LOGIN_CSRF_COOKIE, ""))
             response = HTMLResponse(
                 _login_page(
                     next_url=next_url if _is_safe_next(next_url) else "", csrf=csrf, error=""
@@ -775,7 +778,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
                     "Content-Security-Policy": _sign_in_csp(next_url),
                 },
             )
-            _set_cookie(response, CSRF_COOKIE, csrf, secure=request_is_https(request), max_age=600)
+            _set_login_csrf(response, csrf, request)
             return response
 
         @router.post(LOGIN_PATH)
@@ -784,13 +787,14 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             form = dict(await request.form())
             next_url = str(form.get("next", "") or "")
             submitted_csrf = str(form.get(CSRF_FIELD, "") or "")
-            cookie_csrf = request.cookies.get(CSRF_COOKIE, "")
-            if not cookie_csrf or submitted_csrf != cookie_csrf:
-                # Double-submit mismatch: either a stale form or a cross-site POST.
+            cookie_csrf = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+            if not cookie_csrf or not compare_digest(submitted_csrf.encode(), cookie_csrf.encode()):
+                # Double-submit mismatch: a cross-site POST, or a browser that
+                # dropped the cookie since it loaded the form.
                 return _login_failure(
                     next_url,
                     _T("login_expired"),
-                    secure=request_is_https(request),
+                    request=request,
                     csp=_sign_in_csp(next_url),
                 )
             username = str(form.get("username", "") or "")
@@ -801,13 +805,12 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
                 return _login_failure(
                     next_url,
                     _sign_in_refusal(exc),
-                    secure=request_is_https(request),
+                    request=request,
                     csp=_sign_in_csp(next_url),
                 )
             target = next_url if _is_safe_next(next_url) else "/"
-            # The login form's own short-lived CSRF cookie is replaced here
-            # (not deleted) by the session-lifetime one the dashboard reads —
-            # see _start_session.
+            # The form's own cookie stays, so a sign-in form still open in
+            # another tab keeps working (issue #1444).
             return _start_session(
                 target,
                 session=session,
@@ -928,21 +931,32 @@ def _sign_in_refusal(exc: OAuthError) -> str:
     return _T("login_locked_one") if minutes == 1 else _T("login_locked", minutes=minutes)
 
 
-def _login_failure(next_url: str, message: str, *, secure: bool, csp: str) -> Response:
-    """Re-render the form with a message and a fresh CSRF token.
+def _set_login_csrf(response: Response, csrf: str, request: Request) -> None:
+    """Give the browser the sign-in form's token, renewed on every rendering."""
+    _set_cookie(
+        response,
+        LOGIN_CSRF_COOKIE,
+        csrf,
+        secure=request_is_https(request),
+        max_age=LOGIN_CSRF_TTL_SECONDS,
+    )
+
+
+def _login_failure(next_url: str, message: str, *, request: Request, csp: str) -> Response:
+    """Re-render the form with a message and a token that will be accepted.
 
     The message never says whether the username exists — see
     :func:`_sign_in_refusal`. ``csp`` is the same
     policy the first rendering carried (issue #613), since the next attempt
     posts from this page.
     """
-    csrf = new_csrf_token()
+    csrf = login_csrf_token(request.cookies.get(LOGIN_CSRF_COOKIE, ""))
     response = HTMLResponse(
         _login_page(next_url=next_url if _is_safe_next(next_url) else "", csrf=csrf, error=message),
         status_code=401,
         headers={**NO_STORE, **_language_headers(), "Content-Security-Policy": csp},
     )
-    _set_cookie(response, CSRF_COOKIE, csrf, secure=secure, max_age=600)
+    _set_login_csrf(response, csrf, request)
     return response
 
 

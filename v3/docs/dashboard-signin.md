@@ -78,6 +78,9 @@ carry the double-submit token the sign-in flow set, in the
 
 - signing in sets `palaia_oauth_csrf` for the session's lifetime — readable
   by script *on purpose*, since the dashboard has to echo it;
+- the sign-in form has a token of its own, `palaia_oauth_login_csrf`. All open
+  sign-in pages of a browser share it and it lasts a year, so a page left open
+  after an automatic sign-out still works;
 - the session cookie next to it stays `HttpOnly`, `SameSite=Lax`,
   `Secure` whenever the issuer is https;
 - the header and the cookie must match (constant-time compare), and both
