@@ -87,7 +87,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
-from .i18n import LocaleMiddleware, Text
+from .i18n import LocaleMiddleware, Text, define_messages
 from .import_api import build_import_router
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -235,6 +235,18 @@ def _secret_users(
     return users
 
 
+_USERS = define_messages(
+    "hands_work_to",
+    {
+        "en": {"automation": "automation {name}", "rule": "Telegram rule {bot}/{chat}"},
+        "de": {"automation": "Automation {name}", "rule": "Telegram-Regel {bot}/{chat}"},
+        "es": {"automation": "automatización {name}", "rule": "regla de Telegram {bot}/{chat}"},
+        "fr": {"automation": "automatisation {name}", "rule": "règle Telegram {bot}/{chat}"},
+        "it": {"automation": "automazione {name}", "rule": "regola di Telegram {bot}/{chat}"},
+    },
+)
+
+
 def _hands_work_to(
     kind: Literal["target", "agent"],
     name: str,
@@ -242,7 +254,7 @@ def _hands_work_to(
     telegram_runtime: TelegramRuntime | None,
 ) -> list[str]:
     """Who hands work to the agent target (issue #1103) or the palaia agent
-    (issue #1392) ``name``, one line each."""
+    (issue #1392) ``name``, one line each, in the reader's language."""
     users: list[str] = []
     if automation_store is not None:
         for automation in automation_store.list_info():
@@ -255,13 +267,13 @@ def _hands_work_to(
                 else None
             )
             if action.kind == kind and used == name:
-                users.append(f"automation {automation.name!r}")
+                users.append(_USERS("automation", name=automation.name))
     if telegram_runtime is not None:
         for route in telegram_runtime.service.routes.routes:
             destination = route.destination
             used_here = [destination.target] if kind == "target" else destination.agents or []
             if destination.kind == kind and name in used_here:
-                users.append(f"Telegram rule {route.bot}/{route.chat}")
+                users.append(_USERS("rule", bot=route.bot, chat=route.chat))
     return users
 
 

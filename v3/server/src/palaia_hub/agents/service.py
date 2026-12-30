@@ -392,22 +392,26 @@ class AgentService:
                 await self._clear_inbox(agent.name, strict=True)
             # The handle first: when it cannot be had, nothing changed yet.
             await self._sync_handle(agent, strict=True)
+            counted_from = self._counts_from(previous) if previous is not None else None
             self.store.put(agent)
-            try:
-                await self._mount(agent)
-            except Exception as exc:
-                if previous is None:
-                    self.store.delete(agent.name)
-                else:
-                    self.store.put(previous)
-                await self._sync_handle(previous, name=agent.name)
-                raise AgentError(T("mount_failed", error=exc)) from exc
             if previous is not None and (
                 (agent.enabled and not previous.enabled)
                 or agent.triggers.schedule != previous.triggers.schedule
                 or agent.timezone != previous.timezone
             ):
+                # Before anything is awaited: a scheduler pass during the
+                # mount already sees the new schedule (issue #1438).
                 self._count_from_now(agent.name)
+            try:
+                await self._mount(agent)
+            except Exception as exc:
+                if previous is None or counted_from is None:
+                    self.store.delete(agent.name)
+                else:
+                    self.store.put(previous)
+                    self.journal.set_last_fired(agent.name, counted_from)
+                await self._sync_handle(previous, name=agent.name)
+                raise AgentError(T("mount_failed", error=exc)) from exc
         self._emit("agent.saved", {"agent": agent.name})
         return agent
 
@@ -1062,17 +1066,20 @@ class AgentService:
         run."""
         self.journal.set_last_fired(name, self._clock())
 
+    def _counts_from(self, agent: AgentDefinition) -> datetime:
+        """When ``agent``'s schedule last fired (or was made to
+        :meth:`_count_from_now`), else its creation."""
+        last = self.journal.last_fired(agent.name)
+        return last or datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
+
     def _due(self, agent: AgentDefinition, now: datetime) -> str | None:
         """The schedule that is due for ``agent`` now, if any.
 
-        Catch-up rule: measured from the last firing (or the agent's
-        creation, or :meth:`_count_from_now`), so slots missed while the hub was down fire **once**,
-        at the next look — never once per missed slot.
+        Catch-up rule: measured from :meth:`_counts_from`, so slots missed
+        while the hub was down fire **once**, at the next look — never once
+        per missed slot.
         """
-        last = self.journal.last_fired(agent.name)
-        if last is None:
-            created = datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
-            last = created
+        last = self._counts_from(agent)
         tz = self._zone(agent)
         for expression in agent.triggers.schedule:
             moment = CronSchedule.parse(expression).next_after(last, tz)
