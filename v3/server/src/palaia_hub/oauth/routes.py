@@ -50,9 +50,12 @@ from .login import (
     CSRF_FIELD,
     CSRF_HEADER,
     IDP_NONCE_COOKIE,
+    KNOWN_BROWSER_COOKIE,
+    KNOWN_BROWSER_TTL_SECONDS,
     LOGIN_CSRF_COOKIE,
     LOGIN_CSRF_TTL_SECONDS,
     SESSION_COOKIE,
+    known_browser_cookie,
     login_csrf_token,
     new_csrf_token,
 )
@@ -804,7 +807,11 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             username = str(form.get("username", "") or "")
             password = str(form.get("password", "") or "")
             try:
-                session, expires_at = await asyncio.to_thread(server.sign_in, username, password)
+                browser = request.cookies.get(KNOWN_BROWSER_COOKIE, "")
+                session, expires_at = await asyncio.to_thread(
+                    server.sign_in, username, password, browser=browser
+                )
+                known = await asyncio.to_thread(known_browser_cookie, server.store, browser)
             except OAuthError as exc:
                 return _login_failure(
                     next_url,
@@ -815,12 +822,22 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             target = next_url if _is_safe_next(next_url) else "/"
             # The form's own cookie stays, so a sign-in form still open in
             # another tab keeps working (issue #1444).
-            return _start_session(
+            secure = request_is_https(request)
+            response = _start_session(
                 target,
                 session=session,
                 max_age=max(0, expires_at - server.now()),
-                secure=request_is_https(request),
+                secure=secure,
             )
+            if known is not None:
+                _set_cookie(
+                    response,
+                    KNOWN_BROWSER_COOKIE,
+                    known,
+                    secure=secure,
+                    max_age=KNOWN_BROWSER_TTL_SECONDS,
+                )
+            return response
 
     # ------------------------------------------------------------- idp (204)
 

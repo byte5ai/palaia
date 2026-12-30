@@ -81,6 +81,9 @@ carry the double-submit token the sign-in flow set, in the
 - the sign-in form has a token of its own, `palaia_oauth_login_csrf`. All open
   sign-in pages of a browser share it and it lasts a year, so a page left open
   after an automatic sign-out still works;
+- `palaia_oauth_browser` marks a browser that signed in before. Wrong passwords
+  are counted for it alone, so nobody else can lock the owner out of it. It
+  signs nobody in, and a new password ends it;
 - the session cookie next to it stays `HttpOnly`, `SameSite=Lax`,
   `Secure` whenever the request came over https;
 - over http these cookies are called `palaia_http_*` in the browser

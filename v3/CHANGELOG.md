@@ -14,7 +14,8 @@ capability a user would notice.
 
 - **Signing in works at the first try** after palaia signed you out on its own, also
   when the sign-in page was open for days or in several tabs. Signing in over http and
-  over https at the same name no longer get in each other's way.
+  over https at the same name no longer get in each other's way, and wrong passwords
+  typed elsewhere do not lock you out of a browser you signed in with before.
 - **palaia is better protected.** Without sign-in, the dashboard answers only at an IP
   address, a name in your own network, a Tailscale name or, in current browsers, an
   https address. If you open it over plain http at a domain of your own, or with a

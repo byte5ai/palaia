@@ -7,9 +7,9 @@ from http.cookies import SimpleCookie
 import httpx
 import pytest
 
-from palaia_hub.oauth.login import CSRF_HEADER
+from palaia_hub.oauth.login import CSRF_HEADER, MAX_FAILED_ATTEMPTS, set_owner_password
 
-from .conftest import OWNER, PASSWORD, Hub
+from .conftest import NOW, OWNER, PASSWORD, Hub
 
 HOST = "palaia.tail1234.ts.net"
 
@@ -18,8 +18,9 @@ class Browser:
     """One cookie jar with the browsers' rules for ``Secure`` cookies: http
     neither gets them nor replaces or deletes them."""
 
-    def __init__(self, app: object) -> None:
+    def __init__(self, app: object, address: str = "192.0.2.1") -> None:
         self.app = app
+        self.address = address
         self.jar: dict[str, tuple[str, bool]] = {}
 
     async def send(self, scheme: str, method: str, path: str, **kwargs: object) -> httpx.Response:
@@ -29,7 +30,7 @@ class Browser:
             f"{name}={value}" for name, (value, secure) in self.jar.items() if https or not secure
         )
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app),  # type: ignore[arg-type]
+            transport=httpx.ASGITransport(app=self.app, client=(self.address, 1)),  # type: ignore[arg-type]
             base_url=f"{scheme}://{HOST}",
         ) as client:
             response = await client.request(method, path, headers=headers, **kwargs)  # type: ignore[arg-type]
@@ -44,7 +45,7 @@ class Browser:
                     self.jar[name] = (morsel.value, secure)
         return response
 
-    async def sign_in(self, scheme: str) -> httpx.Response:
+    async def sign_in(self, scheme: str, password: str = PASSWORD) -> httpx.Response:
         form = await self.send(scheme, "GET", "/oauth/login")
         token = form.text.split('name="csrf_token" value="')[1].split('"')[0]
         return await self.send(
@@ -53,7 +54,7 @@ class Browser:
             "/oauth/login",
             data={
                 "username": OWNER,
-                "password": PASSWORD,
+                "password": password,
                 "csrf_token": token,
                 "next": "/",
             },
@@ -100,3 +101,37 @@ async def test_a_session_from_before_the_names_were_split_lasts_until_it_is_ende
     await browser.send("http", "POST", "/oauth/logout", headers={CSRF_HEADER: token})
 
     assert (await browser.send("http", "GET", "/api/vaults")).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_wrong_passwords_elsewhere_do_not_lock_out_a_browser_that_signed_in_before(
+    hub: Hub,
+) -> None:
+    known = Browser(hub.app)
+    stranger, forger = Browser(hub.app, "192.0.2.2"), Browser(hub.app, "192.0.2.3")
+    await known.sign_in("https")
+    forger.jar["palaia_oauth_browser"] = ("nonce.mark", True)
+    for _ in range(MAX_FAILED_ATTEMPTS):
+        await stranger.sign_in("https", password="a wrong password")
+
+    assert (await stranger.sign_in("https")).status_code != 303
+    assert (await forger.sign_in("https")).status_code != 303
+    assert (await known.sign_in("https")).status_code == 303
+
+    # It is held to the same number of tries.
+    for _ in range(MAX_FAILED_ATTEMPTS):
+        await known.sign_in("https", password="a wrong password")
+    assert (await known.sign_in("https")).status_code != 303
+
+
+@pytest.mark.anyio
+async def test_a_new_password_ends_what_a_browser_was_known_by(hub: Hub) -> None:
+    known, stranger = Browser(hub.app), Browser(hub.app, "192.0.2.2")
+    await known.sign_in("https")
+    set_owner_password(hub.server.store, OWNER, "another-long-passphrase", now=NOW)
+    for _ in range(MAX_FAILED_ATTEMPTS):
+        await stranger.sign_in("https", password="a wrong password")
+
+    again = await known.sign_in("https", password="another-long-passphrase")
+
+    assert again.status_code != 303
