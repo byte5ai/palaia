@@ -170,7 +170,13 @@ async def serve(settings: SupervisorSettings, token: str) -> None:
         sock = bind_control_socket(settings)
         app = build_supervisor_app(supervisor, token=token)
         config = uvicorn.Config(app, log_level="info", access_log=False, lifespan="off")
-        await uvicorn.Server(config).serve(sockets=[sock])
+        reporting = asyncio.create_task(supervisor.keep_networks_reported())
+        try:
+            await uvicorn.Server(config).serve(sockets=[sock])
+        finally:
+            reporting.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reporting
     finally:
         await engine.aclose()
 

@@ -567,3 +567,66 @@ async def test_nothing_starts_on_a_network_the_hub_could_not_be_told_about(
         with pytest.raises(OSError, match="no space"):
             await supervisor.apply("browser", _spec())
         assert fake_docker.networks == {} and fake_docker.containers == {}
+
+
+async def test_networks_that_go_without_the_supervisor_are_reported_too(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """Issue #1450: Docker may give their addresses to somebody else's network."""
+    reports: list[list[AddonNetwork]] = []
+    supervisor = AddonSupervisor(engine, hub_container=None, on_networks=reports.append)
+    await supervisor.start()
+    await supervisor.apply("browser", _spec())
+    told = len(reports)
+    assert reports[-1]
+    task = asyncio.create_task(supervisor.keep_networks_reported(interval=0.01))
+    try:
+        await _rounds(fake_docker, 3)
+        assert len(reports) == told, "reported although nothing changed"
+        fake_docker.networks.clear()
+        await _rounds(fake_docker, 3)
+        assert reports[told:] == [[]]
+    finally:
+        task.cancel()
+
+
+async def test_a_failing_report_is_logged_once_and_tried_again(
+    engine: DockerEngine, fake_docker: FakeDocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    reported: list[list[AddonNetwork]] = []
+    full = False
+
+    def report(networks: list[AddonNetwork]) -> None:
+        if full:
+            raise OSError("no space left on device")
+        reported.append(networks)
+
+    supervisor = AddonSupervisor(engine, hub_container=None, on_networks=report)
+    await supervisor.start()
+    await supervisor.apply("browser", _spec())
+    full = True
+    fake_docker.networks.clear()
+    task = asyncio.create_task(supervisor.keep_networks_reported(interval=0.01))
+    try:
+        await _rounds(fake_docker, 4)
+        assert reported[-1] != []
+        assert sum("no space left" in r.getMessage() for r in caplog.records) == 1
+        full = False
+        await _rounds(fake_docker, 3)
+        assert reported[-1] == []
+    finally:
+        task.cancel()
+
+
+async def _rounds(fake: FakeDocker, count: int) -> None:
+    """Wait until the networks were listed ``count`` more times."""
+
+    def listed() -> int:
+        return sum(
+            "GET" in call and call.partition("?")[0].endswith("/networks") for call in fake.calls
+        )
+
+    until = listed() + count
+    async with asyncio.timeout(5):
+        while listed() < until:
+            await asyncio.sleep(0.005)
