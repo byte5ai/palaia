@@ -43,6 +43,8 @@ _T = define_messages(
             "Fix: write vault content outside {private}.",
             "path_symlink": "path {relative!r} goes through the symbolic link {linked!r}, "
             "which can lead outside the vault. Fix: use a real folder inside the vault.",
+            "no_access": "palaia has no access to {path!r} in vault {name!r}. Fix: give palaia "
+            "read and write access to it, or use another title or folder.",
             "empty_reference": "empty reference. Fix: pass a permalink, title or path.",
             "no_note_matches": "no note in vault {name!r} matches {reference!r}. "
             "Fix: check the permalink, title or path (resolution order: permalink, "
@@ -92,6 +94,9 @@ _T = define_messages(
             "path_symlink": "Der Pfad {relative!r} führt über den symbolischen Link {linked!r}, "
             "der aus dem Gedächtnis hinausführen kann. Lösung: nimm einen echten Ordner "
             "im Gedächtnis.",
+            "no_access": "palaia hat keinen Zugriff auf {path!r} im Gedächtnis {name!r}. "
+            "Lösung: gib palaia dort Lese- und Schreibrechte oder nimm einen anderen Titel "
+            "oder Ordner.",
             "empty_reference": "Die Angabe ist leer. Lösung: gib einen Permalink, Titel "
             "oder Pfad an.",
             "no_note_matches": "Im Gedächtnis {name!r} passt keine Notiz zu {reference!r}. "
@@ -142,6 +147,8 @@ _T = define_messages(
             "path_symlink": "La ruta {relative!r} pasa por el enlace simbólico {linked!r}, que "
             "puede llevar fuera de la memoria. Solución: usa una carpeta real dentro de la "
             "memoria.",
+            "no_access": "palaia no tiene acceso a {path!r} en la memoria {name!r}. Solución: "
+            "da a palaia permiso de lectura y escritura o usa otro título u otra carpeta.",
             "empty_reference": "La referencia está vacía. Solución: indica un permalink, un "
             "título o una ruta.",
             "no_note_matches": "En la memoria {name!r} ninguna nota coincide con {reference!r}. "
@@ -192,6 +199,9 @@ _T = define_messages(
             "path_symlink": "Le chemin {relative!r} passe par le lien symbolique {linked!r}, qui "
             "peut mener hors de la mémoire. Solution : utilise un vrai dossier dans la "
             "mémoire.",
+            "no_access": "palaia n'a pas accès à {path!r} dans la mémoire {name!r}. Solution : "
+            "donne à palaia les droits de lecture et d'écriture ou utilise un autre titre ou "
+            "un autre dossier.",
             "empty_reference": "La référence est vide. Solution : indique un permalien, un "
             "titre ou un chemin.",
             "no_note_matches": "Dans la mémoire {name!r}, aucune note ne correspond à "
@@ -242,6 +252,9 @@ _T = define_messages(
             "path_symlink": "Il percorso {relative!r} passa per il collegamento simbolico "
             "{linked!r}, che può portare fuori dalla memoria. Soluzione: usa una cartella "
             "reale dentro la memoria.",
+            "no_access": "palaia non ha accesso a {path!r} nella memoria {name!r}. Soluzione: "
+            "dai a palaia i permessi di lettura e scrittura o usa un altro titolo o "
+            "un'altra cartella.",
             "empty_reference": "Il riferimento è vuoto. Soluzione: indica un permalink, un "
             "titolo o un percorso.",
             "no_note_matches": "Nella memoria {name!r} nessuna nota corrisponde a "
@@ -294,6 +307,12 @@ class NoteExistsError(VaultError):
 
 class InvalidPathError(VaultError):
     """A path escapes the vault root or names engine-private storage."""
+
+
+class NoteAccessError(VaultError, PermissionError):
+    """The file system refuses palaia access to a file or folder of the vault
+    (issue #1426). Says which one by its path in the vault, never by the
+    server's path, which the system's own message names."""
 
 
 class ChecksumConflictError(VaultError):

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from palaia_hub.vault import Note, NoteDeleted, NoteModified
+from palaia_hub.vault import Note, NoteModified
 
 pytestmark = pytest.mark.anyio
 
@@ -47,10 +47,8 @@ async def test_a_delete_is_not_overtaken_by_a_slower_earlier_modify(
         index.apply_event(NoteModified(vault=engine.name, path="notes/doomed.md"))
     )
     await asyncio.sleep(0.1)
-    # ...when writer B's delete arrives.
-    delete = asyncio.create_task(
-        index.apply_event(NoteDeleted(vault=engine.name, path="notes/doomed.md"))
-    )
+    # ...when writer B deletes it.
+    delete = asyncio.create_task(engine.delete_note("notes/doomed.md"))
     await asyncio.sleep(0.1)
     gate.set()
     await asyncio.gather(modify, delete)

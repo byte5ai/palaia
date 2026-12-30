@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,53 @@ async def test_notes_written_at_the_same_time_each_get_a_name(tmp_path: Path) ->
     # "d" is the title of a note that is there now: the one to edit.
     assert isinstance(results[3], VaultServiceError)
     assert "already exists" in str(results[3])
+
+
+async def test_captures_saved_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
+    service = EngineVaultService(await _engine(tmp_path / "work"))
+    contents = ["One.", "Two.", "Three.", "Four.", "Four."]
+    results = await asyncio.gather(
+        *(
+            service.capture(what_it_concerns="Deploy", why_keep="Needed.", content=content)
+            for content in contents
+        )
+    )
+
+    assert [result.title for result in results] == ["Deploy"] * 5
+    assert len({result.permalink for result in results}) == 4
+    # The same capture twice is one, whichever of the two came first.
+    assert [result.duplicate for result in results].count(True) == 1
+    for result, content in zip(results, contents, strict=True):
+        assert content in (await service.read(result.permalink)).body
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="access rights do not stop root")
+@pytest.mark.parametrize("closed", ["plan.md", "closed"])
+async def test_a_refusal_for_lack_of_access_does_not_name_the_servers_path(
+    tmp_path: Path, closed: str
+) -> None:
+    root = tmp_path / "work"
+    engine = await _engine(root)
+    service = EngineVaultService(engine)
+    await service.write("Known", "Known.")
+    (root / "closed").mkdir()
+    (root / "plan.md").write_text("Someone's.", encoding="utf-8")
+    for name in (closed, "known.md"):
+        (root / name).chmod(0)
+    try:
+        for attempt in (
+            service.write("Plan", "Mine.", folder="" if closed == "plan.md" else closed),
+            service.read("known"),
+        ):
+            with pytest.raises(VaultServiceError) as refused:
+                await attempt
+            assert "palaia has no access to" in str(refused.value)
+            assert str(tmp_path) not in str(refused.value)
+            assert "Errno" not in str(refused.value)
+    finally:
+        for name in (closed, "known.md"):
+            (root / name).chmod(0o700)
+    assert (root / "plan.md").read_text(encoding="utf-8") == "Someone's."
 
 
 class _NoNotes:

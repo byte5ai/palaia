@@ -55,6 +55,7 @@ from .errors import (
     GitError,
     InvalidPathError,
     MalformedFrontmatterError,
+    NoteAccessError,
     NoteEncodingError,
     NoteExistsError,
     NoteNotFoundError,
@@ -901,7 +902,8 @@ class VaultEngine:
         """Read a note by permalink, alias, title or path."""
         self._require_open()
         entry = self.resolve(reference)
-        return await asyncio.to_thread(self._read_note_sync, entry.path)
+        with self._naming_no_access():
+            return await asyncio.to_thread(self._read_note_sync, entry.path)
 
     def _read_note_sync(self, relative: str) -> Note:
         return self._note_from_bytes(relative, self._read_note_bytes(relative))
@@ -1214,6 +1216,39 @@ class VaultEngine:
             events=[event],
         )
         return WriteResult(note=note, commit=sha, operation="edit"), [event]
+
+    async def links_by_path(self, text: str) -> dict[str, str]:
+        """The links of ``text`` that name a note by its path: ``{target as
+        written: permalink of the note}``. The permalink stays when the note
+        is moved, so an undo can find it again (:meth:`follow_links`)."""
+        snapshot = self._snapshot
+
+        def run() -> dict[str, str]:
+            found: dict[str, str] = {}
+            for target in {link.target for link in iter_links(text)}:
+                probe = split_path_target(target)[1]
+                path = self._note_meant(probe, snapshot.lookups, snapshot.entries)
+                if path is None or probe.lower() not in path_forms(path):
+                    continue
+                if permalink := snapshot.entries[path].permalink:
+                    found[target] = permalink
+            return found
+
+        return await asyncio.to_thread(run)
+
+    def path_targets(self, links: Mapping[str, str]) -> dict[str, str]:
+        """``links`` (:meth:`links_by_path`) with each target written anew,
+        by the path the note has now. Without the notes that are gone."""
+        targets: dict[str, str] = {}
+        for target, permalink in links.items():
+            path = self.path_for_permalink(permalink)
+            if path is None:
+                # A rename keeps the old permalink as an alias.
+                path = self._snapshot.lookups.by_alias.get(permalink.lower())
+            if path is not None:
+                before, _, after = split_path_target(target)
+                targets[target] = f"{before}{path.removesuffix(NOTE_SUFFIX)}{after}"
+        return targets
 
     async def follow_links(
         self,
@@ -2579,13 +2614,29 @@ class VaultEngine:
                 f"writes are refused. Fix: upgrade palaia, or migrate the vault."
             )
 
+    @contextmanager
+    def _naming_no_access(self) -> Iterator[None]:
+        """Say which file or folder the system refused, in the vault's terms:
+        its own message names the full path on the server."""
+        try:
+            yield
+        except NoteAccessError:
+            raise
+        except PermissionError as exc:
+            path = os.path.relpath(str(exc.filename or self.root), self.root)
+            if path.endswith(TEMP_SUFFIX):  # no new file may be made there
+                path = os.path.dirname(path)
+            if path in ("", ".") or path.startswith(".."):
+                path = "."
+            raise NoteAccessError(_T("no_access", path=path, name=self.name)) from exc
+
     async def _locked(self, operation: Callable[[], tuple[T, list[ChangeEvent]]]) -> T:
         outside: list[ChangeEvent] = []
 
         def run() -> tuple[T, list[ChangeEvent]]:
             try:
                 # One published snapshot per operation, whatever it touched.
-                with self.catalog_batch():
+                with self.catalog_batch(), self._naming_no_access():
                     return operation()
             finally:
                 outside.extend(self._found_outside)
