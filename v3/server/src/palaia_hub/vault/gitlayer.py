@@ -589,7 +589,7 @@ class GitRepo:
         for entry in self.root.rglob("*"):
             if ".git" in entry.parts:
                 continue
-            if entry.is_file():
+            if os.path.isfile(entry):  # `Path.is_file` raises without access
                 total += entry.stat().st_size
         return total
 

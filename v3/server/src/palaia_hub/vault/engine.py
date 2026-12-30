@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import stat
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -343,6 +344,8 @@ class VaultEngine:
         #: watcher did (issue #1425); :meth:`_locked` publishes them.
         self._found_outside: list[ChangeEvent] = []
         self._publishing: set[asyncio.Task[None]] = set()
+        #: Files the last sweep left out, to say so once and not per write.
+        self._left_out: frozenset[str] = frozenset()
         # Writes that reached disk but whose commit failed (issue #333):
         # path -> (message, attribution), committed at the next opportunity.
         self._uncommitted: dict[str, tuple[str, Attribution]] = {}
@@ -469,7 +472,7 @@ class VaultEngine:
         self._opened = True
 
         if create and self.git.head() is None:
-            paths = self.git.dirty_paths()
+            paths = [path for path in self.git.dirty_paths() if not self._unreadable(path)]
             if paths:
                 # A random id in the first commit makes the vault's identity
                 # (:meth:`identity`, that commit) its own: a vault created
@@ -587,7 +590,11 @@ class VaultEngine:
         self._tables = tables
         if self._opened:
             changed = [(known.get(path), entry) for path, entry in entries.items()]
-            gone = [(entry, None) for path, entry in known.items() if path not in entries]
+            gone = [
+                (entry, None)
+                for path, entry in known.items()
+                if path not in entries and not self._unreadable(path)
+            ]
             self._note_outside_changes([*changed, *gone])
         self._publish_catalog()
         return len(entries)
@@ -602,12 +609,12 @@ class VaultEngine:
             except OSError:  # pragma: no cover - vanished under us
                 continue
             for entry in entries:
-                if entry.is_symlink():
+                if os.path.islink(entry):
                     # Issue #398: a link pointing outside the vault made
                     # `_relative` raise for the whole open(); a link loop
                     # walked ~40 levels deep. Links are not vault content.
                     continue
-                if entry.is_dir():
+                if os.path.isdir(entry):
                     if entry.name in IGNORED_DIRS:
                         continue
                     stack.append(entry)
@@ -615,6 +622,45 @@ class VaultEngine:
                 if entry.name.endswith(TEMP_SUFFIX) or not entry.name.endswith(NOTE_SUFFIX):
                     continue
                 found.append(entry)
+        return sorted(found)
+
+    def _unreadable(self, relative: str) -> bool:
+        """Whether something is at ``relative`` that palaia has no access to
+        (issue #1426), for example a file another user copied in. Not for a
+        file that is gone, nor for a link, which git keeps as such."""
+        path = self.root / relative
+        try:
+            mode = os.lstat(path).st_mode
+            if stat.S_ISDIR(mode):
+                return not os.access(path, os.R_OK | os.X_OK)
+            if stat.S_ISREG(mode):
+                with path.open("rb") as handle:
+                    handle.read(1)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return True
+        return False
+
+    def unreadable_paths(self) -> list[str]:
+        """The notes and folders palaia cannot read, and the other files whose
+        changes it cannot record for that reason. Walks the whole vault."""
+        found: set[str] = set()
+
+        def denied(error: OSError) -> None:
+            relative = os.path.relpath(error.filename, self.root)
+            if self._unreadable(relative):
+                found.add(relative)
+
+        for folder, folders, files in os.walk(self.root, onerror=denied):
+            folders[:] = [name for name in folders if name not in IGNORED_DIRS]
+            for name in files:
+                if name.endswith(NOTE_SUFFIX):
+                    relative = os.path.relpath(os.path.join(folder, name), self.root)
+                    if self._unreadable(relative):
+                        found.add(relative)
+        if self.git.initialized:
+            found.update(path for path in self._outside_paths() if self._unreadable(path))
         return sorted(found)
 
     def _read_entry(self, path: Path) -> CatalogEntry | None:
@@ -1461,7 +1507,10 @@ class VaultEngine:
         if only is not None:
             pending = {only: self._uncommitted[only]} if only in self._uncommitted else {}
         else:
-            pending = dict(self._uncommitted)
+            # One that cannot be read right now keeps its place in the queue.
+            pending = {
+                path: key for path, key in self._uncommitted.items() if not self._unreadable(path)
+            }
         groups: dict[tuple[str, Attribution], list[str]] = {}
         for path, key in pending.items():
             groups.setdefault(key, []).append(path)
@@ -1636,10 +1685,10 @@ class VaultEngine:
 
         links: _PathLinks = {}
         for path in list(entries):
-            if self._linked_part(path) is not None:
-                # A note behind a link is not vault content (issue #606).
-                continue
             try:
+                if self._linked_part(path) is not None:
+                    # A note behind a link is not vault content (issue #606).
+                    continue
                 raw = (self.root / path).read_bytes()
             except OSError:
                 continue  # gone or not readable: nothing to rewrite there
@@ -2078,13 +2127,15 @@ class VaultEngine:
 
         rewritten: dict[str, int] = {}
         for path in list(self._entries):
-            if path == skip or self._linked_part(path) is not None:
-                # A note behind a link is not vault content (issue #606).
+            if path == skip:
                 continue
             file_path = self.root / path
             try:
+                if self._linked_part(path) is not None:
+                    # A note behind a link is not vault content (issue #606).
+                    continue
                 raw = file_path.read_bytes()
-            except OSError:  # pragma: no cover - vanished under us
+            except OSError:  # vanished under us, or not readable
                 continue
             # `surrogateescape` round-trips bytes that are not UTF-8 exactly
             # (issue #355): a Latin-1 note's links are rewritten like any
@@ -2118,11 +2169,19 @@ class VaultEngine:
         # Engine writes whose commit failed earlier are committed first, with
         # their own message and attribution — they are not external edits.
         self._recover_uncommitted()
-        # Editor state (`.obsidian/`), editor trash and engine storage are not
-        # vault content whatever the vault's `.gitignore` says (issue #359).
-        dirty = [
-            path for path in self.git.dirty_paths() if path.split("/", 1)[0] not in IGNORED_DIRS
-        ]
+        outside = self._outside_paths()
+        # `git add` refuses all paths over one it cannot read (issue #1426).
+        # Such a file waits, as it is, and the doctor names it.
+        left_out = frozenset(path for path in outside if self._unreadable(path))
+        if left_out - self._left_out:
+            logger.warning(
+                "vault %s: %d path(s) cannot be read, so their changes are not recorded: %s",
+                self.name,
+                len(left_out),
+                ", ".join(sorted(left_out)[:5]),
+            )
+        self._left_out = left_out
+        dirty = [path for path in outside if path not in left_out]
         if not dirty:
             return None
         changes: list[tuple[CatalogEntry | None, CatalogEntry | None]] = []
@@ -2152,6 +2211,14 @@ class VaultEngine:
         if commit:
             logger.info("committed %d external change(s) in %s", len(dirty), self.root)
         return commit
+
+    def _outside_paths(self) -> list[str]:
+        """The uncommitted paths that are vault content. Editor state
+        (`.obsidian/`), editor trash and engine storage are not, whatever the
+        vault's `.gitignore` says (issue #359)."""
+        return [
+            path for path in self.git.dirty_paths() if path.split("/", 1)[0] not in IGNORED_DIRS
+        ]
 
     def _note_outside_changes(
         self, changes: Iterable[tuple[CatalogEntry | None, CatalogEntry | None]]
@@ -2321,7 +2388,11 @@ class VaultEngine:
         changed: list[str] = []
         events: list[ChangeEvent] = []
         for entry in missing:
-            note = self._read_note_sync(entry.path)
+            try:
+                note = self._read_note_sync(entry.path)
+            except (OSError, NoteNotFoundError) as exc:
+                logger.warning("not assigning a permalink to %s: %s", entry.path, exc)
+                continue
             if note.malformed_frontmatter:
                 # Its permalink is "missing" only because the block did not
                 # parse; rewriting it would destroy the block (issue #335).
