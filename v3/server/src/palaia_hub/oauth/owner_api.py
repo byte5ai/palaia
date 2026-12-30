@@ -159,6 +159,8 @@ def build_owner_router(
 
     router = APIRouter(tags=["auth"], lifespan=close_own_store)
 
+    ttl = server.settings.session_ttl if server is not None else session_ttl
+
     def store() -> OAuthStore:
         if server is not None:
             return server.store
@@ -194,17 +196,12 @@ def build_owner_router(
             await asyncio.to_thread(
                 create_owner_password, store(), body.username, body.password, now=now
             )
-            if server is None:
-                session, expires_at = await asyncio.to_thread(
-                    store().create_login_session,
-                    body.username.strip(),
-                    now=now,
-                    ttl=session_ttl,
-                )
-            else:
-                session, expires_at = await asyncio.to_thread(
-                    server.sign_in, body.username.strip(), body.password
-                )
+            # Not a sign-in: failed ones for this name, made while there was
+            # no account, would refuse the browser that just created it
+            # (issue #1430). They keep counting against the password form.
+            session, expires_at = await asyncio.to_thread(
+                store().create_login_session, body.username.strip(), now=now, ttl=ttl
+            )
         except OwnerExistsError as exc:
             raise _already_has_owner() from exc
         except OAuthError as exc:

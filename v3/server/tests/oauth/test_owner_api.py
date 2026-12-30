@@ -82,6 +82,29 @@ def test_a_fresh_hub_reports_no_owner_and_the_wizard_creates_one(tmp_path: Path)
         server.store.close()
 
 
+def test_failed_sign_ins_before_the_account_exists_do_not_refuse_its_maker(
+    tmp_path: Path,
+) -> None:
+    """Issue #1430: the account was created, and the answer was 400 "too many
+    failed sign-in attempts" without a session."""
+    client, server = _hub(tmp_path)
+    try:
+        with client:
+            for _ in range(login_module.MAX_FAILED_ATTEMPTS):
+                with pytest.raises(OAuthError):
+                    server.sign_in("ada", "a wrong password")
+
+            created = client.post("/api/auth/owner", json={"username": "ada", "password": PASSWORD})
+
+            assert created.status_code == 201, created.text
+            assert client.get("/api/vaults").status_code == 200
+            # The password form stays closed: those attempts were guesses.
+            with pytest.raises(OAuthError, match="too many failed"):
+                server.sign_in("ada", PASSWORD)
+    finally:
+        server.store.close()
+
+
 def test_creating_the_owner_latches_the_gate_without_locking_the_wizard_out(
     tmp_path: Path,
 ) -> None:
