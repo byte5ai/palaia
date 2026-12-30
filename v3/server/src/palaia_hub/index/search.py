@@ -2,9 +2,18 @@
 
 **Query text is user input, not FTS5 syntax.** ``search("rate limit -42")``
 must not blow up on FTS5's operators, so the query is tokenized with the same
-character classes the ``unicode61`` tokenizer uses and rebuilt as
-``"rate" AND "limit" AND "42"``. Callers never need to know FTS5 exists; a
-query whose every token is punctuation matches nothing, which is a result too.
+character classes the ``unicode61`` tokenizer uses and rebuilt as quoted words
+joined by ``AND``. Callers never need to know FTS5 exists; a query whose every
+token is punctuation matches nothing, which is a result too.
+
+**A word matches the beginning of words** (issue #1367): "Solar" finds
+"Solaranlage", also while somebody is still typing. Each word is asked for
+exactly *and* as a prefix, so a note with the very word ranks above one with a
+longer word. Under :data:`MIN_PREFIX_CHARS` letters only the exact word
+counts, unless it is all there is: "an" in a sentence is not "Anlage".
+
+**Case folding is the same on both sides** (issue #1380). See ``folded`` in
+:mod:`.schema`: a query for "Strasse" finds "Straße" and the other way round.
 
 **Fusion is reciprocal rank fusion**, not score addition. The spike's sketch
 summed ``1/(rank+1)`` per list, which is RRF with ``k=1`` — steep enough that
@@ -12,6 +21,8 @@ the top FTS hit almost always wins outright. ``k=60`` (the value the RRF paper
 settles on) keeps a result that both lists rank *moderately* well ahead of one
 that only one list loves, which is the entire point of hybridizing: BM25 finds
 the exact words, vectors find the paraphrase, and agreement is the signal.
+Notes that contain every word still come before notes found only by meaning:
+the nearest vector may be far away, a word that is there is there.
 
 **Degradation is explicit.** Vectors arrive asynchronously (see
 :mod:`.embeddings`), so a hybrid query issued while the backlog drains has no
@@ -25,7 +36,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import re
 import sqlite3
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
@@ -33,6 +43,7 @@ from typing import Any
 
 from .db import IndexDatabase
 from .models import (
+    WORD_RE,
     NoteSimilarity,
     SearchFilters,
     SearchHit,
@@ -59,6 +70,10 @@ KNN_MIN_ROWS = 40
 _BM25_TITLE_WEIGHT = 10.0
 _BM25_TEXT_WEIGHT = 1.0
 
+#: From how many letters on a word also matches the beginning of words when
+#: the query has more words than this one.
+MIN_PREFIX_CHARS = 3
+
 #: How many rows each half of a hybrid query fetches before fusion. Fusion can
 #: promote a result ranked ~30th by one list, so both lists must be deeper than
 #: the requested page.
@@ -74,14 +89,10 @@ _TAIL_SCALE = 1e-3
 PEER = "peer"
 LEXICAL_TAIL = "lexical-tail"
 
-#: Tokens the ``unicode61`` tokenizer would produce: runs of alphanumerics,
-#: underscore excluded (unicode61 treats it as a separator).
-_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
-
 
 def query_tokens(query: str) -> list[str]:
     """Tokenize a user query the way the FTS tokenizer will."""
-    return _TOKEN_RE.findall(query.casefold())
+    return WORD_RE.findall(query.casefold())
 
 
 def fts_match_expression(query: str, *, operator: str = "AND") -> str | None:
@@ -89,7 +100,28 @@ def fts_match_expression(query: str, *, operator: str = "AND") -> str | None:
     tokens = query_tokens(query)
     if not tokens:
         return None
-    return f" {operator} ".join(f'"{token}"' for token in tokens)
+    terms = [_term(token, prefix=len(tokens) == 1 or _long_enough(token)) for token in tokens]
+    return f" {operator} ".join(terms)
+
+
+def _long_enough(token: str) -> bool:
+    # Scripts written without spaces put a whole phrase into one token, and
+    # one or two characters of them are a word.
+    return len(token) >= MIN_PREFIX_CHARS or token >= "\u2e80"
+
+
+def _term(token: str, *, prefix: bool) -> str:
+    """One query word: the word itself, and the words that begin with it.
+
+    The spelling with "ß" is asked for as well. The folded spelling already
+    finds the note; this one lets title and snippet matches count as such.
+    """
+    parts: list[str] = []
+    for form in dict.fromkeys((token, token.replace("ss", "ß"))):
+        parts.append(f'"{form}"')
+        if prefix:
+            parts.append(f'"{form}"*')
+    return parts[0] if len(parts) == 1 else f"({' OR '.join(parts)})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,7 +273,7 @@ class IndexSearch:
             "SELECT sr.kind AS kind, sr.ref AS ref, sr.note_id AS note_id, "
             "n.permalink AS permalink, n.path AS path, n.type AS type, n.tags AS tags, "
             "n.modified AS modified, sr.title AS title, "
-            "bm25(fts, ?, ?) AS bm25_score, "
+            "bm25(fts, ?, ?, ?) AS bm25_score, "
             "snippet(fts, 1, '', '', '…', 14) AS snip "
             "FROM fts JOIN search_rows sr ON sr.id = fts.rowid "
             "JOIN notes n ON n.id = sr.note_id "
@@ -251,6 +283,7 @@ class IndexSearch:
         )
         params = (
             _BM25_TITLE_WEIGHT,
+            _BM25_TEXT_WEIGHT,
             _BM25_TEXT_WEIGHT,
             match,
             *kinds.params,
@@ -288,8 +321,13 @@ class IndexSearch:
         *,
         limit: int = 10,
         filters: SearchFilters | None = None,
+        min_similarity: float | None = None,
     ) -> list[SearchHit]:
-        """KNN over ready chunk vectors, folded to one hit per note."""
+        """KNN over ready chunk vectors, folded to one hit per note.
+
+        ``min_similarity`` leaves out every chunk whose cosine similarity to
+        ``embedding`` is below it.
+        """
         if not self._db.vectors.available or not self._db.has_vec_table():
             return []
         import sqlite_vec
@@ -306,19 +344,22 @@ class IndexSearch:
             # narrow scope/type filter cannot empty the result merely by
             # dropping every over-fetched row after the fact.
             knn_sql = (
-                "SELECT rowid, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ? "
+                "SELECT rowid, distance, vec_distance_cosine(embedding, ?) AS cos_dist "
+                "FROM vec_chunks WHERE embedding MATCH ? AND k = ? "
                 "AND rowid IN (SELECT c2.id FROM chunks c2 JOIN notes n2 ON n2.id = c2.note_id "
                 f"WHERE 1=1{inner.sql})"
             )
-            params: tuple[Any, ...] = (serialized, knn, *inner.params)
+            params: tuple[Any, ...] = (serialized, serialized, knn, *inner.params)
         else:
             knn_sql = (
-                "SELECT rowid, distance FROM vec_chunks "
+                "SELECT rowid, distance, vec_distance_cosine(embedding, ?) AS cos_dist "
+                "FROM vec_chunks "
                 "WHERE embedding MATCH ? ORDER BY distance LIMIT ?"
             )
-            params = (serialized, knn)
+            params = (serialized, serialized, knn)
         sql = (
             "SELECT c.note_id AS note_id, c.ref AS ref, c.text AS chunk_text, v.distance AS dist, "
+            "v.cos_dist AS cos_dist, "
             "n.permalink AS permalink, n.path AS path, n.type AS type, n.tags AS tags, "
             "n.modified AS modified, n.title AS title "
             f"FROM ({knn_sql}) v "
@@ -338,6 +379,10 @@ class IndexSearch:
         for row in rows:
             permalink = str(row["permalink"])
             if permalink in seen:
+                continue
+            if min_similarity is not None and (
+                row["cos_dist"] is None or 1.0 - float(row["cos_dist"]) < min_similarity
+            ):
                 continue
             seen.add(permalink)
             distance = float(row["dist"])
@@ -458,10 +503,11 @@ class IndexSearch:
         recall@5 below plain FTS. Rank means "this note was the n-th best
         answer according to this retriever", nothing else.
 
-        **Two policies.** ``PEER`` is symmetric RRF: both retrievers are
-        credible judges, and agreement between them wins. That is right when
-        the lexical list came from the conjunctive pass — those documents
-        contain everything the caller typed.
+        **Two policies.** ``PEER`` applies when the lexical list came from the
+        conjunctive pass: those notes contain everything the caller typed, so
+        all of them come before the notes only the vectors found (issue
+        #1367). Among them it is symmetric RRF: both retrievers are credible
+        judges, and agreement between them wins.
 
         ``LEXICAL_TAIL`` applies when no document contained all the query
         terms and the lexical list is the disjunctive fallback. Then lexical
@@ -479,10 +525,12 @@ class IndexSearch:
         scores: dict[str, float] = {}
         best: dict[str, SearchHit] = {}
         fts_weight = 1.0 if policy == PEER else _TAIL_SCALE
+        # As much as the best vector-only note can score, so none passes.
+        lead = 1.0 / (RRF_K + 1) if policy == PEER else 0.0
         fts_rank_of: dict[str, int] = {}
         vector_rank_of: dict[str, int] = {}
         for rank, hit in enumerate(fts_ranked):
-            scores[hit.permalink] = scores.get(hit.permalink, 0.0) + fts_weight / (RRF_K + rank + 1)
+            scores[hit.permalink] = lead + fts_weight / (RRF_K + rank + 1)
             best[hit.permalink] = hit
             fts_rank_of[hit.permalink] = rank
         for rank, hit in enumerate(vector_ranked):
@@ -515,8 +563,13 @@ class IndexSearch:
         filters: SearchFilters | None = None,
         query_embedding: Sequence[float] | None = None,
         vectors_reason: str = "",
+        min_similarity: float | None = None,
     ) -> SearchResults:
-        """Run ``query`` in ``mode``, degrading to FTS when vectors cannot run."""
+        """Run ``query`` in ``mode``, degrading to FTS when vectors cannot run.
+
+        With ``min_similarity``, a vector search that ran and found nothing
+        close enough is an answer, not a degraded one.
+        """
         filters = filters or SearchFilters()
         depth = max(limit * _FUSION_DEPTH_FACTOR, _FUSION_MIN_DEPTH)
 
@@ -528,11 +581,18 @@ class IndexSearch:
             )
 
         vector_hits: list[SearchHit] = []
+        vectors_ran = False
         if query_embedding is not None:
-            vector_hits = self.vector(query_embedding, limit=depth, filters=filters)
+            vector_hits = self.vector(
+                query_embedding, limit=depth, filters=filters, min_similarity=min_similarity
+            )
+            vectors_ran = bool(vector_hits) or (
+                min_similarity is not None
+                and bool(self.vector(query_embedding, limit=1, filters=filters))
+            )
 
         if mode == "vector":
-            if query_embedding is None or not vector_hits:
+            if not vectors_ran:
                 reason = _no_vectors_reason(vectors_reason, query_embedding, filters)
                 return SearchResults(
                     hits=tuple(self._degraded_fts(query, limit=limit, filters=filters)),
@@ -546,7 +606,7 @@ class IndexSearch:
             )
 
         fts_hits, fts_operator = self.fts_pass(query, limit=depth, filters=filters)
-        if not vector_hits:
+        if not vectors_ran:
             return SearchResults(
                 hits=tuple(_collapse(fts_hits)[:limit]),
                 mode=mode,

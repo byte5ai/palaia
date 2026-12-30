@@ -96,8 +96,8 @@ LIVE_MESSAGES = define_messages(
             "http://.",
             "address_with_login": "Leave the user name and password out of the address; enter the "
             "key in its field.",
-            "key_unusable": "The access key holds characters no key has. Copy it again and start "
-            "a new import.",
+            "key_unusable": "The access key holds characters no key has. Copy it again, enter "
+            "it, then check again.",
             # api_readers.py
             "nothing": "There is nothing to import in {name}.",
             "package_damaged": "{name} sent a damaged package, so palaia imported nothing rather "
@@ -199,7 +199,7 @@ LIVE_MESSAGES = define_messages(
             "address_with_login": "Lass Benutzername und Passwort in der Adresse weg und gib den "
             "Schlüssel in seinem Feld ein.",
             "key_unusable": "Der Zugangsschlüssel enthält Zeichen, die in keinem Schlüssel "
-            "vorkommen. Kopiere ihn noch einmal und starte einen neuen Import.",
+            "vorkommen. Kopiere ihn noch einmal, gib ihn ein und prüf noch einmal.",
             "nothing": "In {name} gibt es nichts zu importieren.",
             "package_damaged": "{name} hat ein beschädigtes Paket geschickt, deshalb hat palaia "
             "lieber nichts importiert als nur einen Teil. Versuch es noch einmal. Passiert es "
@@ -299,7 +299,7 @@ LIVE_MESSAGES = define_messages(
             "address_with_login": "Quita el nombre de usuario y la contraseña de la dirección e "
             "introduce la clave en su campo.",
             "key_unusable": "La clave de acceso contiene caracteres que ninguna clave tiene. "
-            "Cópiala otra vez e inicia una nueva importación.",
+            "Cópiala otra vez, introdúcela y vuelve a comprobar.",
             "nothing": "No hay nada que importar en {name}.",
             "package_damaged": "{name} envió un paquete dañado, así que palaia ha preferido no "
             "importar nada antes que solo una parte. Inténtalo de nuevo. Si vuelve a ocurrir, "
@@ -395,7 +395,7 @@ LIVE_MESSAGES = define_messages(
             "address_with_login": "Retire le nom d'utilisateur et le mot de passe de l'adresse et "
             "saisis la clé dans son champ.",
             "key_unusable": "La clé d'accès contient des caractères qu'aucune clé ne contient. "
-            "Copie-la à nouveau et démarre un nouvel import.",
+            "Copie-la à nouveau, saisis-la, puis réessaie.",
             "nothing": "Il n'y a rien à importer dans {name}.",
             "package_damaged": "{name} a envoyé un paquet endommagé, palaia a donc préféré ne "
             "rien importer plutôt qu'une partie. Réessaie. Si cela se reproduit, {export}, puis "
@@ -496,7 +496,7 @@ LIVE_MESSAGES = define_messages(
             "address_with_login": "Togli il nome utente e la password dall'indirizzo e inserisci "
             "la chiave nel suo campo.",
             "key_unusable": "La chiave di accesso contiene caratteri che nessuna chiave ha. "
-            "Copiala di nuovo e avvia una nuova importazione.",
+            "Copiala di nuovo, inseriscila, poi riprova.",
             "nothing": "Non c'è nulla da importare in {name}.",
             "package_damaged": "{name} ha inviato un pacchetto danneggiato, quindi palaia ha "
             "preferito non importare nulla piuttosto che solo una parte. Riprova. Se succede di "

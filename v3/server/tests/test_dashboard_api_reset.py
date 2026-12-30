@@ -3,7 +3,9 @@ vectors follow every one of these changes."""
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,9 @@ from palaia_hub.gateway.config import GatewayConfig
 from palaia_hub.gateway.dynamic import DynamicGateway
 from palaia_hub.index import VaultIndex
 from palaia_hub.vault import EventBus, VaultRegistry
+from palaia_hub.vault import registry as registry_module
+from palaia_hub.vault.engine import VaultEngine
+from palaia_hub.vault.errors import GitError
 from palaia_hub.vault.watcher import VaultWatcher
 
 pytestmark = pytest.mark.anyio
@@ -164,3 +169,126 @@ def test_the_search_index_follows_a_deletion_and_a_move(hub: _Hub) -> None:
         assert hub.rows("notes") == notes - 1
         assert hub.rows("chunks") < chunks
         assert found[0] not in hub.found("starter note")
+
+
+def test_a_git_error_during_a_reset_brings_every_service_back(
+    hub: _Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(root: Path) -> None:
+        raise GitError("git add failed")
+
+    with hub.client as client:
+        client.post("/api/vaults", json={"key": "work", "template": True})
+        with monkeypatch.context() as patch:
+            patch.setattr("palaia_hub.vault.registry._empty_vault", broken)
+            failed = client.post("/api/vaults/work/reset", json={"confirm": "work"})
+        assert failed.status_code == 500
+        assert "git add failed" in failed.json()["detail"]
+        assert "work" in hub.watchers
+        assert [v.key for v in hub.gateway.config.vaults] == ["work"]
+        assert hub.found("starter note")
+
+
+def test_a_reset_after_a_memory_did_not_open_again_attaches_everything(
+    hub: _Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened, get = [], hub.registry.get
+
+    async def closed(key: str) -> VaultEngine:
+        opened.append(key)
+        if len(opened) > 1:
+            raise GitError("the memory does not open")
+        return await get(key)
+
+    with hub.client as client:
+        client.post("/api/vaults", json={"key": "work", "template": True})
+        with monkeypatch.context() as patch:
+            patch.setattr(hub.registry, "get", closed)
+            failed = client.post("/api/vaults/work/reset", json={"confirm": "work"})
+        assert failed.status_code == 500
+        assert "work" not in hub.indexes
+        assert client.post("/api/vaults/work/reset", json={"confirm": "work"}).status_code == 200
+        assert {"work"} == set(hub.indexes) == set(hub.watchers)
+        assert [v.key for v in hub.gateway.config.vaults] == ["work"]
+
+
+async def test_nothing_opens_a_memory_while_it_is_emptied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = VaultRegistry(tmp_path / "home")
+    engine = await registry.create("work", tmp_path / "work")
+    await engine.write_note("first", title="First", body="Text.")
+    emptying, go_on = threading.Event(), threading.Event()
+    empty = registry_module._empty_vault
+
+    def slowly(root: Path) -> None:
+        empty(root)
+        emptying.set()
+        go_on.wait(10)
+
+    monkeypatch.setattr(registry_module, "_empty_vault", slowly)
+    reset = asyncio.create_task(registry.reset("work"))
+    await asyncio.to_thread(emptying.wait, 10)
+    opening = asyncio.create_task(registry.get("work"))
+    await asyncio.sleep(0.05)
+    assert not opening.done()
+    go_on.set()
+    await reset
+    assert (await opening).info().note_count == 0
+
+
+@pytest.mark.parametrize("stop_at", [1, 2])
+async def test_a_stop_while_the_history_is_swapped_leaves_a_memory_that_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_at: int
+) -> None:
+    registry = VaultRegistry(tmp_path / "home")
+    engine = await registry.create("work", tmp_path / "work")
+    await engine.write_note("first", title="First", body="Text.")
+    root = engine.root
+    rename, calls = Path.rename, []
+
+    def stopping(self: Path, target: Path) -> Path:
+        if self.name == ".git":
+            calls.append(self)
+            if len(calls) == stop_at:
+                raise KeyboardInterrupt
+        return rename(self, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", stopping)
+        with pytest.raises(KeyboardInterrupt):
+            registry_module._empty_vault(root)
+            fresh = VaultEngine(root / ".palaia" / "fresh", "work")
+            await fresh.open(create=True)
+            await fresh.close()
+            registry_module._take_fresh(root)
+    await registry.aclose()
+    engine = await VaultRegistry(registry.home).get("work")
+    assert engine.info().note_count == 0
+    assert (root / ".git").is_dir()
+    assert not (root / ".palaia" / "old-git").exists()
+
+
+def test_two_files_with_one_permalink_are_told_apart(hub: _Hub) -> None:
+    with hub.client as client:
+        client.post("/api/vaults", json={"key": "work"})
+        root = Path(client.get("/api/vaults").json()[0]["path"])
+        text = "---\ntitle: {}\npermalink: plan\n---\nThe garden plan.\n"
+        (root / "plan.md").write_text(text.format("Plan"), encoding="utf-8")
+        (root / "plan copy.md").write_text(text.format("Plan (copy)"), encoding="utf-8")
+        hub.client.portal.call(hub.indexes["work"].reindex)  # type: ignore[union-attr]
+
+        listed = {n["path"]: n["title"] for n in client.get("/api/vaults/work/notes").json()}
+        assert listed == {"plan.md": "Plan", "plan copy.md": "Plan (copy)"}
+        # The search gives one hit for an address, and says which file it is.
+        [hit] = client.get("/api/vaults/work/search", params={"q": "garden"}).json()
+        assert listed[hit["path"]] == hit["title"]
+        opened = client.get("/api/vaults/work/notes/plan copy.md").json()
+        assert opened["title"] == "Plan (copy)"
+
+        gone = client.post(
+            "/api/vaults/work/notes/delete", json={"permalinks": ["plan copy.md"]}
+        ).json()
+        assert gone == {"deleted": 1, "not_deleted": []}
+        assert (root / "plan.md").exists()
+        assert not (root / "plan copy.md").exists()

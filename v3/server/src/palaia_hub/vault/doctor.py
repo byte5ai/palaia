@@ -20,16 +20,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import posixpath
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 from . import permalink as pl
 from .atomic import TEMP_SUFFIX, sweep_temp_files
 from .engine import VaultEngine
 from .errors import AmbiguousReferenceError, NoteNotFoundError, VaultError
-from .links import iter_links
+from .links import attachment_kind, iter_links, path_forms
 from .models import MANIFEST_PATH, VAULT_FORMAT_VERSION, Note
 
 logger = logging.getLogger("palaia_hub.vault.doctor")
@@ -362,6 +365,8 @@ class VaultDoctor:
             if entry.permalink:
                 slug_index.setdefault(entry.permalink.rsplit("/", 1)[-1], []).append(entry.path)
 
+        attachments: set[str] | None = None
+
         for path in sorted(engine.catalog) if paths is None else paths:
             if stop is not None and stop.is_set():
                 break
@@ -381,6 +386,12 @@ class VaultDoctor:
                 seen.add(target)
                 if self._resolves(target):
                     continue
+                if attachment_kind(target) is not None:
+                    if attachments is None:
+                        attachments = self._attachments()
+                    wanted = posixpath.normpath(target.strip().lower()).lstrip("./")
+                    if wanted in attachments:
+                        continue
                 slug = pl.slugify(target)
                 candidates = slug_index.get(slug, [])
                 if candidates and all(candidate != path for candidate in candidates):
@@ -413,6 +424,18 @@ class VaultDoctor:
                     )
                 )
         return findings
+
+    def _attachments(self) -> set[str]:
+        """Every way a link can name a file of the vault that is no note: by
+        its name or its path, like Obsidian (issue #1383)."""
+        root = self.engine.root
+        found: set[str] = set()
+        for folder, folders, files in os.walk(root):
+            folders[:] = [name for name in folders if not name.startswith(".")]
+            for name in files:
+                if attachment_kind(name) is not None:
+                    found.update(path_forms((Path(folder) / name).relative_to(root).as_posix()))
+        return found
 
     def _resolves(self, target: str) -> bool:
         try:

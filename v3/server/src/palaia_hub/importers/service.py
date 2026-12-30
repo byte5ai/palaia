@@ -20,6 +20,7 @@ from palaia_hub.vault.engine import VaultEngine
 from ..i18n import define_messages
 from .items import (
     BATCH_LIMITS,
+    NESTED_ARCHIVE_REASON,
     UNSAFE_PATH_REASON,
     ImportLimitError,
     ImportLimits,
@@ -29,9 +30,13 @@ from .items import (
 )
 from .models import ImportOptions, ImportReport, SkippedItem
 from .registry import (
+    AUTO,
     AmbiguousSourceError,
+    ArchiveInsideError,
+    ChatGptExportError,
     NoSourceDetectedError,
     UnknownSourceError,
+    is_chatgpt_export,
     left_out,
     resolve_source,
 )
@@ -166,9 +171,17 @@ class ImportService:
         before anything is written.
         """
         check_limits(load, self.limits)
+        named = [item.path for item in load.items] + [skip.source_path for skip in load.skipped]
+        if source in (AUTO, "chatgpt") and is_chatgpt_export(named):
+            raise ChatGptExportError
         # Detection reads the files (frontmatter, headings): CPU work that
         # stays off the event loop, like the mapping in the runner (#777).
-        chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
+        try:
+            chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
+        except NoSourceDetectedError:
+            if any(skip.reason == NESTED_ARCHIVE_REASON for skip in load.skipped):
+                raise ArchiveInsideError from None
+            raise
         items = [item for item in load.items if chosen.wants(item.path)]
         streams: frozenset[str] = getattr(chosen, "streams", frozenset())
         unstreamed = [item for item in items if item.streamed and item.suffix not in streams]

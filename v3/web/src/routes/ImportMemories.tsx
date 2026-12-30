@@ -13,7 +13,8 @@
  * Everything after the upload runs on the hub: this page only follows the
  * job. An upload cut off half-way continues where it stands when the same
  * file is chosen again: same name, size and modification date, and the same
- * bytes as far as the hub holds them (issues 921, 957). An import begun is
+ * bytes as far as the hub holds them (issues 921, 957). A service whose
+ * access ran out while it was read is read on from there (issue 1340). An import begun is
  * given up only on the person's word (issue 1049); until then the choice
  * lists it.
  */
@@ -24,6 +25,7 @@ import {
   Button,
   Callout,
   ErrorState,
+  LabeledInput,
   LinkButton,
   LoadingState,
   PageHeader,
@@ -97,6 +99,8 @@ export function ImportMemories() {
   const [tidyFor, setTidyFor] = useState<{ vault: string; tidy: Tidy | null } | null>(null);
   /** One start at a time: a second click waits for the first (issue 923). */
   const starting = useRef(false);
+  /** The key entered for an import whose access key ran out, with its job. */
+  const [entered, setEntered] = useState<{ job: string; key: string } | null>(null);
   /** The upload the person gave up. */
   const stopped = useRef<string | null>(null);
 
@@ -323,7 +327,20 @@ export function ImportMemories() {
     act(async () => {
       const target = into ?? loaded?.vaults[0]?.key;
       if (!target) return;
-      const created = await api.createLiveImportJob(target, { source, ...from });
+      // One that was cut off before everything was read goes on, after a new
+      // sign-in too (issue 1340).
+      const cutOff =
+        !instead && "server" in from
+          ? unfinished.find(
+              (other) =>
+                other.transport === "live" &&
+                other.state === "open" &&
+                !other.staged &&
+                other.source === source &&
+                other.server === from.server,
+            )
+          : undefined;
+      const created = cutOff ?? (await api.createLiveImportJob(target, { source, ...from }));
       put({ ...created, state: "previewing" });
       open({ job: created.id }, instead !== undefined);
       try {
@@ -337,6 +354,17 @@ export function ImportMemories() {
 
   const preview = (of: ImportJob, change: { source?: string; memory?: string } = {}) =>
     act(async () => put(await api.previewImportJob(of.id, change)));
+
+  /** Read a service on, with another access key when one was entered. */
+  const readOn = (of: ImportJob) =>
+    act(async () => {
+      const key = entered?.job === of.id ? entered.key.trim() : "";
+      if (key) {
+        await api.replaceImportKey(of.id, key);
+        setEntered(null);
+      }
+      put(await api.previewImportJob(of.id, {}));
+    });
 
   const start = (of: ImportJob) =>
     act(async () => {
@@ -565,9 +593,24 @@ export function ImportMemories() {
 
     if (of.error || !of.preview_counts) {
       const live = of.transport === "live";
+      const unread = live && !of.staged;
       return (
         <Trouble
-          title={live && !of.staged ? t.notReadTitle(name) : t.notCheckedTitle}
+          field={
+            unread && of.keyed ? (
+              <LabeledInput
+                label={t.newKeyLabel}
+                hint={t.newKeyHint}
+                optional
+                type="password"
+                autoComplete="new-password"
+                value={entered?.job === of.id ? entered.key : ""}
+                disabled={busy}
+                onChange={(event) => setEntered({ job: of.id, key: event.target.value })}
+              />
+            ) : undefined
+          }
+          title={unread ? t.notReadTitle(name) : t.notCheckedTitle}
           text={of.error ?? t.interrupted}
           when={t.lastTried(shortDateTime(of.updated_at, undefined, locale))}
         >
@@ -591,8 +634,12 @@ export function ImportMemories() {
               )}
             </select>
           ) : null}
-          <Button variant="primary" disabled={busy} onClick={() => void preview(of)}>
-            {live && !of.staged ? t.readAgain : t.tryAgain}
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void (unread ? readOn(of) : preview(of))}
+          >
+            {unread ? t.readAgain : t.tryAgain}
           </Button>
           {discardButton}
         </Trouble>

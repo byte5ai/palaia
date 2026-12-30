@@ -22,7 +22,7 @@ An old page that was not exported: [Archive](https://www.notion.so/Archive-0d111
 
 The same onboarding page by its web link: [[imported/notion/team-wiki/onboarding-bpenmhoedl|onboarding]]
 
-![whiteboard.png](Team%20Wiki/whiteboard.png)
+(attachment not imported: whiteboard.png)
 
 [checklist.txt](Team%20Wiki/checklist.txt)
 

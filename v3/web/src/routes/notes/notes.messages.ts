@@ -51,7 +51,10 @@ export const notesMessages = defineMessages("notes", {
     deleted: (n: number, l: Locale) => (n === 1 ? "Note deleted." : `${count(n, l)} notes deleted.`),
     moved: (n: number, l: Locale) => (n === 1 ? "Note moved." : `${count(n, l)} notes moved.`),
     movedSome: (n: number, left: number, l: Locale) =>
-      `${count(n, l)} moved, ${count(left, l)} not: the folder already has a file of that name.`,
+      `${count(n, l)} moved, ${count(left, l)} not: the folder already has a file of that name, or the file cannot be moved.`,
+    deletedSome: (n: number, left: number, l: Locale) =>
+      `${count(n, l)} deleted, ${count(left, l)} not: the file cannot be deleted.`,
+    byMeaning: "Similar in meaning",
   },
   de: {
     toFile: "Einzusortieren",
@@ -95,7 +98,10 @@ export const notesMessages = defineMessages("notes", {
     deleted: (n: number, l: Locale) => (n === 1 ? "Notiz gelöscht." : `${count(n, l)} Notizen gelöscht.`),
     moved: (n: number, l: Locale) => (n === 1 ? "Notiz verschoben." : `${count(n, l)} Notizen verschoben.`),
     movedSome: (n: number, left: number, l: Locale) =>
-      `${count(n, l)} verschoben, ${count(left, l)} nicht: Im Ordner gibt es schon eine Datei mit diesem Namen.`,
+      `${count(n, l)} verschoben, ${count(left, l)} nicht: Im Ordner gibt es schon eine Datei mit diesem Namen, oder die Datei lässt sich nicht verschieben.`,
+    deletedSome: (n: number, left: number, l: Locale) =>
+      `${count(n, l)} gelöscht, ${count(left, l)} nicht: Die Datei lässt sich nicht löschen.`,
+    byMeaning: "Ähnlicher Inhalt",
   },
   es: {
     toFile: "Por ordenar",
@@ -139,7 +145,10 @@ export const notesMessages = defineMessages("notes", {
     deleted: (n: number, l: Locale) => (n === 1 ? "Nota eliminada." : `${count(n, l)} notas eliminadas.`),
     moved: (n: number, l: Locale) => (n === 1 ? "Nota movida." : `${count(n, l)} notas movidas.`),
     movedSome: (n: number, left: number, l: Locale) =>
-      `${count(n, l)} movidas, ${count(left, l)} no: la carpeta ya tiene un archivo con ese nombre.`,
+      `${count(n, l)} movidas, ${count(left, l)} no: la carpeta ya tiene un archivo con ese nombre, o el archivo no se puede mover.`,
+    deletedSome: (n: number, left: number, l: Locale) =>
+      `${count(n, l)} eliminadas, ${count(left, l)} no: el archivo no se puede eliminar.`,
+    byMeaning: "Contenido parecido",
   },
   fr: {
     toFile: "À ranger",
@@ -183,7 +192,10 @@ export const notesMessages = defineMessages("notes", {
     deleted: (n: number, l: Locale) => (n === 1 ? "Note supprimée." : `${count(n, l)} notes supprimées.`),
     moved: (n: number, l: Locale) => (n === 1 ? "Note déplacée." : `${count(n, l)} notes déplacées.`),
     movedSome: (n: number, left: number, l: Locale) =>
-      `Déplacées : ${count(n, l)}. Non déplacées : ${count(left, l)}, le dossier a déjà un fichier de ce nom.`,
+      `Déplacées : ${count(n, l)}. Non déplacées : ${count(left, l)}, le dossier a déjà un fichier de ce nom ou le fichier ne peut pas être déplacé.`,
+    deletedSome: (n: number, left: number, l: Locale) =>
+      `Supprimées : ${count(n, l)}. Non supprimées : ${count(left, l)}, le fichier ne peut pas être supprimé.`,
+    byMeaning: "Contenu proche",
   },
   it: {
     toFile: "Da riordinare",
@@ -227,6 +239,9 @@ export const notesMessages = defineMessages("notes", {
     deleted: (n: number, l: Locale) => (n === 1 ? "Nota eliminata." : `${count(n, l)} note eliminate.`),
     moved: (n: number, l: Locale) => (n === 1 ? "Nota spostata." : `${count(n, l)} note spostate.`),
     movedSome: (n: number, left: number, l: Locale) =>
-      `${count(n, l)} spostate, ${count(left, l)} no: la cartella ha già un file con quel nome.`,
+      `${count(n, l)} spostate, ${count(left, l)} no: la cartella ha già un file con quel nome, oppure il file non si può spostare.`,
+    deletedSome: (n: number, left: number, l: Locale) =>
+      `${count(n, l)} eliminate, ${count(left, l)} no: il file non si può eliminare.`,
+    byMeaning: "Contenuto simile",
   },
 });

@@ -72,7 +72,13 @@ All importers:
   when either differs on a re-run (edited in the source, or another
   file sent under a known path) the item is reported as not written,
   naming the note to update by hand, never imported a second time (import
-  is not a sync). A capture the curator filed and deleted is found the same
+  is not a sync). An item whose stable key is its path or file name (a
+  Markdown note, an Evernote notebook) gets another key when it is moved or
+  exported again under another name. It is then recognised by its title and
+  `import.content_digest`: a note of the same source with both, which no other
+  item of the run is recognised as, is the note it was imported as (issue
+  #1339). Two notes that say the same and are both in the source both come in.
+  A capture the curator filed and deleted is found the same
   way, in the vault's history, but its content is not compared: an edit in
   the source since is reported as `already-imported` too. Nor is an item
   imported before `content_digest` existed (rc15 and older). In both cases
@@ -147,7 +153,7 @@ and an agent can finish the job, or the other way round.
 | the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply` / `_cancel`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
-| the dashboard, a tool's own page (over MCP: basic-memory, MemPalace's facts; through the service's API with an access key: Hindsight, Honcho, Mem0's hosted platform, OpenViking, Roam, Supermemory, Zep) | a person in the browser | everything a running service holds, read by the hub into the files the export would have, up to `JOB_LIMITS` |
+| the dashboard, a tool's own page (over MCP: basic-memory, MemPalace's facts; through the service's API with an access key: Hindsight, Honcho, Mem0's hosted platform, OpenViking, Roam, Supermemory, Zep) | a person in the browser | everything a running service holds, read by the hub into the files the export would have, up to `JOB_LIMITS`; cut off on the way (an access key or sign-in that ran out, a lost connection, a restart of the hub), it goes on where it stopped when it is read again within a day (issue #1340) |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
 holds no file in memory before the source reads it: a zip is unpacked into
@@ -347,7 +353,10 @@ it is copied or vendored.
   cleaned up), the digest from the full source path, so two files never
   collide and a re-run proposes the same permalinks. A file split into several notes (Hermes entries,
   Codex threads, MemPalace drawers, Gemini's saved facts) gives each part a
-  key of its own, recorded as `import.source_key`.
+  key of its own, recorded as `import.source_key`. Addresses are written in
+  Latin letters: a file name without any (`会議.md`) gives `entry-<digest>`, a
+  folder `folder-<mark>`. The note keeps the name as its title, and is found
+  and linked by it.
 - **Frontmatter**: `title`, `tags`/`tag`, `aliases`/`alias` and a `type`
   palaia knows (format spec §6) are read; any other `type` is kept as
   `import.source_type`. Keys palaia gives a meaning of its own —
@@ -1453,7 +1462,7 @@ outdated, and the curator files, merges or drops them.
 | App | Official way to see the memory | Official file export | palaia route |
 |---|---|---|---|
 | claude.ai | Settings > Your Claude > "Manage" next to Your memory (older layout: Settings > Memory): the memory as topics, each readable, editable, deletable. Each project has its own memory. Anthropic's help also suggests asking Claude "Write out your memories of me verbatim, exactly as they appear in your memory." | Settings > Privacy > Export data. Anthropic's help says the saved memory is included in data exports; the layout of that file is not documented, and palaia does not read it. | the `claude-ai` prompt, once in a chat outside any project and once in a chat inside each project whose memory should come along |
-| ChatGPT | Settings > Personalization > Memory: saved memories (the legacy list) and the memory summary (improved memory), to view, correct or delete. | Settings > Data controls > Export data: the help names chat history "and other relevant account data", not memories. Whether memories are in it is unverified. | the `chatgpt` prompt |
+| ChatGPT | Settings > Personalization > Memory: saved memories (the legacy list) and the memory summary (improved memory), to view, correct or delete. | Settings > Data controls > Export data: the help names chat history "and other relevant account data", not memories. Whether memories are in it is unverified. | the `chatgpt` prompt. The export itself (`chat.html` beside `conversations.json`) is refused with a message that names this way. |
 | Gemini app | Settings > Personal Intelligence > Instructions for Gemini: your instructions, to view, edit or delete. For facts Gemini remembers from chats the help describes no list, only corrections in chat. | Google Takeout: "Gemini" holds Gems, My Activity > "Gemini Apps" holds chats. Memory and instructions are not named; whether they are in it is unverified. | the `gemini-app` prompt |
 | GitHub Copilot memory | Copilot settings > Memory: user-level preferences to view and delete. | None, and no API. | **No way out**: palaia cannot import it. |
 | Windsurf / Devin Desktop memories | Cascade's Customizations panel: memories to view and edit, per workspace. | None described. (Windsurf *rules* are Markdown files on disk: a Markdown folder import.) | **No way out** for memories. |
@@ -1633,7 +1642,7 @@ name. Source: `evernote`, module `importers/evernote_source.py`.
 | `<title>` | `title` (or the sanitized fallback) | — |
 | `<content>` (ENML) | body, converted to Markdown | See below. |
 | `<created>`, `<updated>` | `created` / `modified` | `yyyymmddThhmmssZ`, UTC. An unreadable value is kept under `import.unparsed_times`. The file's own time is never used: it is the export time. |
-| `<tag>` | `tags` | — |
+| `<tag>` | `tags` | Spaces become `-`. |
 | `<note-attributes>` (author, source-url, latitude, reminder-order, …) | `evernote.<attribute>` frontmatter, plus `evernote.notebook` | Kept as text. |
 | `<task>` (Evernote 10 tasks) | `- [ ]` / `- [x]` lines where its task group sits, `(due … UTC)` when set | A task outside any group goes to the end of the note. Reminders, flags and assignees are not kept. |
 | `<resource>` (attachments, images) | a line `(attachment not imported: name, type, size)` where the note shows it, or at the end | Each attachment is also reported as not imported, named `<file>#<note>/<attachment>`; it stays in the export and in Evernote. |
@@ -1724,8 +1733,9 @@ content"), as the zip it downloads or its unzipped folder. Source: `notion`,
 module `importers/notion_source.py`. Shapes follow real exports of 2024 and
 2026 (sources in the module docstring and the fixture READMEs). A large
 export that Notion splits into `Export-…-Part-<n>.zip` files inside one zip
-is imported part by part: the outer zip reports each part as an archive to
-import on its own. Notion puts every file of an export into one folder
+is read as one export (issue #1386): a zip that holds nothing but zips is
+opened one level deep, all parts together within the limits of one import. A
+zip next to other files is reported as an archive to import on its own. Notion puts every file of an export into one folder
 `Export-<uuid>/`; it is dropped from the permalinks wherever it sits (the
 zip's top folder, or one level further in after "Extract all" into a folder
 of the zip's name), so an export imports to the same notes however it was
@@ -1739,9 +1749,10 @@ unpacked.
 | a database: `<name> <id>_all.csv` (every row) beside `<name> <id>.csv` (the exported view) | one note with the database's rows as a table and a link list to its row pages; in the 2026 layout the database's own page takes the table in place of its link to the CSV | The view CSV is reported as a filtered view; a database with only one CSV uses that one. |
 | a row page (`<name>/<row> <id>.md`): `# title`, then `Property: value` lines | frontmatter `properties` (searchable as `properties.<name>`), a `part_of` relation to the database | Only a first paragraph whose lines are all `Key: value`, with at least one key a column of the database, is read as properties; anything else stays body text. |
 | a relation property `Title (path.md), …` | the titles in `properties`, plus one relation line per target: `- <property> [[permalink\|Title]]` | The property name becomes the relation type (`Is Blocking` → `is_blocking`; a name that cannot be one is quoted). |
-| a `Tags` / `Tag` property | `tags` | Split at commas. |
+| a `Tags` / `Tag` property | `tags` | Split at commas; spaces become `-`. |
 | `Created` / `Created time` / `Date Created` / …, `Last edited time` / `Updated` / … | `created` / `modified` | Notion writes `September 17, 2024 1:52 PM` without a time zone: read as UTC, the original kept as `import.created_original`. Name another property with `--option created_property=<name>` / `--option updated_property=<name>`. Without one, the note carries the import time: every file in a Notion export carries the export time, which is no page's time. |
-| callouts (`<aside>`), images, other files | kept as written in the body | An image or file link still points at the export's file; the file itself is reported as not imported. |
+| `![caption](<file>)`, an image of the export | the caption and `(attachment not imported: <file>)` | The file is reported as not imported. An image on the web stays as written. |
+| callouts (`<aside>`), links to other files | kept as written in the body | A file link still points at the export's file; the file itself is reported as not imported. |
 | `index.html` at the top or in `Export-<uuid>/` | left out, listed as not imported | The export's table of contents. |
 
 **Unmappable** (reported with a reason): every attachment (images, PDFs,

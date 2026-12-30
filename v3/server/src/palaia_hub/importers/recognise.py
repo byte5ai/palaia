@@ -11,20 +11,24 @@ What does is the provenance every import has always written under
 A source names the values that recognise its item
 (:attr:`~.models.MappedNote.recognised_by`, strongest first), and they are
 compared for equality only: a similar title or text recognises nothing.
+
+An item without an id of its own goes by its path or file name, which a move
+or a new export changes. :func:`moved` finds its note by what it says: the
+same title and the same text (issue #1339).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from .compose import IMPORTED_ROOT, INBOX_ROOT
+from .compose import IMPORTED_ROOT, INBOX_ROOT, content_digest, permalink_identity
 
 if TYPE_CHECKING:
     from palaia_hub.vault.engine import VaultEngine
 
-    from .models import Recognition
+    from .models import Destination, Recognition
 
 
 class Recognisable(Protocol):
@@ -162,6 +166,84 @@ def recognise(items: Sequence[Recognisable], earlier: Sequence[EarlierNote]) -> 
     return known
 
 
+class Movable(Protocol):
+    """What :func:`moved` needs of a mapped item."""
+
+    @property
+    def permalink(self) -> str: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def destination(self) -> Destination: ...
+    @property
+    def content_digest(self) -> str | None: ...
+    @property
+    def properties_digest(self) -> str | None: ...
+    @property
+    def unlinked_digest(self) -> str | None: ...
+
+
+def moved(
+    engine: VaultEngine, source: str, items: Mapping[int, Movable], taken: Container[str]
+) -> dict[int, str]:
+    """Position of each of ``items`` that ``source`` imported before from
+    another place -> the permalink of its note.
+
+    ``taken`` are the notes other items of this run were imported as: two
+    different notes that say the same are both in the source, so both come
+    in. Each note is found for one item only, for the same reason.
+    """
+    wanted: dict[tuple[Destination, str], list[int]] = {}
+    for index, item in items.items():
+        wanted.setdefault((item.destination, item.title), []).append(index)
+    found: dict[int, str] = {}
+    if not wanted:
+        return found
+    for path, entry in sorted(engine.catalog.items()):
+        permalink = entry.permalink
+        if permalink is None or permalink in taken or permalink_identity(permalink) is None:
+            continue
+        if permalink.startswith(f"{IMPORTED_ROOT}/{source}/"):
+            destination: Destination = "note"
+        elif permalink.startswith(f"{INBOX_ROOT}/{source}-"):
+            destination = "capture"
+        else:
+            continue
+        # Its title at the import, which a rename in palaia keeps as an alias.
+        titles = dict.fromkeys((entry.title, *entry.aliases))
+        waiting = [
+            index
+            for title in titles
+            for index in wanted.get((destination, title), [])
+            if index not in found
+        ]
+        if not waiting:
+            continue
+        try:
+            note = engine.read_note_at(path)
+        except (OSError, ValueError):
+            continue
+        meta = note.frontmatter.get("import")
+        recorded = meta if isinstance(meta, Mapping) else {}
+        same = next((i for i in sorted(waiting) if _says(items[i], recorded, note.body)), None)
+        if same is not None:
+            found[same] = permalink
+    return found
+
+
+def _says(item: Movable, recorded: Mapping[str, Any], body: str) -> bool:
+    """Whether a note imported before says what ``item`` says."""
+    properties = recorded.get("properties_digest")
+    if None not in (properties, item.properties_digest) and properties != item.properties_digest:
+        return False
+    if item.content_digest is not None and recorded.get("content_digest") == item.content_digest:
+        return True
+    # The items it links to may have moved with it.
+    return item.unlinked_digest is not None and item.unlinked_digest == content_digest(
+        body, linked=False
+    )
+
+
 def filed_since(
     engine: VaultEngine, items: Sequence[Recognisable], known: Mapping[int, str]
 ) -> frozenset[int]:
@@ -233,6 +315,7 @@ __all__ = [
     "Recognisable",
     "earlier_notes",
     "filed_since",
+    "moved",
     "recognise",
     "renamed_links",
 ]

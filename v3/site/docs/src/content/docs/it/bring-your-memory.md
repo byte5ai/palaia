@@ -5,8 +5,8 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "a02b800757"
-  four-ways-in: "188667febc"
+  what-you-can-count-on: "7a2437a1c5"
+  four-ways-in: "c95f0c73ec"
   every-source: "82fd4c14db"
 ---
 
@@ -56,7 +56,9 @@ dettagli qui sotto.
   strumento. Dove lo strumento dà a ogni elemento un proprio id (una pagina
   di Notion, una memoria di Mem0, una voce di palaia v2), palaia lo
   riconosce anche dopo che l'hai rinominato o spostato, e i link che puntano a esso portano alla nota che
-  ha già. Un elemento il cui testo è cambiato non viene mai importato una
+  ha già. Una nota senza un proprio ID (un file Markdown, una nota di Evernote)
+  viene riconosciuta dopo uno spostamento finché titolo e testo sono gli
+  stessi. Un elemento il cui testo è cambiato non viene mai importato una
   seconda volta: l'anteprima indica la nota da aggiornare a mano (per un
   elemento arrivato con una versione precedente di palaia, o la cui voce in
   **Da riordinare** è già stata sistemata, dice solo che è già importato).
@@ -98,6 +100,9 @@ La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
   allo stesso modo. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory e Zep
   chiedono invece una chiave di accesso, che crei nello strumento e inserisci
   accanto al suo indirizzo. Se palaia non riesce a leggere tutto, non importa nulla e dice perché.
+  Se la chiave o il tuo accesso scade a metà strada, inserisci una nuova
+  chiave o accedi di nuovo entro un giorno: palaia riprende da dove si è
+  fermato.
   Finché palaia sta ancora leggendo, puoi annullare: ciò che ha letto fino a quel
   momento e la chiave di accesso vengono rimossi. Il tuo hub deve poter raggiungere
   l'indirizzo; uno strumento che gira solo sul tuo computer entra per una

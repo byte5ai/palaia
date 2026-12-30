@@ -15,7 +15,7 @@ function vault(key: string): VaultSummary {
 }
 
 function hit(permalink: string, title: string, score: number): SearchHit {
-  return { permalink, title, snippet: "", score };
+  return { permalink, title, snippet: "", score, path: `${permalink}.md`, matched: ["text"] };
 }
 
 function Where() {

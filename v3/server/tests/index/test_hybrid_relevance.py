@@ -125,3 +125,37 @@ async def test_hybrid_keeps_the_exact_lexical_hits_fts_finds(
     ):
         results = await index.search(query, mode="hybrid", limit=5)
         assert expected in {hit.permalink for hit in results.hits}, query
+
+
+async def test_the_default_model_reads_the_end_of_a_long_german_passage(
+    real_embedder: Any,
+) -> None:
+    """Issue #1384, with the real tokenizer: 1200 characters of German do not fit."""
+    start = "Die Wärmepumpenanlage im Kellergeschoss benötigt regelmäßige Überprüfungen. " * 15
+    pieces = real_embedder.split(start + "Der Schornsteinfeger kommt im November.")
+    assert len(pieces) > 1
+    assert pieces[-1].endswith("Der Schornsteinfeger kommt im November.")
+    # A piece the model reads whole has another vector once its end changes.
+    whole, shortened = real_embedder.embed([pieces[0], pieces[0].rsplit(" ", 4)[0]])
+    assert whole != pytest.approx(shortened, abs=1e-6)
+
+
+async def test_the_limit_separates_unrelated_words_from_paraphrases(real_embedder: Any) -> None:
+    """:data:`DEFAULT_MIN_SIMILARITY` belongs to the default model: a model
+    update that moves its scale turns this red."""
+    limit = EmbeddingConfig().min_similarity
+    solar, database = real_embedder.embed(
+        [
+            "Solar panels on the roof\nTwelve modules and a battery in the basement.",
+            "Entscheidung zur Datenbank\nWir nehmen Postgres, weil wir gute Suche brauchen.",
+        ]
+    )
+
+    def similarity(query: str, note: list[float]) -> float:
+        return sum(a * b for a, b in zip(real_embedder.embed([query])[0], note, strict=True))
+
+    assert similarity("photovoltaic", solar) >= limit
+    assert similarity("Welche Datenbank nutzen wir?", database) >= limit
+    for word in ("xyzzyqwert", "helicopter", "volcano"):
+        assert similarity(word, solar) < limit, word
+        assert similarity(word, database) < limit, word

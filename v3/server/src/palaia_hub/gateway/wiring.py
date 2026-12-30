@@ -407,11 +407,19 @@ class EngineVaultService:
         return VaultStatus(notes=notes, search="hybrid", search_note=note)
 
     async def search(self, query: str, *, limit: int = 10) -> SearchResponse:
+        response, _ = await self.located_search(query, limit=limit)
+        return response
+
+    async def located_search(
+        self, query: str, *, limit: int = 10
+    ) -> tuple[SearchResponse, list[str]]:
+        """:meth:`search`, and the path of each hit's file: two files can
+        carry the same permalink (issue #1349)."""
         if self._index is not None:
             return await self._indexed_search(query, limit=limit)
         return await self._scan_search(query, limit=limit)
 
-    async def _indexed_search(self, query: str, *, limit: int) -> SearchResponse:
+    async def _indexed_search(self, query: str, *, limit: int) -> tuple[SearchResponse, list[str]]:
         """Hybrid search through the SPEC-104 index.
 
         ``meta`` notes are excluded here rather than filtered afterwards
@@ -435,8 +443,9 @@ class EngineVaultService:
             mode="hybrid",
             limit=limit,
             filters=SearchFilters(exclude_types=("meta",)),
+            close_only=True,
         )
-        return SearchResponse(
+        response = SearchResponse(
             hits=[
                 SearchHit(
                     permalink=hit.permalink,
@@ -458,10 +467,11 @@ class EngineVaultService:
             degraded=results.degraded,
             degraded_reason=results.degraded_reason,
         )
+        return response, [hit.path for hit in results.hits]
 
-    async def _scan_search(self, query: str, *, limit: int) -> SearchResponse:
+    async def _scan_search(self, query: str, *, limit: int) -> tuple[SearchResponse, list[str]]:
         needle = query.lower()
-        hits: list[SearchHit] = []
+        found: list[tuple[SearchHit, str]] = []
         # Snapshot before iterating: every step below `await`s (read_note),
         # and the vault watcher can mutate the engine's catalog dict
         # concurrently between those awaits (external edits land while a
@@ -477,26 +487,27 @@ class EngineVaultService:
             idx = haystack.find(needle)
             start = max(0, idx - 20)
             snippet = note.body[start : start + len(query) + 40].strip()
-            hits.append(
-                SearchHit(
-                    permalink=note.permalink or note.path,
-                    title=note.title,
-                    snippet=snippet,
-                    score=1.0 if needle in note.title.lower() else 0.5,
-                    matched=["text"],
-                )
+            hit = SearchHit(
+                permalink=note.permalink or note.path,
+                title=note.title,
+                snippet=snippet,
+                score=1.0 if needle in note.title.lower() else 0.5,
+                matched=["text"],
             )
-        hits.sort(key=lambda h: h.score, reverse=True)
+            found.append((hit, note.path))
+        found.sort(key=lambda item: item[0].score, reverse=True)
+        found = found[:limit]
         # No index open means no full-text ranking and no vectors at all —
         # a plain substring walk. That is a degraded answer to a hybrid
         # question, so it says so rather than passing itself off as search.
-        return SearchResponse(
-            hits=hits[:limit],
+        response = SearchResponse(
+            hits=[hit for hit, _ in found],
             mode="hybrid",
             effective_mode="scan",
             degraded=True,
             degraded_reason="no index open for this vault — substring scan only",
         )
+        return response, [path for _, path in found]
 
     async def read(self, permalink: str) -> NoteRecord:
         try:
@@ -586,7 +597,7 @@ class EngineVaultService:
         type: str = "note",  # noqa: A002 - matches the vault-format field name
         tags: list[str] | None = None,
     ) -> NoteRecord:
-        relative = note_path_for(title, existing_folder(self._engine, folder))
+        relative = self._free_path_for(title, existing_folder(self._engine, folder))
         frontmatter: dict[str, Any] = {"type": type}
         if tags is not None:
             frontmatter["tags"] = list(tags)
@@ -603,6 +614,28 @@ class EngineVaultService:
             raise VaultServiceError(str(exc)) from exc
         assert result.note is not None  # write_note always returns a note
         return _note_to_record(result.note)
+
+    def _free_path_for(self, title: str, folder: str) -> str:
+        """Where a new note titled ``title`` goes.
+
+        "C#" and "C++" share the name ``c.md``, and every title without a
+        Latin letter shares ``note.md``: such a note gets the next free name
+        (issue #1381). A name that a note of the same title has is returned
+        as it is, for the write to refuse: that is the note to edit.
+        """
+        relative = note_path_for(title, folder)
+        stem = relative.removesuffix(".md")
+        wanted = " ".join(title.split()).casefold()
+        number = 2
+        while True:
+            try:
+                entry = self._engine.catalog.get(self._engine.normalize_path(relative))
+            except InvalidPathError:
+                return relative  # for the write to refuse
+            if entry is None or " ".join(entry.title.split()).casefold() == wanted:
+                return relative
+            relative = f"{stem}-{number}.md"
+            number += 1
 
     async def captured_before(self, delivery: str) -> bool:
         """Whether the capture of ``delivery`` was made in this vault, also
@@ -912,15 +945,20 @@ class EngineVaultService:
         return True
 
     async def list_notes(self, *, folder: str = "") -> list[NoteSummary]:
+        return [summary for _, summary in self.listed(folder=folder)]
+
+    def listed(self, *, folder: str = "") -> list[tuple[str, NoteSummary]]:
+        """Each note of ``folder`` with its path, which tells two files that
+        carry the same permalink apart (issue #1349)."""
         folder = existing_folder(self._engine, folder)
-        summaries: list[NoteSummary] = []
+        summaries: list[tuple[str, NoteSummary]] = []
         for entry in list(self._engine.catalog.values()):
             if folder and _folder_of(entry.path) != folder:
                 continue
             if entry.meta:
                 continue
-            summaries.append(_note_to_summary(entry))
-        summaries.sort(key=lambda s: s.permalink)
+            summaries.append((entry.path, _note_to_summary(entry)))
+        summaries.sort(key=lambda item: (item[1].permalink, item[0]))
         return summaries
 
     async def recent_activity(self, *, limit: int = 10) -> list[NoteSummary]:
