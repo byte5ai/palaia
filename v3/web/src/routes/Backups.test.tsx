@@ -683,7 +683,7 @@ describe("Backups: memories in git (issue 438)", () => {
     ).toBeInTheDocument();
   });
 
-  it("stops pushing a memory", async () => {
+  it("asks before it stops copying a memory, and says that the token goes too (#1375)", async () => {
     vi.spyOn(api, "listBackupTargets").mockResolvedValue({ targets: [], schedule: null });
     vi.spyOn(api, "listVaultRemotes").mockResolvedValue({ vaults: [PUSHED] });
     const remove = vi
@@ -693,6 +693,11 @@ describe("Backups: memories in git (issue 438)", () => {
     mount();
 
     fireEvent.click(await screen.findByRole("button", { name: /stop copying work/i }));
+    const dialog = await screen.findByRole("dialog", { name: /work/ });
+    expect(dialog).toHaveTextContent(/token/i);
+    expect(remove).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /stop copying/i }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("work"));
   });
 
