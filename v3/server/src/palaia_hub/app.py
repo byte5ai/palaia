@@ -87,7 +87,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
-from .i18n import LocaleMiddleware, Text
+from .i18n import LocaleMiddleware, Text, define_messages
 from .import_api import build_import_router
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -99,6 +99,7 @@ from .market import (
     build_market_router,
     wire_market_index_updates,
 )
+from .market.supervisor_client import control_dir_from_env
 from .mcpb import build_mcpb_router
 from .memory_services import MemoryServices, inbox_event_hook
 from .memory_use import MemoryWatch, build_memory_use_router
@@ -119,10 +120,14 @@ from .oauth import (
 from .oauth.login import SESSION_COOKIE
 from .oauth.verifier import build_hub_auth
 from .security import (
+    NETWORKS_NAME,
+    AddonNetworks,
+    AddonOriginMiddleware,
     CrossSiteRequestGuard,
     SecurityHeadersMiddleware,
     WebSocketTickets,
     build_ws_ticket_router,
+    configured_names,
 )
 from .setup_api import build_setup_router
 from .startup import PROBLEM_PAGES as STARTUP_PROBLEM_PAGES
@@ -235,6 +240,18 @@ def _secret_users(
     return users
 
 
+_USERS = define_messages(
+    "hands_work_to",
+    {
+        "en": {"automation": "automation {name}", "rule": "Telegram rule {bot}/{chat}"},
+        "de": {"automation": "Automation {name}", "rule": "Telegram-Regel {bot}/{chat}"},
+        "es": {"automation": "automatización {name}", "rule": "regla de Telegram {bot}/{chat}"},
+        "fr": {"automation": "automatisation {name}", "rule": "règle Telegram {bot}/{chat}"},
+        "it": {"automation": "automazione {name}", "rule": "regola di Telegram {bot}/{chat}"},
+    },
+)
+
+
 def _hands_work_to(
     kind: Literal["target", "agent"],
     name: str,
@@ -242,7 +259,7 @@ def _hands_work_to(
     telegram_runtime: TelegramRuntime | None,
 ) -> list[str]:
     """Who hands work to the agent target (issue #1103) or the palaia agent
-    (issue #1392) ``name``, one line each."""
+    (issue #1392) ``name``, one line each, in the reader's language."""
     users: list[str] = []
     if automation_store is not None:
         for automation in automation_store.list_info():
@@ -255,13 +272,13 @@ def _hands_work_to(
                 else None
             )
             if action.kind == kind and used == name:
-                users.append(f"automation {automation.name!r}")
+                users.append(_USERS("automation", name=automation.name))
     if telegram_runtime is not None:
         for route in telegram_runtime.service.routes.routes:
             destination = route.destination
             used_here = [destination.target] if kind == "target" else destination.agents or []
             if destination.kind == kind and name in used_here:
-                users.append(f"Telegram rule {route.bot}/{route.chat}")
+                users.append(_USERS("rule", bot=route.bot, chat=route.chat))
     return users
 
 
@@ -1033,11 +1050,12 @@ def create_app(
     # the OUTERMOST layer, so these are added innermost-first:
     #
     #   security headers  <- outermost, sees every response including 401s
-    #     cloud entry
-    #       failed-attempt limiter
-    #         admin session gate
-    #           cross-site guard
-    #             the app's own routes            <- innermost
+    #     add-on origin
+    #       cloud entry
+    #         failed-attempt limiter
+    #           admin session gate
+    #             cross-site guard
+    #               the app's own routes          <- innermost
     #
     # Issue #587: the cross-site guard refuses every change under `/api/*`
     # that another site's page could send through the owner's browser, in
@@ -1066,7 +1084,7 @@ def create_app(
     # Issue #493: every WebSocket under `/api/*` opens only with a one-time
     # ticket from `POST /api/ws-tickets`, spent by the cross-site guard.
     ws_tickets = WebSocketTickets()
-    app.add_middleware(CrossSiteRequestGuard, tickets=ws_tickets)
+    app.add_middleware(CrossSiteRequestGuard, tickets=ws_tickets, names=configured_names(config))
     if admin_session_enforced:
         app.add_middleware(
             AdminSessionMiddleware,
@@ -1089,6 +1107,11 @@ def create_app(
     # access is on. Outside the limiter and the gate: a refused cloud request
     # needs neither.
     app.add_middleware(CloudEntryMiddleware, mode=config.mode)
+    # Issue #1450: nothing that runs on an add-on network opens the hub, on
+    # either door and in every mode.
+    app.add_middleware(
+        AddonOriginMiddleware, networks=AddonNetworks(control_dir_from_env() / NETWORKS_NAME)
+    )
     # SPEC-502 deliverable #2: the browser-hardening headers, outermost so
     # they are on every response — including the ones the two middlewares
     # above generate themselves, which are exactly the responses an attacker

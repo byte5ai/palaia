@@ -17,7 +17,7 @@ TEMPLATE = Path(__file__).resolve().parents[3] / "deploy" / "nginx.conf.template
 def _blocks() -> tuple[str, dict[str, str]]:
     """(server-level text outside any location, {location header: body})."""
     text = TEMPLATE.read_text(encoding="utf-8")
-    server = text[text.index("server {") : text.index("listen ${CLOUD_LISTEN};")]
+    server = text[text.index("server {") : text.index("listen ${TUNNEL_LISTEN};")]
     locations: dict[str, str] = {}
     outside = []
     depth = 0
@@ -293,7 +293,7 @@ def _gateway_location(block: str) -> str:
 
 def _private_block() -> str:
     text = TEMPLATE.read_text(encoding="utf-8")
-    return text[: text.index("listen ${CLOUD_LISTEN};")]
+    return text[: text.index("listen ${TUNNEL_LISTEN};")]
 
 
 @pytest.mark.parametrize("path", ["/gateway/v1/forward", "/gateway/v1/config", "/gateway"])
@@ -328,19 +328,41 @@ def test_the_gateway_streams_and_allows_the_largest_credential_limit(door: str) 
         assert 'proxy_set_header X-Palaia-Entry "";' in body
 
 
-def test_the_cloud_entry_tells_the_hub_who_is_calling() -> None:
-    """Every request at the cloud entry comes from the local tunnel through
-    Docker's bridge: without the real address from X-Forwarded-For, all public
-    callers would share one failed-sign-in bucket and one caller could lock
-    everyone out. Only local hops are trusted; the private door trusts none."""
-    cloud = _cloud_block()
-    assert "real_ip_header X-Forwarded-For;" in cloud
-    assert "real_ip_recursive on;" in cloud
-    trusted = set(re.findall(r"set_real_ip_from (\S+);", cloud))
-    assert trusted == {"127.0.0.0/8", "::1", "172.16.0.0/12"}
+def _trusted_hops(block: str) -> set[str]:
+    assert "real_ip_header X-Forwarded-For;" in block
+    assert "real_ip_recursive on;" in block
+    return set(re.findall(r"set_real_ip_from (\S+);", block))
+
+
+def _tunnel_block() -> str:
     text = TEMPLATE.read_text(encoding="utf-8")
-    private = text[: text.index("listen ${CLOUD_LISTEN};")]
-    assert "set_real_ip_from" not in private
+    start = text.index("listen ${TUNNEL_LISTEN};")
+    return text[start : text.index("listen ${CLOUD_LISTEN};")]
+
+
+def test_each_door_believes_only_its_own_local_hops() -> None:
+    """The hub counts failed sign-ins per caller. A door takes the caller from
+    X-Forwarded-For only when a local hop connected to it: on the private door
+    that is loopback alone, because Docker's gateway may be anybody there
+    (issue #1449)."""
+    text = TEMPLATE.read_text(encoding="utf-8")
+    private = text[: text.index("listen ${TUNNEL_LISTEN};")]
+    assert _trusted_hops(private) == {"127.0.0.0/8", "::1"}
+    assert _trusted_hops(_tunnel_block()) == {"127.0.0.0/8", "${TUNNEL_HOP}"}
+    assert _trusted_hops(_cloud_block()) == {"127.0.0.0/8", "::1", "172.16.0.0/12"}
+
+
+def test_every_proxied_location_names_the_peer_of_the_connection() -> None:
+    """Issue #1450: the hub decides by it who may open palaia at all, and
+    nginx sets it over whatever the caller sent."""
+    text = TEMPLATE.read_text(encoding="utf-8")
+    locations = re.findall(r"^        location .+? \{\n(.*?)^        \}", text, re.M | re.S)
+    proxied = [body for body in locations if "proxy_pass" in body]
+    assert len(proxied) == 7
+    for body in proxied:
+        assert re.search(
+            r"proxy_set_header X-Palaia-Peer \$(palaia_peer|realip_remote_addr);", body
+        ), body
 
 
 ENTRYPOINT = TEMPLATE.parent / "entrypoint.sh"
@@ -373,6 +395,40 @@ def test_on_the_host_network_the_cloud_entry_listens_on_loopback_only() -> None:
     assert _listen_address({"PALAIA_CLOUD_BIND": "127.0.0.1", "CLOUD_PORT": "9422"}) == (
         "127.0.0.1:9422"
     )
+
+
+def _tunnel_settings(tmp_path: Path, routes: str, env: dict[str, str]) -> tuple[str, str]:
+    """TUNNEL_LISTEN and TUNNEL_HOP as entrypoint.sh computes them."""
+    table = tmp_path / "route"
+    table.write_text(routes, encoding="utf-8")
+    text = ENTRYPOINT.read_text(encoding="utf-8")
+    block = text[text.index(': "${PUBLIC_PORT:=8420}"') : text.index("export PUBLIC_PORT")]
+    result = subprocess.run(  # noqa: S603 - fixed argv, the script's own text
+        ["bash", "-c", f'set -euo pipefail\n{block}\necho "$TUNNEL_LISTEN $TUNNEL_HOP"'],  # noqa: S607
+        env={"PATH": "/usr/bin:/bin", "ROUTE_TABLE": str(table), **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    listen, hop = result.stdout.split()
+    return listen, hop
+
+
+ROUTES = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+    "eth0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+    "eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\n"
+)
+
+
+def test_the_tunnel_door_knows_the_gateway_of_its_bridge(tmp_path: Path) -> None:
+    assert _tunnel_settings(tmp_path, ROUTES, {}) == ("8423", "172.17.0.1")
+    assert _tunnel_settings(tmp_path, "", {}) == ("8423", "127.0.0.1")
+
+
+def test_on_the_host_network_the_tunnel_door_takes_no_port(tmp_path: Path) -> None:
+    listen, _ = _tunnel_settings(tmp_path, ROUTES, {"PALAIA_CLOUD_BIND": "127.0.0.1"})
+    assert listen.startswith("unix:")
 
 
 def test_every_template_variable_is_rendered_by_the_entrypoint() -> None:
@@ -423,7 +479,8 @@ def test_the_access_log_keeps_no_query() -> None:
         if not line.strip().startswith("#")
     )
     access_logs = re.findall(r"^\s*access_log\s+([^;]+);", text, flags=re.MULTILINE)
-    assert access_logs == ["/dev/stdout palaia_no_query"]
+    # The tunnel door logs nothing: the private door behind it does.
+    assert access_logs == ["/dev/stdout palaia_no_query", "off"]
     fmt = text[text.index("log_format palaia_no_query") :]
     fmt = fmt[: fmt.index(";")]
     for whole in (

@@ -46,6 +46,7 @@ from ..netroute.common import (
     GATEWAY_PORT,
     GATEWAY_VOLUME,
 )
+from ..security.addon_origin import AddonNetwork
 from .docker_api import DockerAPIError, DockerEngine
 from .policy import (
     ADDON_LABEL,
@@ -281,11 +282,14 @@ class AddonSupervisor:
         hub_on_daemon_network: bool = False,
         supervisor_image: str | None = None,
         own_ids: Callable[[], list[str]] = own_container_ids,
+        on_networks: Callable[[list[AddonNetwork]], None] | None = None,
     ) -> None:
         """``supervisor_image`` (``PALAIA_SUPERVISOR_IMAGE``) names the image
         the route gateway runs where the supervisor cannot find its own
         container on the daemon it drives (Umbrel: a daemon of its own).
-        ``own_ids`` lists the candidates for its own container id."""
+        ``own_ids`` lists the candidates for its own container id.
+        ``on_networks`` is told every network of the supervisor's, whenever
+        one was added or removed and before a container starts on a new one."""
         if hub_container and hub_on_daemon_network:
             raise ValueError("name the hub container or declare its network, not both")
         self.engine = engine
@@ -293,6 +297,8 @@ class AddonSupervisor:
         self.hub_on_daemon_network = hub_on_daemon_network
         self.supervisor_image = supervisor_image or None
         self._own_ids = own_ids
+        self._on_networks = on_networks
+        self._networks_lock = asyncio.Lock()
         self._own_image: str | None = None
         # The gateway, and joining it to a network or leaving one, one at a
         # time: a gateway created meanwhile joins exactly the routed networks.
@@ -315,6 +321,48 @@ class AddonSupervisor:
         self._daemon = await self.engine.negotiate()
         await self.attach_hub()
         await self._sweep_job_networks()
+        await self._report_networks()
+
+    # -------------------------------------------------------- networks
+
+    async def _report_networks(self) -> None:
+        """Tell :attr:`_on_networks` which networks there are now.
+
+        Docker is asked each time, one report after the other, so the last
+        report is never older than the last change.
+        """
+        if self._on_networks is None:
+            return
+        async with self._networks_lock:
+            found: list[AddonNetwork] = []
+            for item in await self.engine.list_networks(label=f"{MANAGED_LABEL}={MANAGED_VALUE}"):
+                if not is_managed(item.get("Labels")):
+                    continue
+                for entry in (item.get("IPAM") or {}).get("Config") or []:
+                    if entry.get("Subnet"):
+                        found.append(
+                            AddonNetwork(
+                                subnet=str(entry["Subnet"]), gateway=str(entry.get("Gateway") or "")
+                            )
+                        )
+            self._on_networks(found)
+
+    async def _create_network(self, body: dict[str, Any]) -> None:
+        await self.engine.create_network(body)
+        try:
+            await self._report_networks()
+        except Exception:
+            # Nothing may start on a network the hub was not told about, and
+            # the next attempt must not find this one already there.
+            await self.engine.remove_network(str(body["Name"]))
+            raise
+
+    async def _remove_network(self, name: str) -> None:
+        await self.engine.remove_network(name)
+        try:
+            await self._report_networks()
+        except (DockerAPIError, OSError) as exc:
+            logger.warning("could not report that the network %s is gone: %s", name, exc)
 
     # ------------------------------------------------------------- hub
 
@@ -417,7 +465,7 @@ class AddonSupervisor:
         name = network_name(key)
         existing = await self.engine.inspect_network(name)
         if existing is None:
-            await self.engine.create_network(network_create_body(key))
+            await self._create_network(network_create_body(key))
             return
         if not is_managed(existing.get("Labels"), key):
             raise PolicyError(f"a network named {name} exists and palaia did not create it.")
@@ -427,7 +475,7 @@ class AddonSupervisor:
     async def _ensure_egress(self) -> None:
         existing = await self.engine.inspect_network(EGRESS_NETWORK)
         if existing is None:
-            await self.engine.create_network(egress_network_create_body())
+            await self._create_network(egress_network_create_body())
         elif not is_managed(existing.get("Labels")):
             raise PolicyError(
                 f"a network named {EGRESS_NETWORK} exists and palaia did not create it."
@@ -451,7 +499,7 @@ class AddonSupervisor:
             if existing is None or not is_managed(existing.get("Labels")):
                 return
             try:
-                await self.engine.remove_network(EGRESS_NETWORK)
+                await self._remove_network(EGRESS_NETWORK)
             except DockerAPIError as exc:
                 # Cleanup only: the add-on itself is gone either way.
                 logger.warning("could not remove %s: %s", EGRESS_NETWORK, exc)
@@ -686,7 +734,7 @@ class AddonSupervisor:
                 # hub never is).
                 for container_id in network.get("Containers") or {}:
                     await self.engine.disconnect_network(network_name(key), str(container_id))
-                await self.engine.remove_network(network_name(key))
+                await self._remove_network(network_name(key))
             await self._release_egress()
             if data is not None and is_managed(data.get("Labels"), key):
                 await self.engine.remove_volume(volume_name(key))
@@ -848,7 +896,7 @@ class AddonSupervisor:
         network: str | None = None
         if spec.route is not None:
             network = job_network_name(key, token)
-            await self.engine.create_network(job_network_create_body(key, token))
+            await self._create_network(job_network_create_body(key, token))
         try:
             if network is not None:
                 await self._join_gateway(network)
@@ -897,7 +945,7 @@ class AddonSupervisor:
                 return
             for container_id in existing.get("Containers") or {}:
                 await self.engine.disconnect_network(network, str(container_id))
-            await self.engine.remove_network(network)
+            await self._remove_network(network)
         except DockerAPIError as exc:
             logger.warning("could not remove %s: %s", network, exc)
 
@@ -1004,7 +1052,7 @@ class AddonSupervisor:
     async def _ensure_gateway_network(self) -> None:
         existing = await self.engine.inspect_network(GATEWAY_NETWORK)
         if existing is None:
-            await self.engine.create_network(gateway_network_create_body())
+            await self._create_network(gateway_network_create_body())
         elif not is_gateway(existing.get("Labels")):
             raise PolicyError(
                 f"a network named {GATEWAY_NETWORK} exists and palaia did not create it."
@@ -1094,7 +1142,7 @@ class AddonSupervisor:
         if network is not None and is_gateway(network.get("Labels")):
             for container_id in network.get("Containers") or {}:
                 await self.engine.disconnect_network(GATEWAY_NETWORK, str(container_id))
-            await self.engine.remove_network(GATEWAY_NETWORK)
+            await self._remove_network(GATEWAY_NETWORK)
 
     async def _gateway_status(self) -> RouteGatewayStatus:
         gateway = await self._gateway(strict=True)

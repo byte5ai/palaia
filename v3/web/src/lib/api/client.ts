@@ -11,6 +11,7 @@
  */
 
 import { browserLocale } from "../i18n";
+import { reportUnknownAddress } from "../unknownAddress";
 import type { components, paths } from "./schema.gen";
 
 export type HealthResponse =
@@ -39,8 +40,9 @@ export type SetupStatus = Omit<
   "consolidation_unanswered" | "cloud_port_commands"
 > & {
   /** Docker Desktop, started without the port a tunnel needs: what starts
-   * palaia again with it (issue 1395). Absent on an older hub. */
-  cloud_port_commands?: string | null;
+   * palaia again with it (issue 1395), as steps, each only once the one before
+   * worked. Absent on an older hub. */
+  cloud_port_commands?: string[] | null;
   /** SPEC-702: the memories whose consolidation nobody answered yet (mode
    * "unset"). Setup cannot finish while this is not empty. Absent on a hub
    * that does not know consolidation: that setup has no such step. */
@@ -1168,7 +1170,8 @@ export type DeliveryStatus =
   | "delivered"
   | "dead"
   | "condition_not_matched"
-  | "unclear";
+  | "unclear"
+  | "not_run";
 
 export interface DeliveryLogEntry {
   id: number;
@@ -2242,6 +2245,11 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+function detailOf(body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" ? detail : "";
+}
+
 function signInUrlFrom(body: unknown): string | null {
   if (typeof body !== "object" || body === null) return null;
   const candidate = (body as { sign_in_url?: unknown }).sign_in_url;
@@ -2261,6 +2269,9 @@ async function failWith(path: string, response: Response): Promise<never> {
     const signInUrl = signInUrlFrom(body);
     if (signInUrl) redirectToSignIn(signInUrl);
   }
+  // Every call fails alike at an address palaia does not know, so the whole
+  // page says what to do (`components/UnknownAddress.tsx`).
+  if (response.status === 421) reportUnknownAddress(detailOf(body));
   throw new ApiError(path, response.status, body);
 }
 

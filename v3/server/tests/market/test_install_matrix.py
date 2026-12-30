@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from palaia_hub.config import load_config
+from palaia_hub.market import install as install_module
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.state import faults
 from palaia_hub.state.harness import Scenario, run_matrix
@@ -251,6 +252,12 @@ class _Hubs:
             return state
 
         return observe
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_for_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing answers at v2's path: each update of the matrix would wait."""
+    monkeypatch.setattr(install_module, "CONNECT_WAIT_SECONDS", 0.0)
 
 
 async def _started(production: ProductionApp) -> None:

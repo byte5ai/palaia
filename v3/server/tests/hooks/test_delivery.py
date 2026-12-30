@@ -174,3 +174,46 @@ async def test_an_address_that_starts_to_fail_is_marked_and_told_once(
     await dispatcher.deliver_due()
     await dispatcher.aclose()
     assert outbox.failure_of(hook.id) is None
+
+
+@pytest.mark.anyio
+async def test_an_address_switched_off_while_an_event_waits_does_not_fail(
+    tmp_path: Path, local_receiver: LocalReceiver
+) -> None:
+    """Issue #1436: it was shown as failing, and its next real failure was
+    told to nobody."""
+    store = HookStore(tmp_path)
+    path = tmp_path / "outbox.sqlite3"
+    outbox = HookOutbox(path)
+    notes: list[str] = []
+
+    def build(box: HookOutbox) -> HookDispatcher:
+        return HookDispatcher(
+            store, box, max_attempts=1, notify=lambda title, body: notes.append(str(title))
+        )
+
+    dispatcher = build(outbox)
+    hook = store.create(local_receiver.url).info
+    dispatcher.on_event(Envelope(event="hub.started", data={}, origin="hub"))
+    store.set_enabled(hook.id, False)
+    await dispatcher.deliver_due()
+    assert outbox.failure_of(hook.id) is None
+    [dropped] = outbox.list_dead_letters(hook.id)
+    assert dropped.status == "not_run" and "switched off" in dropped.last_error
+
+    # As 3.1.0-rc9 stored the same ending.
+    outbox.mark_dead(dropped.id, error=dropped.last_error)
+    assert outbox.failure_of(hook.id) is not None
+    outbox.close()
+    outbox = HookOutbox(path)
+    assert outbox.failure_of(hook.id) is None
+    await dispatcher.aclose()
+
+    dispatcher = build(outbox)
+    store.set_enabled(hook.id, True)
+    local_receiver.status_code = 500
+    dispatcher.on_event(Envelope(event="hub.started", data={}, origin="hub"))
+    await dispatcher.deliver_due()
+    await dispatcher.aclose()
+    assert "500" in (outbox.failure_of(hook.id) or "")
+    assert len(notes) == 1

@@ -77,7 +77,10 @@ All importers:
   exported again under another name. It is then recognised by its title and
   `import.content_digest`: a note of the same source with both, which no other
   item of the run is recognised as, is the note it was imported as (issue
-  #1339). Two notes that say the same and are both in the source both come in.
+  #1339). A creation time the source states, or tags, that differ from that
+  note's make it another note, which comes in (issue #1421). When neither the
+  time nor the tags agree or differ, because one side has none, the item is
+  reported as a possible duplicate and not written. Two notes that say the same and are both in the source both come in.
   A capture the curator filed and deleted is found the same
   way, in the vault's history, but its content is not compared: an edit in
   the source since is reported as `already-imported` too. Nor is an item

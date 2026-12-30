@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from palaia_hub.app import _hands_work_to
+from palaia_hub.i18n import use_locale
 from palaia_hub.targets.service import TargetService
 from palaia_hub.targets.store import parse_target
 from palaia_hub.telegram.models import (
@@ -347,6 +348,26 @@ async def test_a_call_that_fails_later_is_shown_told_and_answered(tmp_path: Path
     await targets.aclose()
 
 
+@pytest.mark.anyio
+async def test_a_second_outage_is_told_also_for_a_target_without_answers(tmp_path: Path) -> None:
+    """Issue #1435: only an answer ended an outage, and this kind sends none."""
+    answers = iter([httpx.Response(code) for code in (401, 204, 401)])
+    targets, _ = target_service(tmp_path, lambda _: next(answers))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+    notes: list[str] = []
+    telegram.notify = lambda title, body: notes.append(str(title))
+
+    told = []
+    for number in (1, 2, 3):
+        await telegram.handle_update("ops", _update(number, "deploy", number))
+        await _settle(targets)
+        told.append(len(notes))
+
+    assert told == [1, 1, 2]
+    await targets.aclose()
+
+
 # ------------------------------------------------------ users and warnings
 
 
@@ -357,6 +378,16 @@ def test_a_target_in_use_by_a_telegram_rule_names_it(tmp_path: Path) -> None:
 
     assert _hands_work_to("target", "n8n", None, runtime) == [f"Telegram rule ops/{CHAT}"]
     assert _hands_work_to("target", "other", None, runtime) == []
+    automations: Any = SimpleNamespace(
+        list_info=lambda: [
+            SimpleNamespace(name="Nightly", action=SimpleNamespace(kind="target", target="n8n"))
+        ]
+    )
+    with use_locale("de"):
+        assert _hands_work_to("target", "n8n", automations, runtime) == [
+            "Automation Nightly",
+            f"Telegram-Regel ops/{CHAT}",
+        ]
 
 
 def test_a_rule_to_a_missing_target_is_warned_about_at_startup(tmp_path: Path) -> None:

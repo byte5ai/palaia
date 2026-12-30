@@ -479,7 +479,12 @@ class ProposalApplier:
         """Read a note the plan writes; refuse one changed behind its back."""
         note = await self._engine.read_note(reference)
         expected = self._known.get(reference) or self._known.get(note.permalink or "")
-        if expected is not None and note.checksum != expected:
+        if (
+            expected is not None
+            and note.checksum != expected
+            # An earlier step's move updates the links in this one (#1423).
+            and await self._engine.text_before_link_updates(note.path, expected) is None
+        ):
             raise ChecksumConflictError(
                 f"{reference} changed after this proposal was made; it is not written"
             )

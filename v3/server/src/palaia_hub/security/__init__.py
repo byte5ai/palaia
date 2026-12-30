@@ -1,6 +1,6 @@
 """Cross-cutting security machinery (SPEC-502).
 
-Six small modules, each the single place one hardening rule is written
+Small modules, each the single place one hardening rule is written
 down so no caller re-derives it:
 
 * :mod:`palaia_hub.security.files` — the on-disk posture every store shares
@@ -8,12 +8,16 @@ down so no caller re-derives it:
 * :mod:`palaia_hub.security.headers` — the response headers the browser
   surfaces answer with (content security policy, sniffing, referrer,
   framing, and HSTS where the hub is reachable over TLS).
+* :mod:`palaia_hub.security.addon_origin` — requests that come from an
+  add-on's own network, which the hub refuses.
 * :mod:`palaia_hub.security.client_ip` — who a request is *from*, which the
   failed-attempt limiter keys on and which a reverse proxy in front of the
   hub otherwise flattens to one address.
 * :mod:`palaia_hub.security.cross_site` — the changes under ``/api/*`` that
   another site's page could make through the owner's browser, refused in
   every mode (issue #587).
+* :mod:`palaia_hub.security.own_address` — the addresses palaia answers at
+  where no sign-in is asked for (issue #1447).
 * :mod:`palaia_hub.security.cookies` — the cookies a request carries, read
   by the admin gate and by the limiter that counts its refusals.
 * :mod:`palaia_hub.security.ws_tickets` — the one-time tickets a WebSocket
@@ -26,6 +30,7 @@ resources.
 
 from __future__ import annotations
 
+from .addon_origin import NETWORKS_NAME, AddonNetworks, AddonOriginMiddleware
 from .client_ip import client_ip_for_scope
 from .cookies import request_cookies
 from .cross_site import CrossSiteRequestGuard
@@ -43,19 +48,24 @@ from .headers import (
     OAUTH_PAGE_CSP,
     SecurityHeadersMiddleware,
 )
+from .own_address import configured_names
 from .ws_tickets import WebSocketTickets, build_ws_ticket_router
 
 __all__ = [
     "DASHBOARD_CSP",
     "DIR_MODE",
     "FILE_MODE",
+    "NETWORKS_NAME",
     "OAUTH_PAGE_CSP",
     "SQLITE_SIBLING_SUFFIXES",
+    "AddonNetworks",
+    "AddonOriginMiddleware",
     "CrossSiteRequestGuard",
     "SecurityHeadersMiddleware",
     "WebSocketTickets",
     "build_ws_ticket_router",
     "client_ip_for_scope",
+    "configured_names",
     "enforce_private_mode",
     "harden_directory",
     "harden_file",

@@ -191,6 +191,8 @@ def test_hub_port_is_bound_to_the_tailnet_address_only() -> None:
     its other two ports to loopback only (for a tunnel on the server)."""
     installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
     assert '-p "${BIND_ADDR}:${PORT}:8420"' in installer
+    # The tunnel door (#1449), or the whole hub on an image from before it.
+    assert 'LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8423"' in installer
     assert 'LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8420"' in installer
     assert '-p "127.0.0.1:${CLOUD_PORT}:8422"' in installer
     assert '-p "${PORT}:8420"' not in installer
@@ -198,7 +200,7 @@ def test_hub_port_is_bound_to_the_tailnet_address_only() -> None:
     # every address.
     assert 'HTTP_PUBLISH="-p ${BIND_ADDR}:80:8420"' in installer
     published = re.findall(r'-p "?([^\s"]+:84\d\d)\b', installer)
-    assert len(published) == 4, published
+    assert len(published) == 5, published
     for spec in published:
         assert spec.startswith(("${BIND_ADDR}:", "127.0.0.1:")), spec
     # The firewall the securing switches on lets in the tailscale interface

@@ -129,6 +129,8 @@ class _Pending:
     detail: str
     inputs: list[UntrustedInput] = field(default_factory=list)
     asking: AskingChat | None = None
+    #: The earlier messages of that chat folded into this run (issue #1437).
+    folded: list[AskingChat] = field(default_factory=list)
     reply_hint: str = ""
     test: bool = False
     done: asyncio.Future[TestOutcome] | None = None
@@ -392,22 +394,26 @@ class AgentService:
                 await self._clear_inbox(agent.name, strict=True)
             # The handle first: when it cannot be had, nothing changed yet.
             await self._sync_handle(agent, strict=True)
+            counted_from = self._counts_from(previous) if previous is not None else None
             self.store.put(agent)
-            try:
-                await self._mount(agent)
-            except Exception as exc:
-                if previous is None:
-                    self.store.delete(agent.name)
-                else:
-                    self.store.put(previous)
-                await self._sync_handle(previous, name=agent.name)
-                raise AgentError(T("mount_failed", error=exc)) from exc
             if previous is not None and (
                 (agent.enabled and not previous.enabled)
                 or agent.triggers.schedule != previous.triggers.schedule
                 or agent.timezone != previous.timezone
             ):
+                # Before anything is awaited: a scheduler pass during the
+                # mount already sees the new schedule (issue #1438).
                 self._count_from_now(agent.name)
+            try:
+                await self._mount(agent)
+            except Exception as exc:
+                if previous is None or counted_from is None:
+                    self.store.delete(agent.name)
+                else:
+                    self.store.put(previous)
+                    self.journal.set_last_fired(agent.name, counted_from)
+                await self._sync_handle(previous, name=agent.name)
+                raise AgentError(T("mount_failed", error=exc)) from exc
         self._emit("agent.saved", {"agent": agent.name})
         return agent
 
@@ -727,17 +733,17 @@ class AgentService:
             if pending.test:
                 raise AgentError(T("busy_dry_run", name=name))
             for waiting in queue.pending:
-                same_chat = (
+                if (
                     pending.kind == "message"
                     and waiting.kind == "message"
                     and waiting.asking is not None
                     and pending.asking is not None
                     and (waiting.asking.bot, waiting.asking.chat)
                     == (pending.asking.bot, pending.asking.chat)
-                )
-                if same_chat:
+                ):
                     waiting.inputs.extend(pending.inputs)
                     waiting.dropped += _trim_waiting(waiting.inputs)
+                    waiting.folded.append(waiting.asking)
                     waiting.asking = pending.asking
                     waiting.reply_hint = pending.reply_hint
                     return "collapsed"
@@ -871,9 +877,10 @@ class AgentService:
         return T.later("msg_limit", name=agent.name, count=agent.limits.max_runs_per_day)
 
     def _refuse_message(self, pending: _Pending, reason: Text) -> None:
-        """The Telegram message ``pending`` waited with starts no run."""
-        asking = pending.asking
-        if asking is not None and self.message_refused is not None:
+        """The Telegram messages ``pending`` waited with start no run."""
+        if pending.asking is None or self.message_refused is None:
+            return
+        for asking in (*pending.folded, pending.asking):
             self.message_refused(asking.bot, int(asking.chat), asking.message_id, reason)
 
     def _skip(self, agent: AgentDefinition, pending: _Pending, day: str) -> RunRecord:
@@ -1062,17 +1069,20 @@ class AgentService:
         run."""
         self.journal.set_last_fired(name, self._clock())
 
+    def _counts_from(self, agent: AgentDefinition) -> datetime:
+        """When ``agent``'s schedule last fired (or was made to
+        :meth:`_count_from_now`), else its creation."""
+        last = self.journal.last_fired(agent.name)
+        return last or datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
+
     def _due(self, agent: AgentDefinition, now: datetime) -> str | None:
         """The schedule that is due for ``agent`` now, if any.
 
-        Catch-up rule: measured from the last firing (or the agent's
-        creation, or :meth:`_count_from_now`), so slots missed while the hub was down fire **once**,
-        at the next look — never once per missed slot.
+        Catch-up rule: measured from :meth:`_counts_from`, so slots missed
+        while the hub was down fire **once**, at the next look — never once
+        per missed slot.
         """
-        last = self.journal.last_fired(agent.name)
-        if last is None:
-            created = datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
-            last = created
+        last = self._counts_from(agent)
         tz = self._zone(agent)
         for expression in agent.triggers.schedule:
             moment = CronSchedule.parse(expression).next_after(last, tz)

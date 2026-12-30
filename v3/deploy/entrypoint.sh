@@ -22,10 +22,26 @@ set -euo pipefail
 # reaches it, as on every other install path.
 : "${PALAIA_CLOUD_BIND:=}"
 CLOUD_LISTEN="${PALAIA_CLOUD_BIND:+${PALAIA_CLOUD_BIND}:}${CLOUD_PORT}"
-export PUBLIC_PORT CLOUD_PORT CLOUD_LISTEN PALAIA_HOST PALAIA_PORT
+# The tunnel door: the whole hub, for a tunnel on this server. The installer
+# publishes it on the server's loopback only. On the host network (where
+# PALAIA_CLOUD_BIND is set) a tunnel reaches the private door from loopback
+# itself, so this door takes no port of the machine there.
+: "${TUNNEL_PORT:=8423}"
+TUNNEL_LISTEN="${TUNNEL_PORT}"
+[ -z "$PALAIA_CLOUD_BIND" ] || TUNNEL_LISTEN="unix:/tmp/nginx/tunnel.sock"
+# Its one local hop: the gateway of Docker's bridge, this container's default
+# gateway (the kernel writes it as hex, last byte first).
+TUNNEL_HOP="$(awk '$2 == "00000000" && $3 != "00000000" { print $3; exit }' "${ROUTE_TABLE:-/proc/net/route}" 2>/dev/null || true)"
+if [ -n "$TUNNEL_HOP" ]; then
+    TUNNEL_HOP="$((16#${TUNNEL_HOP:6:2})).$((16#${TUNNEL_HOP:4:2})).$((16#${TUNNEL_HOP:2:2})).$((16#${TUNNEL_HOP:0:2}))"
+else
+    TUNNEL_HOP="127.0.0.1"
+fi
+export PUBLIC_PORT CLOUD_PORT CLOUD_LISTEN TUNNEL_LISTEN TUNNEL_HOP PALAIA_HOST PALAIA_PORT
 
+rm -f /tmp/nginx/tunnel.sock
 mkdir -p /tmp/nginx/body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi
-envsubst '${PUBLIC_PORT} ${CLOUD_LISTEN} ${PALAIA_HOST} ${PALAIA_PORT}' \
+envsubst '${PUBLIC_PORT} ${CLOUD_LISTEN} ${TUNNEL_LISTEN} ${TUNNEL_HOP} ${PALAIA_HOST} ${PALAIA_PORT}' \
     < /opt/palaia/nginx.conf.template > /tmp/nginx/nginx.conf
 
 pids=()

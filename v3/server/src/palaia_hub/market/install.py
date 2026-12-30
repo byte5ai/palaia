@@ -200,6 +200,9 @@ READY_TIMEOUT_SECONDS = 120.0
 #: installed, updated or started at that moment.
 ROUTE_WAIT_SECONDS = 2.0
 READY_POLL_SECONDS = 1.0
+#: How long an update or a settings change waits for the add-on that is ready
+#: to answer too; after that the health monitor connects it (#1442).
+CONNECT_WAIT_SECONDS = 5.0
 #: How much of an add-on's own output an error quotes when it stopped right
 #: after starting (issue #1210): its last lines, so the owner reads its reason.
 LAST_WORDS_LINES = 3
@@ -4017,6 +4020,7 @@ class InstallService:
                 "installed_ref": entry.source.value,
             },
         )
+        await self._connect_now(upstream_key)
         return await self._out(new_record)
 
     async def _check_restorable(self, record: InstalledAddonRecord, previous: AddonSpec) -> None:
@@ -4089,6 +4093,7 @@ class InstallService:
                 self.installed_store.put(record)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not put back the install record of %s", record.name)
+        await self._connect_now(key)
         return restored
 
     async def _put_upstream_back(
@@ -4196,6 +4201,23 @@ class InstallService:
         self.upstream_service.release(key)
         if key in self.upstream_service.configs:
             await self.upstream_service.probe(key)
+
+    async def _connect_now(self, key: str) -> None:
+        """Connect an add-on that was just started again (#1442), not only at
+        the health monitor's next pass: one that ran while its container was
+        replaced found it down. Never raises, the change itself is done."""
+        service = self.upstream_service
+        deadline = time.monotonic() + CONNECT_WAIT_SECONDS
+        try:
+            was_up = service.is_up(key)
+            while service.config(key).enabled and not service.is_held(key):
+                if (await service.probe(key)).up or time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(READY_POLL_SECONDS)
+            if service.is_up(key) != was_up:
+                await self.dynamic_gateway.refresh_upstreams([key])
+        except Exception:  # noqa: BLE001 - see above
+            logger.exception("could not connect %s after its change", key)
 
     # --------------------------------------------------------- settings
 
@@ -4624,6 +4646,8 @@ class InstallService:
                 "settings": change.changed,
             },
         )
+        if record.kind == "container":
+            await self._connect_now(record.upstream_key)
         return await self._out(record)
 
     async def uninstall(

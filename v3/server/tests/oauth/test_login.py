@@ -290,6 +290,9 @@ async def test_cloud_mode_sign_in_on_the_private_dashboard_gets_a_cookie_it_can_
     [
         "https://evil.test/steal",
         "//evil.test/steal",
+        "///evil.test/steal",
+        "/\\evil.test/steal",
+        "/\t/evil.test/steal",
         "/api/health",
         "/oauth/logout",
     ],

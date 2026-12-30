@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -228,6 +229,9 @@ class VaultWatcher:
                 stop_event=self._stop,
                 recursive=True,
                 yield_on_timeout=False,
+                # A folder palaia has no access to must not end the watching
+                # of all others (issue #1426).
+                ignore_permission_denied=True,
             ):
                 await queue.put(set(raw))
         finally:
@@ -407,12 +411,12 @@ class VaultWatcher:
         so the notes inside it are never reported individually. Expanding the
         directory is what keeps those notes from being missed.
         """
-        if not path.is_dir():
+        if not os.path.isdir(path):  # `Path.is_dir` raises without access
             return [path]
         if path.name in IGNORED_DIRS:
             self.stats.ignored += 1
             return []
-        return [child for child in sorted(path.rglob(f"*{NOTE_SUFFIX}")) if child.is_file()]
+        return [child for child in sorted(path.rglob(f"*{NOTE_SUFFIX}")) if os.path.isfile(child)]
 
     def _detect_moves(self, added: list[str], deleted: list[str]) -> list[ChangeEvent]:
         if not added or not deleted:

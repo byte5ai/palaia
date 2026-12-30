@@ -10,6 +10,34 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc10 — 2026-12-30
+
+- **Signing in works at the first try** after palaia signed you out on its own, also
+  when the sign-in page was open for days or in several tabs.
+- **palaia is better protected.** Without sign-in, the dashboard answers only at an IP
+  address, a name in your own network, a Tailscale name or an https address. If you
+  open it over plain http at a domain of your own, turn on sign-in, or list the name
+  under `dashboard.trusted_hosts` in `config.yaml`. The sign-in pages, Public mode
+  behind a tunnel and the add-ons' networks got stricter checks too.
+- **Import loses no notes:** two notes with the same title and text but other dates or
+  tags both come in, and a possible duplicate is listed by name. ZIPs with the same
+  name inside one ZIP keep all their files.
+- **Notes written at the same time** under one file name are all saved.
+- **Files added outside palaia are found by search**, also while palaia is writing. A
+  file palaia cannot read no longer blocks its memory, and `palaia doctor` names it.
+- **Tidying up can be undone after you moved a note**, and moving a note no longer makes
+  a run fail. A new time that already passed today waits for its next day.
+- **Automations and agents:** a webhook that was switched off is not shown as failing,
+  a second outage of an external agent is notified too, every waiting message says so
+  when its agent does not run, and a changed schedule never starts an agent at once.
+- **An updated add-on is available as soon as it answers**, not up to a minute later.
+- **The Claude Code channel renews its sign-in by itself** when palaia refuses it early.
+- **Docker Desktop:** palaia checks its ports before it stops the running version, and a
+  second palaia can use its own cloud port with `PALAIA_CLOUD_PORT`.
+- **Creating the owner account always signs you in**, and works with cloud mode set by
+  hand in `config.yaml`.
+- **The server log no longer holds the values of badly formed tool calls.**
+
 ## 3.1.0-rc9 — 2026-12-30
 
 - **What palaia shows in a chat is short and reads like the rest of palaia.** Tools

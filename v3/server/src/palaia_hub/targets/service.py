@@ -532,12 +532,15 @@ class TargetService:
         rule_limit: int | None,
         on_reply: Callable[[str], Awaitable[None]] | None = None,
         on_failure: Callable[[str | Text], Awaitable[None]] | None = None,
+        on_success: Callable[[], None] | None = None,
     ) -> HandOver:
         """A Telegram rule's call (issue #1103): made in the background and
         retried in memory; where the target can answer, its answer goes to
         ``on_reply``. A call that failed for good is told to ``on_failure``
-        with the reason (issue #1387). ``call_id`` names the update it hands over, so a
-        redelivered update is handed over once (also across a restart).
+        with the reason (issue #1387), every one that worked to
+        ``on_success``, answer or not (issue #1435). ``call_id`` names the update
+        it hands over, so a redelivered update is handed over once (also
+        across a restart).
 
         Whether the target takes it is decided here, before anything runs
         in the background (issue #1155): a target that is missing, invalid
@@ -571,6 +574,8 @@ class TargetService:
         )
 
         async def done(result: CallResult) -> None:
+            if result.ok and on_success is not None:
+                on_success()
             if result.ok and result.reply and on_reply is not None:
                 await on_reply(result.reply)
             elif not result.ok and not result.duplicate and on_failure is not None:

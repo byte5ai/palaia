@@ -485,6 +485,12 @@ class GitRepo:
             position = end + 1 + size + 1
         return found
 
+    def versions(self, path: str, *, limit: int) -> list[tuple[CommitInfo, bytes | None]]:
+        """The last commits that changed the file at ``path``, newest first,
+        each with the file's bytes after it (``None``: removed by it)."""
+        commits = [commit for commit, _ in self._path_log(path, "HEAD", limit)]
+        return list(zip(commits, self._contents([f"{c.sha}:{path}" for c in commits]), strict=True))
+
     def path_in_history(self, path: str) -> bool:
         """True when any commit reachable from HEAD ever touched ``path``.
 
@@ -589,7 +595,7 @@ class GitRepo:
         for entry in self.root.rglob("*"):
             if ".git" in entry.parts:
                 continue
-            if entry.is_file():
+            if os.path.isfile(entry):  # `Path.is_file` raises without access
                 total += entry.stat().st_size
         return total
 

@@ -149,7 +149,7 @@ class HookDispatcher:
     async def _attempt(self, row: OutboxRow) -> None:
         hook = self._store.get(row.hook_id)
         if hook is None or not hook.enabled:
-            self._outbox.mark_dead(row.id, error=_T.later("off"))
+            self._outbox.mark_not_run(row.id, reason=_T.later("off"))
             return
         attempt = row.attempts + 1
         try:

@@ -78,6 +78,11 @@ read it, then `bash install.sh` (issue #400):
 curl -fsSL https://get.palaia.ai/docker | bash
 ```
 
+For a second palaia on the same computer, give it a name, a volume and two
+free ports of its own, for example
+`curl -fsSL https://get.palaia.ai/docker | PALAIA_CONTAINER_NAME=palaia2 PALAIA_VOLUME=palaia2_home PALAIA_INSTALL_PORT=8430 PALAIA_CLOUD_PORT=8432 bash`
+with Docker Desktop. There the script checks both ports before it starts anything.
+
 ## Cloud-init (rented servers)
 
 SPEC-601. For a server you rent rather than a machine you already own —
@@ -214,7 +219,8 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` stays exactly as it is: the hub needs no rule there,
+mode; it leads to a listener of its own in the container, 8423, which takes the
+caller's address from the tunnel). An active `ufw` stays exactly as it is: the hub needs no rule there,
 since Docker forwards its ports to the tailnet address before `ufw` sees them.
 An inactive one is switched on only when a new server is secured (below) or
 with `PALAIA_FIREWALL=on`, SSH let in first. The installer counts as done only when the hub's own health check answers
@@ -679,8 +685,10 @@ pretend otherwise. What it does ship:
     form as one command chained with `&&`, so a failed download leaves the
     running palaia alone; the Docker Desktop one (when `PALAIA_CLOUD_BIND`
     is not `127.0.0.1`) as two steps, the download first, since Windows
-    PowerShell has no `&&`. `install.sh` sets `docker` only when it runs
-    that pair as written (name, port, volume and image).
+    PowerShell has no `&&`. Without `PALAIA_CLOUD_HOST_PORT` (started
+    without the cloud entry's port) a step in between checks that port
+    8422 is free. `install.sh` sets `docker` only when it runs
+    that pair as written (name, ports, volume and image).
   - `compose`: a `sed -i.bak` that sets both palaia images in
     `docker-compose.yml` to the offered tag, a check that `docker compose
     config --images` resolves every palaia image to exactly that tag (a

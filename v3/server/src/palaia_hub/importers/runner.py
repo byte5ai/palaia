@@ -96,7 +96,8 @@ from .models import (
     Recognition,
     SkippedItem,
 )
-from .recognise import earlier_notes, filed_since, moved, recognise, renamed_links
+from .recognise import earlier_notes, filed_since, moved, recognise, renamed_links, tag_set
+from .timestamps import WEAK_ORIGINS
 
 #: The attribution every import commit carries (vault-format.md §2.1 origin).
 IMPORT_ATTRIBUTION = Attribution(client="palaia-import")
@@ -173,6 +174,8 @@ class _EarlierImports:
     #: Items recognised by provenance, or by title and text after a move:
     #: position in this run -> permalink.
     known: Mapping[int, str]
+    #: Those of ``known`` that may be another note with the same title and text.
+    unsure: frozenset[int]
     #: Of the others, the positions whose capture was in the inbox once.
     filed: frozenset[int]
     #: Name an item is linked by in its source (lower case) -> the note it
@@ -219,6 +222,10 @@ class _Key:
     properties_digest: str | None
     #: The digest without the items it links to; ``None`` when it links none.
     unlinked_digest: str | None
+    created: str | None
+    #: The source states that time, it is not guessed from the file.
+    created_stated: bool
+    tags: frozenset[str]
 
     @classmethod
     def of(cls, note: MappedNote) -> _Key:
@@ -236,6 +243,9 @@ class _Key:
             unlinked_digest=content_digest(note.body, linked=False)
             if f"[[{IMPORTED_ROOT}/" in note.body
             else None,
+            created=note.created.value if note.created is not None else None,
+            created_stated=note.created is not None and note.created.origin not in WEAK_ORIGINS,
+            tags=tag_set(note.frontmatter),
         )
 
     @property
@@ -483,10 +493,12 @@ class ImportRunner:
                 taken.add(in_vault[(key.destination, key.identity)])
             elif (key.destination, key.identity) not in in_history:
                 unknown[index] = key
+        elsewhere = moved(self.engine, source, unknown, taken)
         return _EarlierImports(
             in_vault=in_vault,
             in_history=frozenset(in_history),
-            known={**known, **moved(self.engine, source, unknown, taken)},
+            known={**known, **elsewhere.known},
+            unsure=elsewhere.unsure,
             filed=filed_since(self.engine, keys, known),
             names=renamed_links(self.engine, keys, known),
         )
@@ -524,6 +536,13 @@ class ImportRunner:
                     f"imported before as {existing!r}, and what it says has changed since "
                     f"(edited in the source, or another file under the same path). Not "
                     f"imported again; to keep this version, update {existing!r} in palaia"
+                )
+            if index in earlier.unsure:
+                return "skipped", (
+                    f"possible duplicate: {existing!r} has the same title and text, and no "
+                    f"date or tags tell whether it is this note, moved or exported again. Not "
+                    f"imported again; if this is another note, give it a title of its own in "
+                    f"the source and import it again"
                 )
             if existing == note.permalink:
                 return "already-imported", "permalink already exists in the vault (idempotent skip)"

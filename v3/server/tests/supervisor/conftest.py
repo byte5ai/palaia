@@ -261,6 +261,14 @@ class FakeDocker:
                 "Internal": body.get("Internal", False),
                 "Labels": body.get("Labels", {}),
                 "Options": body.get("Options", {}),
+                "IPAM": {
+                    "Config": [
+                        {
+                            "Subnet": f"10.9.{len(self.networks)}.0/24",
+                            "Gateway": f"10.9.{len(self.networks)}.1",
+                        }
+                    ]
+                },
             }
             return httpx.Response(201, json={"Id": f"n-{body['Name']}"})
         if path.startswith("/networks/"):

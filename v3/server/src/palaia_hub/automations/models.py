@@ -196,8 +196,11 @@ class AutomationInfo(BaseModel):
 
 #: ``unclear``: the hub stopped while handing the delivery to a receiver that
 #: would act twice on a second attempt (a Claude routine), so it may have
-#: arrived and is not sent again (issue #1153).
-DeliveryStatus = Literal["pending", "delivered", "dead", "condition_not_matched", "unclear"]
+#: arrived and is not sent again (issue #1153). ``not_run``: the automation
+#: was removed or stayed off until the event was too old (issue #1436).
+DeliveryStatus = Literal[
+    "pending", "delivered", "dead", "condition_not_matched", "unclear", "not_run"
+]
 
 
 class DeliveryLogEntry(BaseModel):

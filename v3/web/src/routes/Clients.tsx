@@ -744,7 +744,14 @@ export function Clients() {
       <MemoryUseCard />
 
       {selected && selectedStatus ? (
-        <Dialog open onClose={close} size="side" title={clientText(selected.name, ct)} description={selectedStatus.how}>
+        <Dialog
+          open
+          onClose={close}
+          size="side"
+          holdsEntries={false}
+          title={clientText(selected.name, ct)}
+          description={selectedStatus.how}
+        >
           {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
           <p className="t-muted">{clientText(whenToUse(selected, cloudReady), ct)}</p>
           {/* Claude Code and ChatGPT desktop have their own sign-in in the

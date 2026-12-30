@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "palaia",
-    "version": "3.1.0-rc9"
+    "version": "3.1.0-rc10"
   },
   "paths": {
     "/api/health": {
@@ -3549,7 +3549,10 @@
           "cloud_port_commands": {
             "anyOf": [
               {
-                "type": "string"
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               {
                 "type": "null"
