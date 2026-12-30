@@ -19,7 +19,7 @@ from palaia_hub.admin_session import CSRF_HEADER
 from palaia_hub.app import create_app
 from palaia_hub.config import DashboardSettings, HubConfig, OAuthSettings
 from palaia_hub.oauth import AuthorizationServer, set_owner_password
-from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
+from palaia_hub.oauth.login import CSRF_COOKIE, LOGIN_CSRF_COOKIE, SESSION_COOKIE
 from palaia_hub.vault import VaultRegistry
 
 from .conftest import NOW, OWNER, PASSWORD, Hub, build_hub
@@ -59,7 +59,7 @@ def _sign_in(client: TestClient) -> object:
         data={
             "username": OWNER,
             "password": PASSWORD,
-            "csrf_token": client.cookies[CSRF_COOKIE],
+            "csrf_token": client.cookies[LOGIN_CSRF_COOKIE],
             "next": "",
         },
         follow_redirects=False,

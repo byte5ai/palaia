@@ -45,7 +45,7 @@ async def _sign_in(http: httpx.AsyncClient) -> None:
         data={
             "username": OWNER_USERNAME,
             "password": OWNER_PASSWORD,
-            "csrf_token": http.cookies["palaia_oauth_csrf"],
+            "csrf_token": http.cookies["palaia_oauth_login_csrf"],
             "next": "",
         },
     )

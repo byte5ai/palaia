@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from palaia_hub.i18n import use_locale
 from palaia_hub.oauth.errors import OAuthError
-from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_FIELD
+from palaia_hub.oauth.login import CSRF_FIELD, LOGIN_CSRF_COOKIE
 from palaia_hub.oauth.routes import _authorize_error_page, _consent_page, _describe_scope
 from palaia_hub.oauth.service import ConsentRequired
 
@@ -41,7 +41,7 @@ def test_the_sign_in_page_and_its_refusal_follow_the_browser(harness: Harness) -
             data={
                 "username": OWNER_USERNAME,
                 "password": "not-the-password",
-                CSRF_FIELD: client.cookies.get(CSRF_COOKIE) or "",
+                CSRF_FIELD: client.cookies.get(LOGIN_CSRF_COOKIE) or "",
             },
             headers={"Accept-Language": "fr-CH, fr;q=0.9"},
         )

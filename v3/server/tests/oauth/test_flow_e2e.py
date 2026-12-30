@@ -91,7 +91,7 @@ class ScriptedClient:
     async def sign_in(self) -> None:
         form = await self.http.get("/oauth/login")
         assert form.status_code == 200
-        csrf = self.http.cookies["palaia_oauth_csrf"]
+        csrf = self.http.cookies["palaia_oauth_login_csrf"]
         response = await self.http.post(
             "/oauth/login",
             data={

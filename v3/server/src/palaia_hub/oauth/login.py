@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -95,6 +96,14 @@ _T = define_messages(
 
 SESSION_COOKIE = "palaia_oauth_session"
 CSRF_COOKIE = "palaia_oauth_csrf"
+#: Issue #1444: the sign-in form's own double-submit cookie. Not
+#: :data:`CSRF_COOKIE`, which belongs to a live session: loading the form in
+#: one tab must not replace the token a signed-in dashboard in another tab uses.
+LOGIN_CSRF_COOKIE = "palaia_oauth_login_csrf"
+#: The dashboard opens the form by itself when a session ends, and it then
+#: waits until someone comes back, so the cookie must outlast days. It carries
+#: no authority: it only proves that the form came from this server.
+LOGIN_CSRF_TTL_SECONDS = 365 * 24 * 60 * 60
 #: Issue #345: binds an identity-provider sign-in to the browser that
 #: started it. Set on ``/oauth/idp/start``, required back on the callback.
 IDP_NONCE_COOKIE = "palaia_oauth_idp"
@@ -268,17 +277,32 @@ def new_csrf_token() -> str:
     return new_secret()
 
 
+_CSRF_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def login_csrf_token(cookie: str) -> str:
+    """The token for a sign-in form: the browser's current one, else a fresh one.
+
+    Every open form shares it, so loading the form again (a second tab, several
+    redirects at once) leaves the forms already open valid.
+    """
+    return cookie if _CSRF_TOKEN.fullmatch(cookie) else new_csrf_token()
+
+
 __all__ = [
     "CSRF_COOKIE",
     "CSRF_FIELD",
     "CSRF_HEADER",
     "DEFAULT_SESSION_TTL_SECONDS",
     "LOCKOUT_SECONDS",
+    "LOGIN_CSRF_COOKIE",
+    "LOGIN_CSRF_TTL_SECONDS",
     "MAX_FAILED_ATTEMPTS",
     "SESSION_COOKIE",
     "LoginThrottle",
     "OwnerExistsError",
     "create_owner_password",
+    "login_csrf_token",
     "new_csrf_token",
     "set_owner_password",
     "verify_owner_password",

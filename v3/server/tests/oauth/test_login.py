@@ -7,6 +7,7 @@ SPEC-204), so each of its defenses gets a test rather than a comment.
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import httpx
@@ -186,7 +187,7 @@ async def test_the_session_cookie_is_httponly_samesite_lax_and_secure(
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )
@@ -226,7 +227,7 @@ async def test_the_cookie_is_not_marked_secure_on_a_plain_http_issuer(
                     data={
                         "username": OWNER_USERNAME,
                         "password": OWNER_PASSWORD,
-                        "csrf_token": http.cookies["palaia_oauth_csrf"],
+                        "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                         "next": "",
                     },
                 )
@@ -261,7 +262,7 @@ async def test_cloud_mode_sign_in_on_the_private_dashboard_gets_a_cookie_it_can_
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )
@@ -279,7 +280,7 @@ async def test_cloud_mode_sign_in_on_the_private_dashboard_gets_a_cookie_it_can_
     assert private.status_code == 303
     assert "palaia_oauth_session=" in private.headers["set-cookie"]
     assert "Secure" not in private.headers["set-cookie"]
-    assert "palaia_oauth_csrf=" in public.headers["set-cookie"]
+    assert "palaia_oauth_login_csrf=" in public.headers["set-cookie"]
     assert "Secure" in public.headers["set-cookie"]
 
 
@@ -303,7 +304,7 @@ async def test_an_unsafe_next_url_is_ignored(harness: Harness, next_url: str) ->
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": next_url,
                 },
             )
@@ -338,7 +339,7 @@ async def test_a_safe_next_url_carries_the_operator_back_to_authorize(
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": next_value,
                 },
             )
@@ -357,7 +358,7 @@ async def test_signing_out_drops_the_session(harness: Harness) -> None:
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )
@@ -397,7 +398,7 @@ async def test_signing_in_leaves_the_dashboard_a_readable_csrf_token(
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )
@@ -425,7 +426,7 @@ async def test_signing_out_drops_both_cookies(harness: Harness) -> None:
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": "",
                 },
             )
@@ -456,7 +457,7 @@ async def test_a_dashboard_page_is_an_allowed_continuation(harness: Harness, nex
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_csrf"],
+                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
                     "next": next_url,
                 },
             )
@@ -482,7 +483,7 @@ async def test_a_locked_name_is_told_to_wait_and_every_name_alike(
             data={
                 "username": username,
                 "password": password,
-                "csrf_token": http.cookies.get("palaia_oauth_csrf") or "",
+                "csrf_token": http.cookies.get("palaia_oauth_login_csrf") or "",
             },
             headers={"Accept-Language": "de"},
         )
@@ -507,3 +508,41 @@ def _refusal(harness: Harness, username: str) -> int:
     with pytest.raises(OAuthError) as excinfo:
         harness.server.sign_in(username, "wrong")
     return excinfo.value.status_code
+
+
+async def _sign_in_with(http: httpx.AsyncClient, csrf: str) -> httpx.Response:
+    return await http.post(
+        "/oauth/login",
+        data={"username": OWNER_USERNAME, "password": OWNER_PASSWORD, "csrf_token": csrf},
+    )
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_form_left_open_still_works(harness: Harness) -> None:
+    """Issue #1444: the dashboard opens the form by itself when a session
+    ends. Whoever comes back hours later, with the form in several tabs, signs
+    in at the first try, in each of them."""
+    async with harness.app.router.lifespan_context(harness.app):
+        async with _http(harness) as http:
+            first_form = await http.get("/oauth/login")
+            csrf = http.cookies["palaia_oauth_login_csrf"]
+            assert f'value="{csrf}"' in first_form.text
+            # Browsers drop a cookie after its Max-Age, however long the page stays.
+            max_age = re.search(r"Max-Age=(\d+)", first_form.headers["set-cookie"])
+            assert max_age is not None and int(max_age[1]) >= 30 * 24 * 60 * 60
+            await http.get("/oauth/login")
+
+            assert (await _sign_in_with(http, csrf)).status_code == 303
+            assert (await _sign_in_with(http, csrf)).status_code == 303
+
+
+@pytest.mark.anyio
+async def test_opening_the_form_leaves_a_live_session_its_token(harness: Harness) -> None:
+    """Issue #1444: the form in one tab must not lock out the dashboard in another."""
+    async with harness.app.router.lifespan_context(harness.app):
+        async with _http(harness) as http:
+            await http.get("/oauth/login")
+            await _sign_in_with(http, http.cookies["palaia_oauth_login_csrf"])
+            token = http.cookies["palaia_oauth_csrf"]
+            await http.get("/oauth/login")
+            assert http.cookies["palaia_oauth_csrf"] == token
