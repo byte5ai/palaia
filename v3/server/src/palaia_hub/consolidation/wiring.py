@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +126,7 @@ def build_consolidation(
     tokens: TokenStore | None,
     publish: Publish | None,
     purpose_for: Callable[[str], str] = lambda _vault: "",
+    timezone: Callable[[], tzinfo | None] = lambda: None,
 ) -> ConsolidationService:
     """The hub's :class:`ConsolidationService` (module docstring)."""
 
@@ -198,9 +200,7 @@ def build_consolidation(
         import_busy=import_busy,
         purpose_for=purpose_for,
         publish=publish,
-        # No fixed time zone: the schedule reads the hub's local time with
-        # its rules at every tick, so daylight saving moves no run.
-        timezone=None,
+        timezone=timezone,
     )
     connect_import_jobs(service, import_jobs)
     return service

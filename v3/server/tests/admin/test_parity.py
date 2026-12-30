@@ -134,6 +134,7 @@ async def test_every_tool_with_a_json_body_route_declares_its_model(
         # palaia_settings_set: one setting per call, checked by the tests below.
         ("POST", "/api/mode"),
         ("PUT", "/api/update/channel"),
+        ("PUT", "/api/timezone"),
         # palaia_settings_set: the network route, one setting per call (SPEC-709).
         ("PUT", "/api/network"),
         # palaia_memory_import: the job's size is the decoded zip's (issue #782).

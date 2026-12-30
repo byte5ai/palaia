@@ -108,6 +108,7 @@ from .settings import (
     network_read,
     network_settings,
     settings_by_key,
+    timezone_settings,
     update_settings,
 )
 from .tools import (
@@ -3196,7 +3197,13 @@ def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
     """Every admin tool of this hub."""
-    settings = [*mode_settings(), *update_settings(), *network_settings(), *extra_settings]
+    settings = [
+        *mode_settings(),
+        *update_settings(),
+        *timezone_settings(),
+        *network_settings(),
+        *extra_settings,
+    ]
     return [
         *status_family(toolkit),
         *settings_family(toolkit, settings),

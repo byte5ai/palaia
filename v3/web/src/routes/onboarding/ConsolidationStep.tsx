@@ -21,6 +21,8 @@ import { describeApiError } from "../../lib/errors";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { ArrowRightIcon } from "../../shell/icons";
 import { ModeChoice, WhenFields } from "../consolidation/ConsolidationChoice";
+import { SetupZone } from "../timeZone/HubTimeZone";
+import { browserZone, useHubTime } from "../timeZone/useHubTime";
 import { consolidationStepMessages } from "./ConsolidationStep.messages";
 
 interface Draft {
@@ -57,6 +59,11 @@ export function ConsolidationStep({
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Setup proposes the browser's time zone and keeps it with the answer
+  // (issue 1365). `undefined`: the person did not touch the choice.
+  const hubTime = useHubTime();
+  const [pickedZone, setPickedZone] = useState<string | null | undefined>(undefined);
+  const zone = pickedZone === undefined ? (hubTime.time?.timezone ?? browserZone()) : pickedZone;
 
   useEffect(() => {
     if (!wanted) return;
@@ -110,6 +117,7 @@ export function ConsolidationStep({
     setBusy(true);
     setError(null);
     try {
+      if (hubTime.time && zone !== hubTime.time.timezone) await api.setHubTimezone(zone);
       for (const key of keys) {
         const draft = drafts[key]!;
         const current = loaded[key]!.settings;
@@ -182,11 +190,13 @@ export function ConsolidationStep({
                   afterImport={draft.after_import}
                   schedule={draft.schedule}
                   onChange={(when) => patch(key, when)}
+                  zone={null}
                 />
               ) : null}
             </div>
           );
         })}
+        <SetupZone hub={hubTime} value={zone} onChange={setPickedZone} />
         {first ? <p className="t-sm t-muted">{t.modelLine(first.model_label)}</p> : null}
         {first && !first.model_active ? (
           <Callout tone="info" title={t.noModelTitle}>

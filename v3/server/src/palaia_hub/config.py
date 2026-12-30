@@ -34,6 +34,7 @@ from pydantic import (
 # package imports only the stdlib — nothing from MCP, the gateway or the
 # vault — so it is as safe to import this early as the modules below.
 from .aitools.model_settings import ModelSettings
+from .hub_time import zone_named
 from .i18n import define_messages
 from .netroute.settings import NetworkSettings
 from .nudges.models import DEFAULT_SIMILAR_NOTE_THRESHOLD
@@ -464,6 +465,11 @@ deployment: unknown
 #   beta   — test versions too: whichever of the newest release and the
 #            newest test version is newer
 # update_channel: stable
+
+# The time zone every schedule is read in: the palaia agents' and the time
+# palaia tidies up. Changeable in the dashboard next to any schedule. Without
+# it, the server's own time zone applies (UTC in the container).
+# timezone: Europe/Berlin
 """
 )
 
@@ -1161,6 +1167,10 @@ class HubConfig(BaseModel):
     #: override: the dashboard writes it to this file, and an environment
     #: variable would silently undo that choice on the next start.
     update_channel: Literal["stable", "beta"] = "stable"
+    #: The time zone every schedule is read in (issue #1365), an IANA name;
+    #: ``None`` is the server's own. Changed in the dashboard, which writes
+    #: it to this file; no environment override for the same reason as above.
+    timezone: str | None = None
     #: How this hub was installed (SPEC-501, issue #822) — purely
     #: descriptive, like ``exposure`` above. ``installer``, ``pi`` and
     #: ``docker`` come from ``PALAIA_INSTALL`` (``get-palaia.sh``, the
@@ -1205,6 +1215,13 @@ class HubConfig(BaseModel):
     #: overrides. Written by ``PUT /api/network``; its two credentials are
     #: secrets, never here. See :class:`palaia_hub.netroute.settings.NetworkSettings`.
     network: NetworkSettings = Field(default_factory=NetworkSettings)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str | None) -> str | None:
+        if value:
+            zone_named(value)
+        return value or None
 
     @model_validator(mode="before")
     @classmethod

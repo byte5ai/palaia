@@ -122,6 +122,10 @@ function fakeHub(status: SetupStatus, { modelActive = true } = {}) {
           state.settings = body;
           state.status = { ...state.status, consolidation_unanswered: [] };
           return json(tidying(state.settings, state.modelActive));
+        case "GET /api/timezone":
+          return json({ timezone: null, zone: "UTC", now: "2026-07-01T05:30:00+00:00" });
+        case "PUT /api/timezone":
+          return json({ timezone: body.timezone, zone: body.timezone, now: "2026-07-01T07:30:00+02:00" });
         default:
           return json({ detail: "not in this fake" }, 404);
       }
@@ -196,6 +200,22 @@ describe("first-run setup: the tidy-up step", () => {
       method: "PUT",
       path: "/api/vaults/work/consolidation",
       body: { ...UNSET, mode: "off", after_import: false },
+    });
+  });
+
+  it("proposes the browser's time zone and keeps the one chosen (issue 1365)", async () => {
+    const hub = fakeHub(setUp());
+    renderWizard();
+    const zone = await screen.findByLabelText("Time zone");
+    expect(zone).toHaveValue(new Intl.DateTimeFormat().resolvedOptions().timeZone);
+    fireEvent.change(zone, { target: { value: "Asia/Tokyo" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Don't tidy up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save and continue/ }));
+    expect(await screen.findByRole("heading", { name: /you're set up/i })).toBeInTheDocument();
+    expect(hub.calls).toContainEqual({
+      method: "PUT",
+      path: "/api/timezone",
+      body: { timezone: "Asia/Tokyo" },
     });
   });
 

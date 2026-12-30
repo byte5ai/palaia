@@ -90,6 +90,7 @@ from .gateway.settings_bridge import (
 )
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
+from .hub_time import HubTime, build_timezone_router
 from .importers.connect import upstream_connector
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -518,6 +519,8 @@ async def build_production_app(
     # SPEC-702: consolidation — the model judges groups of notes over the
     # read-only `consolidation` profile, plain code checks and writes. Idle
     # per memory until the user answered (setup, import, settings).
+    # Issue #1365: one time zone for every schedule.
+    hub_time = HubTime(config_file_path(stash_home), config.timezone)
     consolidation = build_consolidation(
         config,
         home=stash_home,
@@ -531,7 +534,9 @@ async def build_production_app(
         ledger=model_ledger,
         tokens=token_store,
         publish=lambda event, data: _publish_consolidation(event_bus, event, data),
+        timezone=hub_time.zone,
     )
+    hub_time.on_change.append(consolidation.zone_changed)
     memory_services.consolidation = consolidation
     for engine_service in engine_services:
         engine_service.consolidation = consolidation
@@ -764,7 +769,9 @@ async def build_production_app(
         handles=AgentHandles(directory_service, messenger_service),
         # SPEC-709: script steps with network access follow the hub's route.
         route_provider=network_route_service,
+        hub_zone=hub_time.zone,
     )
+    hub_time.on_change.append(agent_service.zone_changed)
     telegram_runtime.service.agents = agent_service
     telegram_runtime.service.vaults = lambda: dynamic_gateway.vault_services
     telegram_runtime.service.notify = lambda title, body: notification_store.create(
@@ -896,7 +903,7 @@ async def build_production_app(
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
-        extra_routers=[ai_tools_router, network_router],
+        extra_routers=[ai_tools_router, network_router, build_timezone_router(hub_time)],
         home=home,
         admin_toolkit=admin_toolkit,
         update_service=update_service,

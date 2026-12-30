@@ -11,6 +11,7 @@ import asyncio
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -473,6 +474,25 @@ async def test_switching_on_or_a_new_time_makes_up_for_nothing(harness: Harness)
     clock.now = datetime(2026, 3, 3, 2, 18, 5, tzinfo=UTC)
     changed = spec(purpose="Other", triggers={"schedule": ["18 2 * * *"]}, timezone="UTC")
     await service.update("watcher", changed)
+    assert await service.tick() == ["watcher"]
+
+
+async def test_the_hubs_time_zone_is_read_unless_the_agent_has_its_own(harness: Harness) -> None:
+    """Issue #1365: 7:00 on a hub in a container was 7:00 UTC."""
+    service, clock = harness.service, harness.clock
+    clock.now = datetime(2026, 7, 1, 5, 30, tzinfo=UTC)
+    seven = {"schedule": ["0 7 * * *"]}
+    await service.create("watcher", spec(triggers=seven))
+    await service.create("own", spec(triggers=seven, timezone="UTC"))
+    service._hub_zone = lambda: ZoneInfo("Europe/Berlin")
+    service.zone_changed()
+    # 7:00 in Berlin passed half an hour ago: nothing runs at once for it.
+    assert await service.tick() == []
+    assert service.next_run(service.store.require("watcher")) == datetime(2026, 7, 2, 5, tzinfo=UTC)
+    assert service.next_run(service.store.require("own")) == datetime(2026, 7, 1, 7, tzinfo=UTC)
+    clock.now = datetime(2026, 7, 1, 7, 0, 5, tzinfo=UTC)
+    assert await service.tick() == ["own"]
+    clock.now = datetime(2026, 7, 2, 5, 0, 5, tzinfo=UTC)
     assert await service.tick() == ["watcher"]
 
 

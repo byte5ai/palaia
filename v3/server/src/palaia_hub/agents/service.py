@@ -200,8 +200,11 @@ class AgentService:
         telegram_routes: Callable[[], list[tuple[str, str, list[str]]]] | None = None,
         handles: AgentHandles | None = None,
         clock: Callable[[], datetime] | None = None,
+        hub_zone: Callable[[], ZoneInfo | None] = lambda: None,
     ) -> None:
         self.store = store
+        #: The hub's time zone, for an agent without its own (issue #1365).
+        self._hub_zone = hub_zone
         self.journal = journal
         self.runs = ActiveRuns()
         #: The profiles this service mounted (and so owns).
@@ -535,10 +538,23 @@ class AgentService:
             if name in agents
         ]
 
+    def _zone(self, agent: AgentDefinition) -> ZoneInfo | None:
+        """The zone ``agent``'s schedule and its day are read in: its own,
+        else the hub's, else (``None``) the server's."""
+        return parse_timezone(agent.timezone) or self._hub_zone()
+
+    def zone_changed(self) -> None:
+        """The hub's time zone is another one now: an agent without its own
+        counts from now, so none runs at once for a time that only passed
+        because the zone moved."""
+        for agent in self.store.list():
+            if not agent.timezone and agent.triggers.schedule:
+                self._count_from_now(agent.name)
+
     def next_run(self, agent: AgentDefinition) -> datetime | None:
         if not agent.enabled or not agent.triggers.schedule:
             return None
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         now = self._clock()
         found = [
             moment
@@ -597,7 +613,7 @@ class AgentService:
                 )
             )
         when: list[str] = []
-        zone = agent.timezone or T("sum_server_tz")
+        zone = str(self._zone(agent) or T("sum_server_tz"))
         when += [T("sum_on_schedule", schedule=s, zone=zone) for s in agent.triggers.schedule]
         for trigger in agent.triggers.events:
             cond = " && ".join(f"{c.field} {c.op} {c.value!r}" for c in trigger.condition)
@@ -827,7 +843,7 @@ class AgentService:
                 f"{message.message_id}, text=...)."
             ),
         )
-        day = _day(self._clock(), parse_timezone(agent.timezone))
+        day = _day(self._clock(), self._zone(agent))
         if agent.enabled and self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
             self._skip(agent, pending, day)
             raise MessageRefusedError(
@@ -1053,7 +1069,7 @@ class AgentService:
         if last is None:
             created = datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
             last = created
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         for expression in agent.triggers.schedule:
             moment = CronSchedule.parse(expression).next_after(last, tz)
             if moment is not None and moment <= now:
@@ -1097,7 +1113,7 @@ class AgentService:
         queue = self._queues.get(agent.name)
         if queue is not None and (queue.running or queue.pending):
             return False
-        day = _day(now, parse_timezone(agent.timezone))
+        day = _day(now, self._zone(agent))
         if self.journal.runs_on(agent.name, day) >= agent.limits.max_runs_per_day:
             return False
         return self._profile_problem(agent) is None
@@ -1114,7 +1130,7 @@ class AgentService:
 
     async def _execute(self, name: str, pending: _Pending) -> TestOutcome | None:
         agent = self.store.require(name)
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         day = _day(self._clock(), tz)
         # A dry run costs what a run costs (its steps and its model), so it
         # counts against the same daily cap (#1090).

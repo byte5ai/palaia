@@ -203,6 +203,23 @@ async def test_a_schedule_runs_once_per_slot(
     await harness.service.wait("work")
 
 
+async def test_another_time_zone_starts_no_run_at_once(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    """Issue #1365: 03:00 in the new zone passed before anybody chose it."""
+    await _seed(engine)
+    moment = [datetime(2026, 7, 1, 1, 30, tzinfo=ZoneInfo("UTC"))]
+    zone = [ZoneInfo("UTC")]
+    harness = _make(engine, store, _merge, clock=lambda: moment[0].astimezone(zone[0]))
+    harness.service.update_settings("work", _auto(schedule=Schedule(kind="daily", time="03:00")))
+    zone[0] = ZoneInfo("Europe/Berlin")
+    harness.service.zone_changed()
+    assert await harness.service.tick() == []
+    moment[0] += timedelta(days=1)
+    assert [run.trigger for run in await harness.service.tick()] == ["schedule"]
+    await harness.service.wait("work")
+
+
 async def test_the_commands_requests_are_picked_up_by_the_next_tick(
     engine: VaultEngine, store: ConsolidationStore
 ) -> None:

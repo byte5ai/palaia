@@ -561,6 +561,16 @@ export interface GatewayVaultIdentity {
 /** SPEC-201's webhook management surface — opt-in on the hub (present only
  * when a `hook_store` is given to `create_app`), same reasoning as the
  * token types above for why this is hand-written rather than generated. */
+/** `GET /api/timezone`: the zone every schedule is read in. */
+export interface HubTimezone {
+  /** The chosen zone, `null` while the server's own applies. */
+  timezone: string | null;
+  /** The zone in use, by name. */
+  zone: string;
+  /** The time there, with its offset. */
+  now: string;
+}
+
 export interface HookInfo {
   id: string;
   url: string;
@@ -2566,6 +2576,11 @@ export const api = {
   /** The update channel, the host updater (if any), a request it has not
    * finished, and how the last update went. */
   updateStatus: () => getJson<UpdateStatus>("/api/update/status"),
+  // ---- the hub's time zone (issue 1365) ----
+  hubTimezone: () => getJson<HubTimezone>("/api/timezone"),
+  setHubTimezone: (timezone: string | null) =>
+    putJson<HubTimezone>("/api/timezone", { timezone }),
+
   /** "Releases only" (`stable`) or "Test versions too" (`beta`). */
   setUpdateChannel: (channel: UpdateChannel) =>
     putJson<UpdateStatus>("/api/update/channel", { update_channel: channel }),

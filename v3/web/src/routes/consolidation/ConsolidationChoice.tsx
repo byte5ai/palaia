@@ -4,6 +4,8 @@
  * schedule). Used by the setup step, the import screen and Memories ›
  * Consolidation, so the question reads the same everywhere.
  */
+import type { ReactNode } from "react";
+
 import { Field, Input } from "../../components/Field";
 import type {
   ConsolidationAnswer,
@@ -11,6 +13,7 @@ import type {
   ConsolidationSettings,
 } from "../../lib/api/client";
 import { useMessages } from "../../lib/i18n";
+import { ScheduleZone } from "../timeZone/HubTimeZone";
 import { consolidationChoiceMessages } from "./ConsolidationChoice.messages";
 
 const ANSWERS: ConsolidationAnswer[] = ["off", "suggest", "auto"];
@@ -66,11 +69,14 @@ export function WhenFields({
   schedule,
   onChange,
   disabled = false,
+  zone = <ScheduleZone />,
 }: {
   afterImport: boolean;
   schedule: ConsolidationSchedule;
   onChange: (next: Pick<ConsolidationSettings, "after_import" | "schedule">) => void;
   disabled?: boolean;
+  /** Whose clock the time means; the setup step asks it itself. */
+  zone?: ReactNode;
 }) {
   const t = useMessages(consolidationChoiceMessages);
   const set = (patch: Partial<ConsolidationSchedule>) =>
@@ -122,7 +128,7 @@ export function WhenFields({
           </Field>
         ) : null}
         {schedule.kind !== "off" ? (
-          <Field label={t.timeLabel} hint={t.timeZoneHint}>
+          <Field label={t.timeLabel}>
             <Input
               type="time"
               value={schedule.time}
@@ -133,6 +139,7 @@ export function WhenFields({
           </Field>
         ) : null}
       </div>
+      {schedule.kind !== "off" ? zone : null}
     </div>
   );
 }
