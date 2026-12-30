@@ -4,7 +4,6 @@ import { defineMessages } from "../lib/i18n";
  * Code session, kept apart from the screen's `telegramMessages`. */
 export const telegramSessionMessages = defineMessages("telegramSession", {
   en: {
-    option: "A Claude Code session",
     profileLabel: "Tool set",
     profileHint:
       "Only a Claude Code session connected with an access key for this tool set gets the messages. It answers in the same chat, so the tool set needs permission to send there (see Who can send).",
@@ -26,7 +25,6 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
         : "No Claude Code session is listening on this name right now.",
   },
   de: {
-    option: "Eine Claude-Code-Sitzung",
     profileLabel: "Tool-Set",
     profileHint:
       "Nur eine Claude-Code-Sitzung, die mit einem Zugangsschlüssel für dieses Tool-Set verbunden ist, bekommt die Nachrichten. Sie antwortet im selben Chat, deshalb braucht das Tool-Set die Erlaubnis, dorthin zu senden (siehe „Wer senden darf“).",
@@ -49,7 +47,6 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
         : "Gerade hört keine Claude-Code-Sitzung unter diesem Namen zu.",
   },
   es: {
-    option: "Una sesión de Claude Code",
     profileLabel: "Conjunto de herramientas",
     profileHint:
       "Solo recibe los mensajes una sesión de Claude Code conectada con una clave de acceso para este conjunto de herramientas. Responde en el mismo chat, así que el conjunto necesita permiso para enviar allí (véase «Quién puede enviar»).",
@@ -72,7 +69,6 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
         : "Ahora mismo ninguna sesión de Claude Code escucha con este nombre.",
   },
   fr: {
-    option: "Une session Claude Code",
     profileLabel: "Jeu d’outils",
     profileHint:
       "Seule une session Claude Code connectée avec une clé d’accès pour ce jeu d’outils reçoit les messages. Elle répond dans le même chat, donc le jeu d’outils doit avoir le droit d’y envoyer (voir « Qui peut envoyer »).",
@@ -95,7 +91,6 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
         : "Aucune session Claude Code n’écoute sous ce nom pour l’instant.",
   },
   it: {
-    option: "Una sessione di Claude Code",
     profileLabel: "Set di strumenti",
     profileHint:
       "Ricevono i messaggi solo le sessioni di Claude Code collegate con una chiave di accesso per questo set di strumenti. La sessione risponde nella stessa chat, quindi il set deve poter inviare lì (vedi «Chi può inviare»).",

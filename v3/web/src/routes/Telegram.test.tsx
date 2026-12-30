@@ -4,12 +4,14 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
+  AgentView,
   TargetInfo,
   TelegramBotStatus,
   TelegramStatus,
@@ -548,17 +550,16 @@ describe("editing (issue 463)", () => {
     mount();
     await screen.findByText(/No rule matched/);
     fireEvent.click(screen.getByRole("button", { name: "@opsroom" }));
-    fireEvent.click(screen.getByRole("radio", { name: "An agent target" }));
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "target" } });
 
     // Nothing is picked yet: the rule cannot be saved.
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
-    const pick = await screen.findByLabelText("Agent target");
+    const pick = await screen.findByLabelText("External agent");
     await screen.findByRole("option", { name: "talker" });
     fireEvent.change(pick, { target: { value: "talker" } });
     expect(screen.getByText("Its answer comes back to this chat.")).toBeInTheDocument();
     fireEvent.change(pick, { target: { value: "silent" } });
-    expect(screen.getByText(/cannot answer here by itself/)).toBeInTheDocument();
-    expect(screen.getByText(/palaia's Telegram tools if palaia is connected to it/)).toBeInTheDocument();
+    expect(screen.getByText(/answers in the chat only if palaia is connected to it/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Most calls per hour"), { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
@@ -581,8 +582,14 @@ describe("editing (issue 463)", () => {
     await screen.findByText("Event for automations");
     const row = screen.getByText("Event for automations").closest("tr")!;
     fireEvent.click(row.querySelector("button")!);
-    fireEvent.click(screen.getByRole("radio", { name: "An agent's inbox" }));
-    fireEvent.change(screen.getByLabelText("To"), {
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "messenger" } });
+    // Everyone until somebody is chosen; an app palaia has not seen is typed.
+    expect(screen.getByLabelText("AI app")).toHaveValue("*");
+    fireEvent.change(screen.getByLabelText("AI app"), {
+      target: { value: within(screen.getByLabelText("AI app")).getByRole<HTMLOptionElement>("option", { name: "Another AI app…" }).value },
+    });
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Name of the AI app"), {
       target: { value: "ops-agent" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
@@ -627,14 +634,10 @@ describe("editing (issue 463)", () => {
     await screen.findByText("Event for automations");
     const row = screen.getByText("Event for automations").closest("tr")!;
     fireEvent.click(row.querySelector("button")!);
-    fireEvent.click(screen.getByRole("radio", { name: "A Claude Code session" }));
-    const name = screen.getByLabelText("Channel name");
-    expect(name).toHaveValue("claude-code");
-    fireEvent.change(name, { target: { value: "laptop" } });
-    // The editor says whether a session is listening on that name.
-    expect(
-      screen.getByText(/Listening now on studio-mac, through the tool set desk/),
-    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "session" } });
+    // The open session is offered, and nothing has to be typed.
+    expect(screen.getByLabelText("Session")).toHaveDisplayValue("laptop, listening on studio-mac");
+    expect(screen.queryByLabelText("Channel name")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
     await waitFor(() =>
@@ -657,7 +660,7 @@ describe("editing (issue 463)", () => {
     await screen.findByText("Event for automations");
     const row = screen.getByText("Event for automations").closest("tr")!;
     fireEvent.click(row.querySelector("button")!);
-    fireEvent.click(screen.getByRole("radio", { name: "A Claude Code session" }));
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "session" } });
     const senders = screen.getByLabelText(/Only these people/);
     expect(
       screen.getByText(/can also allow or deny the Claude Code session's tool use/),
@@ -736,6 +739,76 @@ describe("editing (issue 463)", () => {
     );
   });
 
+  it("offers the chats that wrote to the bot, and checks one that is typed", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    const create = vi.spyOn(api, "createTelegramRoute").mockResolvedValue(FULL_STATUS);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
+    const chat = screen.getByLabelText<HTMLSelectElement>("Chat");
+    expect(chat).toHaveDisplayValue("All chats");
+    const bot = screen.getByLabelText<HTMLSelectElement>("Bot").value;
+    const wrote = FULL_STATUS.recent.filter((entry) => entry.bot === bot);
+    expect(wrote.length).toBeGreaterThan(0);
+    for (const entry of wrote) {
+      const key = entry.chat_username ? `@${entry.chat_username}` : String(entry.chat_id);
+      expect([...chat.options].map((option) => option.value)).toContain(key);
+    }
+
+    const other = [...chat.options].find((option) => option.text === "Another chat…")!;
+    fireEvent.change(chat, { target: { value: other.value } });
+    const typed = screen.getByLabelText("Chat ID or @name");
+    fireEvent.change(typed, { target: { value: "x" } });
+    fireEvent.blur(typed);
+    expect(screen.getByText(/or a public @name\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    fireEvent.change(typed, { target: { value: "-1009" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ bot, chat: "-1009" })),
+    );
+  });
+
+  it("chooses palaia agents from a list, one or several", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    vi.spyOn(api, "listAgents").mockResolvedValue(
+      ["research", "support"].map((name) => ({ agent: { name } })) as AgentView[],
+    );
+    const create = vi.spyOn(api, "createTelegramRoute").mockResolvedValue(FULL_STATUS);
+
+    mount();
+    await screen.findByRole("button", { name: "Add a rule" });
+    await waitFor(() => expect(api.listAgents).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Add a rule" }));
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "agent" } });
+    expect(await screen.findByLabelText("Agent")).toHaveValue("research");
+    expect(screen.queryByText(/Write @name/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add another agent" }));
+    expect(screen.getByText(/Write @name/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Agent 2")).toHaveValue("support");
+    expect(screen.queryByRole("button", { name: "Add another agent" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove research" }));
+    expect(screen.getByLabelText("Agent")).toHaveValue("support");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ destination: { kind: "agent", agents: ["support"] } }),
+      ),
+    );
+  });
+
+  it("leads to creating an agent when there is none", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    vi.spyOn(api, "listAgents").mockResolvedValue([]);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "agent" } });
+    expect(screen.getByRole("link", { name: "Create an agent" })).toHaveAttribute("href", "/agents");
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  });
+
   it("shows a refused rule's reason from the hub", async () => {
     vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
     vi.spyOn(api, "createTelegramRoute").mockRejectedValue(
@@ -746,7 +819,6 @@ describe("editing (issue 463)", () => {
 
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
-    fireEvent.change(screen.getByLabelText("Chat"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
 
     await screen.findByText("'x' is not a usable chat reference.");

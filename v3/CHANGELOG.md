@@ -16,6 +16,10 @@ capability a user would notice.
   saved form while you type it: "My Bot" becomes `my-bot`. Numbers, addresses and
   passwords say what is wrong when you leave the field, and a text that is too long
   says by how much instead of being cut or refused on saving.
+- **A Telegram rule is chosen, not typed.** The form lists the chats that wrote to the
+  bot, your palaia agents, the open Claude Code sessions and the AI apps. One sentence
+  says what the chosen recipient does with the messages, and what is rarely needed is
+  under Advanced.
 
 ## 3.1.0-rc7 — 2026-12-29
 
