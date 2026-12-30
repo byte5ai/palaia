@@ -32,6 +32,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -75,7 +76,7 @@ from .events import (
     NoteMoved,
 )
 from .gitlayer import DEFAULT_POLICY, GitPolicy, GitRepo, LockRecovery
-from .links import iter_links, path_forms, rewrite_targets, split_path_target
+from .links import iter_links, link_changes, path_forms, rewrite_targets, split_path_target
 from .models import (
     ENGINE,
     HUMAN,
@@ -141,6 +142,11 @@ OPEN_RESIDUE_MIN_AGE_SECONDS = 60.0
 #: them does not wait until all of them are indexed (issue #1425): after a
 #: large copy into the vault that takes many seconds.
 OUTSIDE_EVENTS_AWAITED = 20
+
+#: The operations that update the links in other notes, and how far back
+#: :meth:`VaultEngine.text_before_link_updates` looks for them.
+_LINK_UPDATES = frozenset({"move", "rename"})
+_LINK_UPDATE_DEPTH = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -1003,6 +1009,41 @@ class VaultEngine:
         entry = self.resolve(reference)
         return await asyncio.to_thread(lambda: self.git.log(entry.path, limit=limit))
 
+    async def text_before_link_updates(
+        self, reference: str, checksum: str, *, version: str | None = None
+    ) -> str | None:
+        """The text the note had as ``checksum``, if since then only its links
+        followed other notes that palaia moved or renamed (issue #1423).
+
+        ``None`` when anything else changed, by whomever. ``version`` is the
+        checksum to look back from instead of the note as it is now.
+        """
+        self._require_open()
+        entry = self.resolve(reference)
+        return await asyncio.to_thread(
+            self._text_before_link_updates, entry.path, checksum, version
+        )
+
+    def _text_before_link_updates(
+        self, path: str, checksum: str, version: str | None
+    ) -> str | None:
+        reached = version or sha256_bytes(self._read_note_bytes(path))
+        versions = self.git.versions(path, limit=_LINK_UPDATE_DEPTH)
+        for (commit, after), (_, before) in pairwise(versions):
+            if after is None or before is None or sha256_bytes(after) != reached:
+                continue
+            if commit.trailers.get("operation") not in _LINK_UPDATES:
+                continue
+            text = before.decode("utf-8", errors="surrogateescape")
+            # The texts decide, not the commit alone: an edit that slipped
+            # into it stays a person's.
+            if link_changes(text, after.decode("utf-8", errors="surrogateescape")) is None:
+                continue
+            reached = sha256_bytes(before)
+            if reached == checksum:
+                return text
+        return None
+
     # ------------------------------------------------------------------- writes
 
     async def write_note(
@@ -1173,6 +1214,80 @@ class VaultEngine:
             events=[event],
         )
         return WriteResult(note=note, commit=sha, operation="edit"), [event]
+
+    async def follow_links(
+        self,
+        reference: str,
+        links: Mapping[str, str],
+        *,
+        expected_checksum: str,
+        attribution: Attribution = ENGINE,
+        summary: str | None = None,
+    ) -> WriteResult:
+        """Point links of a note to where their notes are now, for an earlier
+        text put back after those were moved. ``links`` maps a target as
+        written to the one that leads there; a link that still does is left
+        as its author wrote it."""
+        self._require_writable()
+        entry = self.resolve(reference)
+        return await self._locked(
+            lambda: self._follow_links_sync(
+                entry.path, links, expected_checksum, attribution, summary
+            )
+        )
+
+    def _follow_links_sync(
+        self,
+        relative: str,
+        links: Mapping[str, str],
+        expected_checksum: str,
+        attribution: Attribution,
+        summary: str | None,
+    ) -> tuple[WriteResult, list[ChangeEvent]]:
+        existing = self._read_note_sync(relative)
+        self._refuse_undecodable(existing)
+        if existing.checksum != expected_checksum:
+            raise ChecksumConflictError(
+                f"note {relative!r} changed since you read it. "
+                f"Fix: re-read the note and decide again."
+            )
+
+        def leads_to(target: str) -> str | None:
+            return self._note_meant(split_path_target(target)[1], self._tables, self._entries)
+
+        def follow(target: str) -> str | None:
+            new = links.get(target)
+            if new is None or leads_to(new) in (None, leads_to(target)):
+                return None
+            return new
+
+        text, count = rewrite_targets(existing.text, follow)
+        if count == 0:
+            return WriteResult(note=existing, commit=None, operation="move"), []
+        self._sweep_external_edits()
+        target = self._note_file(relative)
+        note = self._note_from_bytes(relative, atomic_write_text(target, text))
+        self._catalog_put(_entry_from_note(note, target))
+        event: ChangeEvent = NoteModified(
+            vault=self.name,
+            path=relative,
+            permalink=note.permalink,
+            checksum=note.checksum,
+            previous_checksum=existing.checksum,
+            actor=attribution.actor,
+        )
+        sha = self._commit_changes(
+            [relative],
+            build_commit_message(
+                attribution,
+                summary or f"update links in {note.permalink or relative}",
+                operation="move",
+                permalinks=[note.permalink] if note.permalink else [],
+            ),
+            attribution,
+            events=[event],
+        )
+        return WriteResult(note=note, commit=sha, operation="move"), [event]
 
     async def create_notes(
         self,

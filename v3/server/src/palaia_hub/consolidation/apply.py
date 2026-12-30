@@ -11,7 +11,8 @@ from:
   included) and path; permalinks never change in the first place;
 - **undo never overwrites newer content**: every touched note must still be
   exactly as the change left it (or as an earlier step of the same undo
-  restored it); otherwise nothing is changed and the refusal names the
+  restored it), except that its links may have followed a note palaia moved
+  or renamed since (issue #1423); otherwise nothing is changed and the refusal names the
   later change in the way.
 
 A plan whose application fails half-way (a note changed under it) is rolled
@@ -39,6 +40,7 @@ from ..vault import (
     VaultError,
     WriteResult,
 )
+from ..vault.links import link_changes
 from .models import (
     AppendOp,
     ChangeRecord,
@@ -192,7 +194,10 @@ class PlanApplier:
                 raise ValueError(f"{permalink!r} is not a note of this group")
             note = await self._engine.read_note(permalink)
             if note.checksum != known[permalink]:
-                raise GroupChanged(f"{permalink!r} changed while the group was applied")
+                # An earlier move of this group updates the links in its notes.
+                if not await self._only_links_since(permalink, known[permalink]):
+                    raise GroupChanged(f"{permalink!r} changed while the group was applied")
+                known[permalink] = note.checksum
             pre[permalink] = note
         # The journal first: every pre-image is stored before anything is
         # written, so a failure or a stop half-way is rolled back from it.
@@ -400,6 +405,11 @@ class PlanApplier:
                 and not _between_undo_writes(step, current)
                 and not await self._own_post_state(item.permalink, change.run_id)
             ):
+                if current[0] == item.path_after and await self._only_links_since(
+                    item.permalink, item.checksum_after
+                ):
+                    fixed.append(item)  # the undo brings its links along
+                    continue
                 raise UndoRefused(
                     _T.later(
                         "edited_after_interruption",
@@ -418,6 +428,19 @@ class PlanApplier:
             await self.undo([repaired])
         else:
             self._store.mark_undone(change.run_id, change.index, self._clock())
+
+    async def _only_links_since(
+        self, permalink: str, checksum: str, *, version: str | None = None
+    ) -> bool:
+        """Whether the note is still the one of ``checksum``, but for links
+        that followed the notes they lead to."""
+        try:
+            before = await self._engine.text_before_link_updates(
+                permalink, checksum, version=version
+            )
+        except VaultError:
+            return False
+        return before is not None
 
     async def _own_post_state(self, permalink: str, run_id: str) -> bool:
         """The note is exactly what this run's last commit of it wrote."""
@@ -529,7 +552,13 @@ class PlanApplier:
                 elif (path, checksum) != (
                     touched.path_after,
                     touched.checksum_after,
-                ) and not _between_undo_writes(step, (path, checksum)):
+                ) and not (
+                    _between_undo_writes(step, (path, checksum))
+                    or path == touched.path_after
+                    and await self._only_links_since(
+                        touched.permalink, touched.checksum_after, version=checksum
+                    )
+                ):
                     raise UndoRefused(self._blocker(change, touched.permalink, undo_set))
                 expected[touched.permalink] = before
         if not pending:
@@ -595,7 +624,17 @@ class PlanApplier:
         the note before its first write, so a failure can put it back."""
         current = await self._engine.read_note(touched.permalink)
         if current.checksum != expected:
-            raise UndoRefused(self._blocker(change, touched.permalink, set()))
+            if not await self._only_links_since(touched.permalink, expected):
+                raise UndoRefused(self._blocker(change, touched.permalink, set()))
+            expected = current.checksum
+        links: dict[str, str] = {}
+        if expected != touched.checksum_after:
+            # Its links followed notes that were moved since: the text put
+            # back has the links of before, which would lead nowhere.
+            left = await self._engine.text_before_link_updates(
+                touched.permalink, touched.checksum_after
+            )
+            links = (link_changes(left, current.text) if left is not None else None) or {}
         step = UndoStep(path=touched.path_before, checksum=expected, done=False)
         undone = _Restored(
             touched.permalink,
@@ -612,7 +651,7 @@ class PlanApplier:
         summary = f"consolidation undo: run {change.run_id} change {change.index + 1}"
         try:
             if current.path != touched.path_before:
-                await self._engine.move_note(
+                moved = await self._engine.move_note(
                     touched.permalink,
                     touched.path_before,
                     expected_checksum=expected,
@@ -620,9 +659,12 @@ class PlanApplier:
                     attribution=ENGINE,
                     summary=summary,
                 )
-                moved = await self._engine.read_note(touched.permalink)
-                if moved.checksum != expected:
-                    raise UndoRefused(self._blocker(change, touched.permalink, set()))
+                if moved.note is not None and moved.note.checksum != expected:
+                    # A link to itself by its path went along.
+                    expected = undone.checksum = moved.note.checksum
+                    step = replace(step, checksum=expected)
+                    undone.step = step
+                    self._store.note_undo_step(change.run_id, change.index, touched.permalink, step)
             # The pre-image as it was, byte for byte: parsing and rendering
             # it again would lose the frontmatter's comments and formatting.
             result = await self._engine.restore_text(
@@ -641,6 +683,21 @@ class PlanApplier:
         self._store.note_undo_step(
             change.run_id, change.index, touched.permalink, replace(step, done=True)
         )
+        if links:
+            # A commit of its own, so that the text put back stays the one
+            # the journal knows, with only its links updated since.
+            try:
+                followed = await self._engine.follow_links(
+                    touched.permalink,
+                    links,
+                    expected_checksum=undone.checksum,
+                    attribution=ENGINE,
+                    summary=summary,
+                )
+            except ChecksumConflictError as exc:
+                raise UndoRefused(self._blocker(change, touched.permalink, set())) from exc
+            if followed.note is not None:
+                undone.checksum = followed.note.checksum
         return undone.checksum
 
     async def _put_back(self, done: Sequence[_Restored]) -> bool:
@@ -650,19 +707,21 @@ class PlanApplier:
         for item in reversed(done):
             try:
                 current = await self._engine.read_note(item.permalink)
-                if current.checksum != item.checksum:
+                if current.checksum != item.checksum and not await self._only_links_since(
+                    item.permalink, item.checksum
+                ):
                     logger.warning(
                         "consolidation undo: %s changed again; not put back", item.permalink
                     )
                     whole = False
                     continue
                 self._store.note_undo_step(*item.change, item.permalink, item.step)
-                checksum = item.checksum
+                checksum = current.checksum
                 if current.text != item.text_before_undo:
                     result = await self._engine.restore_text(
                         item.permalink,
                         item.text_before_undo,
-                        expected_checksum=item.checksum,
+                        expected_checksum=checksum,
                         attribution=ENGINE,
                         summary=f"consolidation undo stopped: {item.permalink} put back",
                     )

@@ -180,3 +180,15 @@ def rewrite_targets(text: str, resolve: Callable[[str], str | None]) -> tuple[st
         cursor = end
     out.append(text[cursor:])
     return "".join(out), len(replacements)
+
+
+def link_changes(before: str, after: str) -> dict[str, str] | None:
+    """What a link update changed: ``{target before: target after}``, or
+    ``None`` when the two texts differ in more than their links' targets."""
+    if rewrite_targets(before, lambda _: "\0")[0] != rewrite_targets(after, lambda _: "\0")[0]:
+        return None
+    changes: dict[str, str] = {}
+    for old, new in zip(iter_links(before), iter_links(after), strict=True):
+        if changes.setdefault(old.target, new.target) != new.target:
+            return None
+    return {old: new for old, new in changes.items() if old != new}
