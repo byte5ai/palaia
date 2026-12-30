@@ -165,9 +165,9 @@ descriptions fit one line (80 characters). Numbers that line up in a column
 use tabular figures.
 
 The fonts are self-hosted (OFL); `v3/web/src/assets/fonts/README.md` names
-their source. The docs site and the in-chat panels carry the same Inter files;
-the server-rendered pages name Inter and fall back to the system font, because
-they load nothing.
+their source. The docs site carries the same Inter files; the server-rendered pages
+name Inter and fall back to the system font, because they load nothing. An
+in-chat panel is set in the chat's own typeface (§8).
 
 ### 1.3 Space, radius, elevation, sizes, motion
 
@@ -531,7 +531,22 @@ for the job, the words — is checked in review with the list in
 - **Sign-in, setup and installer pages**: rendered by the server before any
   session or build exists, so they carry the token values inline and load
   nothing. Same colours, typeface name, radii and one filled button.
-- **In-chat panels**: one compact panel inside a chat, not an application.
-  The same tokens, the upright Inter file embedded, and the small set of
-  components a panel uses (card, status pill, button, list row, input).
+- **In-chat panels**: one quiet part of somebody else's chat, not an
+  application. A tool shows a panel only when the person looks at it or
+  decides in it; a lookup the assistant makes for itself (search, recall)
+  shows none. A panel:
+  - looks like the chat: no background, frame, shadow, logo or typeface of its
+    own; text and dividers in the host's colours, palaia's tokens where the
+    host sends none, status colours and the filled button always from the
+    tokens;
+  - says the state in one line, then at most five to eight rows of one line
+    each, the rest behind **Show all**; nothing scrolls inside it;
+  - has at most two buttons, and one of them filled only when there is a
+    decision to make; everything else is in the dashboard, one link away;
+  - speaks the chat's language, leaves out names and numbers only palaia needs
+    (addresses, ids, scores, uptime), and says an empty or failed result in one
+    plain sentence.
+
+  The parts are in `v3/server/src/palaia_hub/gateway/apps/` (`shell.py`,
+  `panel.js`); a panel is built from them and brings no styles of its own.
 - **Website**: its own repository; it follows these tokens and fonts.

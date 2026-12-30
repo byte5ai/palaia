@@ -348,3 +348,12 @@ def test_rewrite_targets_leaves_code_alone() -> None:
     assert count == 2
     assert "[[API Gateway]] inside a fence stays code." in rewritten
     assert "`[[Not A Link]]`" in rewritten
+
+
+def test_a_link_in_a_table_escapes_its_pipe() -> None:
+    """Issue #1385: Obsidian writes ``[[Note\\|alias]]`` inside a table."""
+    row = "| [[Old Name#Costs\\|costs]] | 12 |"
+    (found,) = links.iter_links(row)
+    assert (found.target, found.anchor, found.display) == ("Old Name", "Costs", "costs")
+    rewritten, count = links.rewrite_targets(row, lambda _target: "New Name")
+    assert (rewritten, count) == ("| [[New Name#Costs\\|costs]] | 12 |", 1)

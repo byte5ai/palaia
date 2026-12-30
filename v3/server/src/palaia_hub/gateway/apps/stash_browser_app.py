@@ -5,7 +5,7 @@ utility").
 Attached to a new ``stash_browse`` tool in
 :mod:`palaia_hub.gateway.stash_tools` via ``meta.ui.resourceUri`` — the same
 "attach an app to an existing family's own tool" shape SPEC-208 already used
-for ``review_queue``/``search``/``recall`` (:mod:`palaia_hub.gateway.
+for ``review_queue`` (:mod:`palaia_hub.gateway.
 memory_tools`), applied here to the stash family instead of the memory one.
 The stash is a hub-level singleton (one per hub, not one per vault), so —
 like :mod:`~palaia_hub.gateway.apps.hub_status_app` and
@@ -36,13 +36,14 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ...i18n import define_messages
 from ...stash.models import StashEntry
 from ...stash.service import StashService
 from .shell import render_app_page
 
 RESOURCE_URI = "ui://palaia/stash_browser.html"
 
-_TITLE = "palaia · Stash browser"
+_TITLE = "palaia · Scratchpad"
 
 
 class StashBrowseEntry(BaseModel):
@@ -130,96 +131,100 @@ def stash_browse_summary(result: StashBrowseResult) -> str:
     return "\n".join(lines)
 
 
-_BODY_HTML = '<div id="root" class="stack"><div class="empty">Loading…</div></div>'
+_TEXTS = define_messages(
+    "app_stash_browser",
+    {
+        "en": {
+            "title": "Scratchpad",
+            "empty": "The scratchpad is empty.",
+            "area_empty": "Nothing is stored here.",
+            "values_one": "{count} value",
+            "values_other": "{count} values",
+            "back": "All areas",
+            "expires": "expires {when}",
+            "stale": "expired",
+        },
+        "de": {
+            "title": "Notizblock",
+            "empty": "Der Notizblock ist leer.",
+            "area_empty": "Hier ist nichts gespeichert.",
+            "values_one": "{count} Wert",
+            "values_other": "{count} Werte",
+            "back": "Alle Bereiche",
+            "expires": "läuft {when} ab",
+            "stale": "abgelaufen",
+        },
+        "es": {
+            "title": "Bloc de notas",
+            "empty": "El bloc de notas está vacío.",
+            "area_empty": "Aquí no hay nada guardado.",
+            "values_one": "{count} valor",
+            "values_other": "{count} valores",
+            "back": "Todas las áreas",
+            "expires": "caduca {when}",
+            "stale": "caducado",
+        },
+        "fr": {
+            "title": "Bloc-notes",
+            "empty": "Le bloc-notes est vide.",
+            "area_empty": "Rien n'est enregistré ici.",
+            "values_one": "{count} valeur",
+            "values_other": "{count} valeurs",
+            "back": "Toutes les zones",
+            "expires": "expire {when}",
+            "stale": "expiré",
+        },
+        "it": {
+            "title": "Blocco appunti",
+            "empty": "Il blocco appunti è vuoto.",
+            "area_empty": "Qui non è salvato nulla.",
+            "values_one": "{count} valore",
+            "values_other": "{count} valori",
+            "back": "Tutte le aree",
+            "expires": "scade {when}",
+            "stale": "scaduto",
+        },
+    },
+)
 
 _SCRIPT_JS = r"""
-(function () {
-  var app = new window.McpAppLib.App({ name: "palaia-stash-browser", version: "1.0.0" }, {});
-  var transport = new window.McpAppLib.PostMessageTransport(window.parent, window.parent);
-  var root = document.getElementById("root");
-  var state = { namespace: "", namespaces: {}, entries: [] };
+palaiaPanel("palaia-stash-browser", function draw(data, ui) {
+  var t = ui.t;
 
-  function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  function browse(area) {
+    ui.call("stash_browse", { namespace: area }).then(function (next) {
+      draw(next, ui);
+    }, function (error) {
+      ui.show(ui.line(error.message, true));
     });
   }
 
-  function browse(namespace) {
-    app.callServerTool({ name: "stash_browse", arguments: { namespace: namespace } })
-      .then(function (result) {
-        if (!result.isError) loadFromResult(result.structuredContent);
-      });
+  if (data.namespace) {
+    ui.show(
+      ui.head(data.namespace, ui.button(t("back"), "plain", function () { browse(""); })),
+      data.entries.length ? ui.list(data.entries, 8, function (entry) {
+        var expiry = entry.stale ? t("stale") : entry.expires_at === null ? ""
+          : t("expires", { when: ui.relative(entry.expires_at * 1000) });
+        return ui.row(entry.key, expiry, ui.size(entry.size_bytes));
+      }) : ui.line(t("area_empty"))
+    );
+    return;
   }
-
-  function render() {
-    var html = "";
-    if (state.namespace) {
-      html += '<div class="row" style="margin-bottom:8px">'
-        + '<button class="btn" id="back">&larr; All namespaces</button></div>';
-      html += '<div class="card"><div class="card__head"><span class="card__title">'
-        + escapeHtml(state.namespace) + "</span></div><div>";
-      if (!state.entries.length) {
-        html += '<div class="empty">No entries in this namespace.</div>';
-      }
-      for (var i = 0; i < state.entries.length; i++) {
-        var e = state.entries[i];
-        var expiry = e.expires_at == null
-          ? "no expiry"
-          : "expires " + new Date(e.expires_at * 1000).toLocaleString();
-        html += '<div class="listrow"><div style="flex:1;min-width:0">'
-          + '<div class="listrow__title t-mono">' + escapeHtml(e.key) + "</div>"
-          + '<div class="listrow__meta">' + expiry + (e.stale ? " · stale" : "") + "</div>"
-          + '</div><div class="t-mono t-muted">' + e.size_bytes + " bytes</div></div>";
-      }
-      html += "</div></div>";
-    } else {
-      var names = Object.keys(state.namespaces);
-      html += '<div class="card"><div class="card__head">'
-        + '<span class="card__title">Namespaces</span></div><div>';
-      if (!names.length) {
-        html += '<div class="empty">The stash is empty.</div>';
-      }
-      for (var j = 0; j < names.length; j++) {
-        var name = names[j];
-        html += '<div class="listrow" data-ns="' + escapeHtml(name) + '" style="cursor:pointer">'
-          + '<div style="flex:1;min-width:0"><div class="listrow__title">'
-          + escapeHtml(name) + "</div></div>"
-          + '<div class="t-mono t-muted">' + state.namespaces[name] + " entr"
-          + (state.namespaces[name] === 1 ? "y" : "ies") + "</div></div>";
-      }
-      html += "</div></div>";
-    }
-    root.innerHTML = html;
-    var back = document.getElementById("back");
-    if (back) back.addEventListener("click", function () { browse(""); });
-    var rows = root.querySelectorAll("[data-ns]");
-    for (var k = 0; k < rows.length; k++) {
-      rows[k].addEventListener("click", (function (row) {
-        return function () { browse(row.getAttribute("data-ns")); };
-      })(rows[k]));
-    }
+  var areas = Object.keys(data.namespaces);
+  if (!areas.length) {
+    ui.show(ui.line(t("empty")));
+    return;
   }
-
-  function loadFromResult(sc) {
-    sc = sc || {};
-    state.namespace = sc.namespace || "";
-    state.namespaces = sc.namespaces || {};
-    state.entries = Array.isArray(sc.entries) ? sc.entries : [];
-    render();
-  }
-
-  app.addEventListener("toolresult", function (params) {
-    loadFromResult(params.structuredContent);
-  });
-
-  app.connect(transport);
-})();
+  ui.show(ui.head(t("title"), ui.size(data.total_bytes)), ui.list(areas, 8, function (area) {
+    return ui.row(area, "", ui.button(t("values", { count: data.namespaces[area] }), "plain",
+      function () { browse(area); }));
+  }));
+});
 """
 
 
 def render_stash_browser_html() -> str:
-    return render_app_page(title=_TITLE, body_html=_BODY_HTML, script_js=_SCRIPT_JS)
+    return render_app_page(title=_TITLE, messages=_TEXTS, script_js=_SCRIPT_JS)
 
 
 __all__ = [

@@ -44,7 +44,7 @@ async def test_every_action_is_exposed_as_a_tool(server) -> None:  # noqa: ANN00
         tools = await client.list_tools()
     names = {t.name for t in tools}
     # SPEC-107 adds capture/inbox_status, SPEC-106 adds recall/build_context,
-    # and SPEC-208 adds review_queue/review_decide/recall_pick to the same
+    # and SPEC-208 adds review_queue/review_decide to the same
     # server as the original eight memory actions (see
     # vault_protocol.INBOX_TOOL_ACTIONS's comment for why each is a separate
     # tuple rather than folded into MEMORY_TOOL_ACTIONS); issue #739 adds
@@ -248,3 +248,35 @@ async def test_ai_assistant_guide_resource_is_served(
         contents = await client.read_resource(guide_uri)
     assert contents
     assert vault_config.purpose in contents[0].text
+
+
+@pytest.mark.anyio
+async def test_list_answers_in_pages_and_names_every_note() -> None:
+    """Issues #1379 and #1385."""
+    service = FakeVaultService()
+    for n in range(5):
+        await service.write(f"Note {n}", "body", folder="many")
+    server = build_vault_server(VaultMountConfig(key="work", name="work"), service)
+    async with Client(server) as client:
+        first = await client.call_tool("list", {"folder": "many", "limit": 2})
+        last = await client.call_tool("list", {"folder": "many", "limit": 2, "offset": 4})
+        whole = await client.call_tool("list", {"folder": "many"})
+        recent = await client.call_tool("recent_activity", {"limit": 1})
+    assert first.content[0].text == (
+        "5 note(s) in 'many', showing 1 to 2\n- Note 0 (many/note-0)\n- Note 1 (many/note-1)\n"
+        "More: call this again with offset=2."
+    )
+    assert first.structured_content["total"] == 5
+    assert len(first.structured_content["notes"]) == 2
+    assert last.content[0].text.endswith("showing 5 to 5\n- Note 4 (many/note-4)")
+    assert whole.content[0].text.startswith("5 note(s) in 'many'\n")
+    assert recent.content[0].text.startswith("1 recently modified note(s)\n- Note ")
+
+
+@pytest.mark.anyio
+async def test_no_lookup_shows_a_panel_in_the_chat() -> None:
+    """The answer to a lookup is for the assistant (design/system.md §8)."""
+    server = build_vault_server(VaultMountConfig(key="work", name="work"), FakeVaultService())
+    async with Client(server) as client:
+        tools = await client.list_tools()
+    assert {t.name for t in tools if (t.meta or {}).get("ui")} == {"review_queue"}

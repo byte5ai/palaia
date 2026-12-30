@@ -1,6 +1,6 @@
 """Session-monitor MCP App (SPEC-405 deliverable #3, MASTERPLAN §5.7's
 Phase-4 "Session monitor / messenger" row: "live agent directory + message
-flows; structured-message compose form").
+flows").
 
 Its own standalone ``FastMCP`` instance, mounted at ``/mcp/team`` — same
 "one hub-level server, not per-vault" shape as
@@ -9,20 +9,13 @@ Its own standalone ``FastMCP`` instance, mounted at ``/mcp/team`` — same
 directory service and the SPEC-403 messenger service being wired (there is
 nothing to monitor without either).
 
-**Why this server carries its own copy of ``messenger_send``.** The
-compose form's "Send" action calls back through the MCP Apps bridge
-(``app.callServerTool``), which only ever reaches a tool on the *same*
-server that served the calling page's ``ui://`` resource — it cannot reach
-across to :mod:`palaia_hub.gateway.messenger_tools`'s own ``/mcp/messenger``
-mount. So this module registers the identical tool via
-:func:`~palaia_hub.gateway.messenger_tools.register_messenger_send_tool` on
-*this* server too — one implementation of "send a message", running on two
-mounts, not two implementations that could drift. The compose form still
-needs the caller's own handle and session secret, exactly as calling
-``messenger_send`` on ``/mcp/messenger`` directly would (MASTERPLAN §5.7:
-"under the same per-client token and scopes — no second auth surface"; the
-SPEC-402 session secret is a second credential by design, reused, never
-bypassed, for either mount).
+**Sending is the assistant's job.** The panel has no compose form: a
+message goes out under an agent's own handle and session secret, which only
+that agent holds, so the person asks in the chat. This server registers the
+identical ``messenger_send`` tool for that, via
+:func:`~palaia_hub.gateway.messenger_tools.register_messenger_send_tool` —
+one implementation on two mounts, so an assistant connected only here can
+answer what the panel shows.
 
 **Read-only for everyone else: no bodies, no destructive controls.** The
 directory + flows read (``session_monitor``) never shows a message body
@@ -49,10 +42,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...auth.enforcement import missing_directory_scope_error, missing_messenger_scope_error
 from ...directory.models import SessionRecord
 from ...directory.service import DirectoryService
+from ...i18n import define_messages
 from ...messenger.models import EnvelopeMetadata
 from ...messenger.service import MessengerService
 from ..messenger_tools import register_messenger_send_tool
-from .shell import render_app_page
+from .shell import PANEL_PAGE, render_app_page
 
 RESOURCE_URI = "ui://palaia/team.html"
 
@@ -67,24 +61,18 @@ _FLOW_LIMIT = 30
 
 class TeamMonitorResult(BaseModel):
     """``session_monitor``'s result: the live directory, recent message
-    flows (metadata only — no bodies, see the module docstring), which
-    tool the compose form calls, and this hub's dashboard for the
+    flows (metadata only — no bodies, see the module docstring) and
+    this hub's dashboard for the
     destructive controls this app never performs itself."""
 
     model_config = ConfigDict(extra="forbid")
 
     sessions: list[SessionRecord] = Field(default_factory=list)
     flows: list[EnvelopeMetadata] = Field(default_factory=list)
-    #: Always ``"messenger_send"`` — named explicitly (rather than assumed)
-    #: so the page's own script never hard-codes a tool name it did not
-    #: get from a result, the same discipline
-    #: `~palaia_hub.gateway.apps.recall_app`'s `pick_tool` field documents.
-    send_tool: str = "messenger_send"
     #: This hub's dashboard, if known (`config.exposure.public_url` in `open`
     #: mode, see `palaia_hub.app.dashboard_link_base`) — the
-    #: base the "manage from the dashboard" deep link is built from. `None`
-    #: means the page shows plain instructions instead (see
-    #: `~palaia_hub.gateway.apps.market_app`'s identical fallback).
+    #: base the "Open in the dashboard" deep link is built from. `None`
+    #: means the page shows no link.
     dashboard_url: str | None = None
 
 
@@ -129,190 +117,111 @@ def _text_summary(result: TeamMonitorResult) -> str:
     return "\n".join(lines)
 
 
-_BODY_HTML = '<div id="root" class="stack"><div class="empty">Loading…</div></div>'
+_TEXTS = define_messages(
+    "app_team",
+    {
+        "en": {
+            "empty": "No agent is signed in right now.",
+            "agents_one": "{count} agent",
+            "agents_other": "{count} agents",
+            "active": "active",
+            "idle": "idle",
+            "stale": "not heard from",
+            "no_task": "no task named",
+            "messages_one": "{count} recent message",
+            "messages_other": "{count} recent messages",
+            "manage": "Open in the dashboard",
+        },
+        "de": {
+            "empty": "Gerade ist kein Agent angemeldet.",
+            "agents_one": "{count} Agent",
+            "agents_other": "{count} Agenten",
+            "active": "aktiv",
+            "idle": "wartet",
+            "stale": "meldet sich nicht",
+            "no_task": "keine Aufgabe genannt",
+            "messages_one": "{count} neuere Nachricht",
+            "messages_other": "{count} neuere Nachrichten",
+            "manage": "Im Dashboard öffnen",
+        },
+        "es": {
+            "empty": "Ahora mismo no hay ningún agente conectado.",
+            "agents_one": "{count} agente",
+            "agents_other": "{count} agentes",
+            "active": "activo",
+            "idle": "en espera",
+            "stale": "no responde",
+            "no_task": "sin tarea indicada",
+            "messages_one": "{count} mensaje reciente",
+            "messages_other": "{count} mensajes recientes",
+            "manage": "Abrir en el panel",
+        },
+        "fr": {
+            "empty": "Aucun agent n'est connecté en ce moment.",
+            "agents_one": "{count} agent",
+            "agents_other": "{count} agents",
+            "active": "actif",
+            "idle": "en attente",
+            "stale": "ne répond pas",
+            "no_task": "aucune tâche indiquée",
+            "messages_one": "{count} message récent",
+            "messages_other": "{count} messages récents",
+            "manage": "Ouvrir dans le tableau de bord",
+        },
+        "it": {
+            "empty": "Al momento nessun agente è collegato.",
+            "agents_one": "{count} agente",
+            "agents_other": "{count} agenti",
+            "active": "attivo",
+            "idle": "in attesa",
+            "stale": "non risponde",
+            "no_task": "nessun compito indicato",
+            "messages_one": "{count} messaggio recente",
+            "messages_other": "{count} messaggi recenti",
+            "manage": "Apri nella dashboard",
+        },
+    },
+)
 
+#: Who works on what; the recent messages open on a click. Sending one is
+#: the assistant's job: the person says so in the chat.
 _SCRIPT_JS = r"""
-(function () {
-  var app = new window.McpAppLib.App({ name: "palaia-team", version: "1.0.0" }, {});
-  var transport = new window.McpAppLib.PostMessageTransport(window.parent, window.parent);
-  var root = document.getElementById("root");
-  var state = { sessions: [], flows: [], sendTool: "messenger_send", dashboardUrl: null };
-  var composeOpen = false;
-  var sending = false;
-  var sendError = "";
-
-  function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-
-  function manageHref() {
-    if (!state.dashboardUrl) return null;
-    return state.dashboardUrl.replace(/\/+$/, "") + "/apps/sessions";
-  }
-
-  function statusBadgeClass(status) {
-    if (status === "stale") return "badge--risk";
-    if (status === "idle") return "badge--warn";
-    return "badge--ok";
-  }
-
-  function renderDirectory() {
-    if (!state.sessions.length) {
-      return '<div class="empty">No agents are registered with this hub right now.</div>';
-    }
-    var html = "";
-    for (var i = 0; i < state.sessions.length; i++) {
-      var s = state.sessions[i];
-      html += '<div class="listrow"><div style="flex:1;min-width:0">'
-        + '<div class="listrow__title t-mono">' + escapeHtml(s.handle) + "</div>"
-        + '<div class="listrow__meta">' + escapeHtml(s.scope || "no scope reported") + "</div>"
-        + '<div class="listrow__meta">' + escapeHtml(s.platform || "unknown platform")
-        + (s.model ? " · " + escapeHtml(s.model) : "") + "</div></div>"
-        + '<span class="badge ' + statusBadgeClass(s.status) + '"><span class="dot"></span>'
-        + escapeHtml(s.status) + "</span></div>";
-    }
-    return html;
-  }
-
-  function renderFlows() {
-    if (!state.flows.length) {
-      return '<div class="empty">No messages yet.</div>';
-    }
-    var html = "";
-    for (var i = 0; i < state.flows.length; i++) {
-      var f = state.flows[i];
-      html += '<div class="listrow"><div style="flex:1;min-width:0">'
-        + '<div class="listrow__title">' + escapeHtml(f.subject) + "</div>"
-        + '<div class="listrow__meta">' + escapeHtml(f.from) + " &rarr; "
-        + escapeHtml(f.recipient) + " · " + escapeHtml(f.type) + "/" + escapeHtml(f.urgency)
-        + "</div></div><span class=\"badge\">" + escapeHtml(f.state) + "</span></div>";
-    }
-    return html;
-  }
-
-  function renderCompose() {
-    if (!composeOpen) {
-      return '<button class="btn btn--primary" id="open-compose">Send a message</button>';
-    }
-    var html = '<div class="card"><div class="card__body stack stack--2">'
-      + '<div class="t-xs t-muted">Sends over your own connection, with your own handle and '
-      + 'secret — the same as calling messenger_send yourself.</div>'
-      + '<input class="input" id="f-handle" placeholder="Your agent handle" />'
-      + '<input class="input" id="f-secret" type="password" '
-      + 'placeholder="Your session secret" />'
-      + '<input class="input" id="f-to" '
-      + 'placeholder="To (handle, or * / capability:tag for everyone)" />'
-      + '<select class="input" id="f-type">'
-      + '<option value="inform">Inform</option><option value="request">Request</option>'
-      + '<option value="question">Question</option><option value="handoff">Handoff</option>'
-      + '<option value="broadcast">Broadcast</option></select>'
-      + '<input class="input" id="f-subject" placeholder="Subject" maxlength="200" />'
-      + '<textarea class="input" id="f-body" placeholder="Message" rows="3" '
-      + 'maxlength="4096"></textarea>'
-      + '<select class="input" id="f-urgency">'
-      + '<option value="normal">Normal</option><option value="low">Low</option>'
-      + '<option value="high">High</option></select>'
-      + '<label class="row" style="gap:6px"><input type="checkbox" id="f-reply" />'
-      + '<span class="t-sm">Needs a reply</span></label>'
-      + (sendError ? '<p class="field__error">' + escapeHtml(sendError) + "</p>" : "")
-      + '<div class="row"><button class="btn btn--primary" id="do-send" '
-      + (sending ? "disabled" : "") + ">" + (sending ? "Sending…" : "Send") + "</button>"
-      + '<button class="btn" id="cancel-compose">Cancel</button></div>'
-      + "</div></div>";
-    return html;
-  }
-
-  function render() {
-    var href = manageHref();
-    var html = '<div class="row--between">'
-      + '<span class="t-xs t-muted">Ending a conversation or removing an agent '
-      + 'happens from the dashboard.</span>';
-    if (href) {
-      html += '<a class="btn" href="' + escapeHtml(href) + '" target="_blank" rel="noopener">'
-        + "Open dashboard</a>";
-    }
-    html += "</div>";
-    html += '<div class="card"><div class="card__head">'
-      + '<span class="card__title">Agents</span></div><div>'
-      + renderDirectory() + "</div></div>";
-    html += '<div class="card"><div class="card__head">'
-      + '<span class="card__title">Recent messages</span></div><div>'
-      + renderFlows() + "</div></div>";
-    html += renderCompose();
-    root.innerHTML = html;
-
-    var openBtn = document.getElementById("open-compose");
-    if (openBtn) openBtn.addEventListener("click", function () { composeOpen = true; render(); });
-    var cancelBtn = document.getElementById("cancel-compose");
-    if (cancelBtn) cancelBtn.addEventListener("click", function () {
-      composeOpen = false; sendError = ""; render();
-    });
-    var sendBtn = document.getElementById("do-send");
-    if (sendBtn) sendBtn.addEventListener("click", send);
-  }
-
-  function fieldValue(id) {
-    var el = document.getElementById(id);
-    return el ? el.value : "";
-  }
-
-  function send() {
-    if (sending) return;
-    sendError = "";
-    var args = {
-      handle: fieldValue("f-handle"),
-      session_secret: fieldValue("f-secret"),
-      to: fieldValue("f-to"),
-      message_type: fieldValue("f-type"),
-      subject: fieldValue("f-subject"),
-      body: fieldValue("f-body"),
-      urgency: fieldValue("f-urgency"),
-      expects_reply: !!document.getElementById("f-reply").checked,
-    };
-    if (!args.handle || !args.session_secret || !args.to || !args.subject) {
-      sendError = "Fill in your handle, secret, a recipient and a subject.";
-      render();
-      return;
-    }
-    sending = true;
-    render();
-    app.callServerTool({ name: state.sendTool, arguments: args }).then(function (result) {
-      sending = false;
-      if (result.isError) {
-        sendError = (result.content && result.content[0] && result.content[0].text)
-          || "Could not send.";
-        render();
-        return;
-      }
-      composeOpen = false;
-      app.callServerTool({ name: "session_monitor", arguments: {} }).then(function (refreshed) {
-        if (!refreshed.isError) loadFromResult(refreshed.structuredContent);
-      });
-    });
-  }
-
-  function loadFromResult(sc) {
-    sc = sc || {};
-    state.sessions = Array.isArray(sc.sessions) ? sc.sessions : [];
-    state.flows = Array.isArray(sc.flows) ? sc.flows : [];
-    state.sendTool = sc.send_tool || "messenger_send";
-    state.dashboardUrl = sc.dashboard_url || null;
-    render();
-  }
-
-  app.addEventListener("toolresult", function (params) {
-    loadFromResult(params.structuredContent);
+palaiaPanel("palaia-team", function (data, ui) {
+  var t = ui.t;
+  var TONE = { active: " is-ok", stale: " is-warn" };
+  var names = {};
+  data.sessions.forEach(function (session) {
+    names[session.handle] = session.scope || session.platform || session.handle;
   });
 
-  app.connect(transport);
-})();
+  function agent(session) {
+    var where = [session.platform, session.host].filter(Boolean).join(" · ");
+    return ui.row(session.scope || t("no_task"), where,
+      ui.el("div", "row__side" + (TONE[session.status] || ""), t(session.status)));
+  }
+  function message(flow) {
+    var route = (names[flow.from] || flow.from) + " → " + (names[flow.recipient] || flow.recipient);
+    return ui.row(flow.subject, route, ui.relative(flow.created_at * 1000));
+  }
+  function manageHref() {
+    return data.dashboard_url.replace(/\/+$/, "") + "/apps/sessions";
+  }
+
+  ui.show(
+    data.sessions.length ? ui.head(t("agents", { count: data.sessions.length })) : null,
+    data.sessions.length ? ui.list(data.sessions, 5, agent) : ui.line(t("empty")),
+    data.flows.length
+      ? ui.disclosure(t("messages", { count: data.flows.length }), "",
+          ui.list(data.flows, 5, message)) : null,
+    data.dashboard_url && data.sessions.length
+      ? ui.link(t("manage"), "plain", manageHref()) : null
+  );
+});
 """
 
 
 def render_team_html() -> str:
-    return render_app_page(title=_TITLE, body_html=_BODY_HTML, script_js=_SCRIPT_JS)
+    return render_app_page(title=_TITLE, messages=_TEXTS, script_js=_SCRIPT_JS)
 
 
 def build_team_server(deps: TeamAppDeps, *, auth: AuthProvider | None = None) -> FastMCP:
@@ -368,7 +277,7 @@ def build_team_server(deps: TeamAppDeps, *, auth: AuthProvider | None = None) ->
 
     register_messenger_send_tool(server, deps.messenger_service)
 
-    @server.resource(RESOURCE_URI, name="team_app")
+    @server.resource(RESOURCE_URI, name="team_app", app=PANEL_PAGE)
     def _team_resource() -> str:
         return render_team_html()
 
