@@ -28,12 +28,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useSearchParams } from "react-router-dom";
 
 import {
+  AddressInput,
   Button,
   Callout,
   Card,
   CardBody,
   CardFoot,
   CardHeader,
+  type ConfigFormValues,
   ConfigSchemaForm,
   ConfirmDialog,
   Disclosure,
@@ -49,7 +51,6 @@ import {
   TabPanel,
   Tabs,
   useToast,
-  type ConfigFormValues,
 } from "../components";
 import {
   configDefaults,
@@ -1903,13 +1904,12 @@ function AddToolDialog({
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <LabeledInput
+        <AddressInput
+          httpsOnly
           label={t.addToolUrl}
           hint={t.addToolUrlHint}
-          type="url"
-          inputMode="url"
           value={url}
-          onChange={(event) => setUrl(event.target.value)}
+          onValue={setUrl}
         />
         {error ? (
           <p className="field__error" role="alert">

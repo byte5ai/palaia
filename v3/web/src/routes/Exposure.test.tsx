@@ -245,6 +245,7 @@ describe("Access & sign-in: where palaia can be reached", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /^cloud/i }));
     const address = screen.getByLabelText("Public address");
     fireEvent.change(address, { target: { value: "hub.example.com" } });
+    fireEvent.blur(address);
     expect(screen.getByText(/use the full https:\/\/ address/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Switch to Cloud" })).toBeDisabled();
 

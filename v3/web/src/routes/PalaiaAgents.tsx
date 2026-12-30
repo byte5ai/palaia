@@ -23,6 +23,7 @@ import {
   LabeledInput,
   ListRow,
   LoadingState,
+  NameInput,
   PageHeader,
   StatusPill,
   Switch,
@@ -616,11 +617,12 @@ function NewAgentDialog({
       }
     >
       <div className="stack">
-        <LabeledInput
+        <NameInput
+          max={32}
           label={t.name}
           hint={t.nameHint}
           value={draft.name}
-          onChange={(event) => change("name", event.target.value)}
+          onValue={(next) => change("name", next)}
         />
         <LabeledInput
           label={t.purpose}

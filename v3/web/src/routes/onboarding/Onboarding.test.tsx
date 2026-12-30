@@ -388,6 +388,7 @@ describe("first-run setup", () => {
 
     const field = await screen.findByLabelText(/public address/i);
     fireEvent.change(field, { target: { value: "http://100.64.0.1:8420" } });
+    fireEvent.blur(field);
     expect(
       screen.getByText(/use the https:\/\/ address only/i),
     ).toBeInTheDocument();

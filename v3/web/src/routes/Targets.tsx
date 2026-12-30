@@ -20,11 +20,15 @@ import {
   IconButton,
   LabeledInput,
   LoadingState,
+  NameInput,
+  NumberInput,
+  RestrictedInput,
   SignInRequired,
   StatusPill,
   Switch,
   SwitchRow,
   useToast,
+  wholeNumber,
 } from "../components";
 import type {
   HttpMethod,
@@ -68,7 +72,6 @@ const ENV_EXAMPLE = "env_…";
 const SESSION_EXAMPLE = "sesn_…";
 const TRIGGER_EXAMPLE = "agtch_…";
 
-const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The state a list (or one load) is in; the same shape `Automations.tsx` uses. */
 export interface TargetsLoad {
@@ -226,12 +229,6 @@ interface SecretUse {
   what: string;
 }
 
-function intOf(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  return Number(trimmed);
-}
-
 // ---------------------------------------------------------------- fields
 
 /** A password field for a token, key or secret address, with the name it is
@@ -266,13 +263,13 @@ function SecretInput({
         value={value}
         onChange={(event) => onValue(event.target.value)}
       />
-      <LabeledInput
+      <RestrictedInput
+        convert={(raw) => raw.replace(/[^A-Za-z0-9._-]+/g, "").replace(/^[._-]+/, "").slice(0, 128)}
         label={t.secretName}
         hint={t.secretNameHint}
         className="input--mono"
-        autoComplete="off"
         value={name}
-        onChange={(event) => onName(event.target.value)}
+        onValue={(next) => onName(next)}
       />
     </div>
   );
@@ -548,9 +545,8 @@ function buildTarget(
   const { mainName, addressName } = secretNames(form);
   const name = form.name.trim();
   if (!name) return t.nameRequired;
-  if (!NAME_RE.test(name)) return t.nameInvalid;
-  const calls = intOf(form.maxCalls);
-  if (calls === null || calls < 1 || calls > 1000) return t.callsInvalid;
+  const calls = wholeNumber(form.maxCalls, 1, 1000);
+  if (calls === null) return t.callsInvalid;
   const common = {
     name,
     label: form.label.trim() || null,
@@ -585,11 +581,11 @@ function buildTarget(
     if (!form.agentId.trim()) return t.required(t.agentId);
     if (!form.environmentId.trim()) return t.required(t.environmentId);
     if (form.session === "fixed" && !form.sessionId.trim()) return t.required(t.sessionId);
-    const version = form.agentVersion.trim() ? intOf(form.agentVersion) : null;
-    if (form.agentVersion.trim() && (version === null || version < 1)) {
+    const version = form.agentVersion ? wholeNumber(form.agentVersion, 1) : null;
+    if (form.agentVersion && version === null) {
       return t.numberInvalid(t.agentVersion);
     }
-    const reply = intOf(form.replyTimeout);
+    const reply = wholeNumber(form.replyTimeout, 30, 3600);
     if (reply === null) return t.numberInvalid(t.replyTimeout);
     const missing = secret(mainName, form.mainValue, t.apiKey);
     if (missing) return missing;
@@ -634,7 +630,7 @@ function buildTarget(
   } else if (!form.url.trim()) {
     return t.required(t.address);
   }
-  const timeout = intOf(form.timeout);
+  const timeout = wholeNumber(form.timeout, 1, 120);
   if (timeout === null) return t.numberInvalid(t.timeout);
   const headers: TargetHeader[] = [];
   const headerNames = headerSecretNames(form.name, form.headers, storedNames);
@@ -781,13 +777,13 @@ export function TargetDialog({
           onChange={(kind) => set({ kind })}
         />
       )}
-      <LabeledInput
+      <NameInput
+        underscore max={64}
         label={t.name}
         hint={t.nameHint}
         disabled={editing}
-        autoComplete="off"
         value={form.name}
-        onChange={(event) => set({ name: event.target.value })}
+        onValue={(next) => set({ name: next })}
       />
       <LabeledInput
         label={t.label}
@@ -839,13 +835,13 @@ export function TargetDialog({
             value={form.agentId}
             onChange={(event) => set({ agentId: event.target.value })}
           />
-          <LabeledInput
+          <NumberInput
+            min={1}
             label={t.agentVersion}
             hint={t.agentVersionHint}
             optional
-            inputMode="numeric"
             value={form.agentVersion}
-            onChange={(event) => set({ agentVersion: event.target.value })}
+            onValue={(next) => set({ agentVersion: next })}
           />
           <LabeledInput
             label={t.environmentId}
@@ -869,12 +865,12 @@ export function TargetDialog({
               onChange={(event) => set({ sessionId: event.target.value })}
             />
           ) : null}
-          <LabeledInput
+          <NumberInput
+            min={30} max={3600}
             label={t.replyTimeout}
             hint={t.replyTimeoutHint}
-            inputMode="numeric"
             value={form.replyTimeout}
-            onChange={(event) => set({ replyTimeout: event.target.value })}
+            onValue={(next) => set({ replyTimeout: next })}
           />
         </>
       ) : null}
@@ -905,11 +901,12 @@ export function TargetDialog({
             onChange={(conversation) => set({ conversation })}
           />
           {form.conversation === "fixed" ? (
-            <LabeledInput
+            <RestrictedInput
+              convert={(raw) => raw.replace(/[^A-Za-z0-9._:/@-]+/g, "").slice(0, 200)}
               label={t.chatKey}
               hint={t.chatKeyHint}
               value={form.conversationKey}
-              onChange={(event) => set({ conversationKey: event.target.value })}
+              onValue={(next) => set({ conversationKey: next })}
             />
           ) : null}
         </>
@@ -977,12 +974,12 @@ export function TargetDialog({
             checked={form.privateNetwork}
             onChange={(privateNetwork) => set({ privateNetwork })}
           />
-          <LabeledInput
+          <NumberInput
+            min={1} max={120}
             label={t.timeout}
             hint={t.timeoutHint}
-            inputMode="numeric"
             value={form.timeout}
-            onChange={(event) => set({ timeout: event.target.value })}
+            onValue={(next) => set({ timeout: next })}
           />
         </>
       ) : null}
@@ -998,12 +995,12 @@ export function TargetDialog({
         <p className="t-sm t-muted">{t.retryNote(form.kind)}</p>
       )}
 
-      <LabeledInput
+      <NumberInput
+        min={1} max={1000}
         label={t.maxCalls}
         hint={t.maxCallsHint}
-        inputMode="numeric"
         value={form.maxCalls}
-        onChange={(event) => set({ maxCalls: event.target.value })}
+        onValue={(next) => set({ maxCalls: next })}
       />
       {needsSignIn ? (
         <SignInRequired

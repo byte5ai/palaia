@@ -6,7 +6,16 @@
  */
 import { useState } from "react";
 
-import { Button, Callout, Card, CardBody, Disclosure, Field, LabeledInput } from "../../components";
+import {
+  AddressInput,
+  Button,
+  Callout,
+  Card,
+  CardBody,
+  Disclosure,
+  Field,
+  LabeledInput,
+} from "../../components";
 import { docsUrl } from "../../lib/docs";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { useCopy } from "../../lib/useCopy";
@@ -80,15 +89,13 @@ function ServerForm({
             if (!waiting && hostOf(address)) void connection.connect(address, accessKey);
           }}
         >
-          <LabeledInput
+          <AddressInput
             label={t.addressLabel(tool.name)}
             hint={t.addressHint}
-            type="url"
-            inputMode="url"
             placeholder={source.example_url ?? ""}
             value={address}
             disabled={waiting}
-            onChange={(event) => setAddress(event.target.value)}
+            onValue={setAddress}
           />
           <Disclosure summary={t.keySummary}>
             <LabeledInput
@@ -142,15 +149,13 @@ function ServiceForm({
   const [accessKey, setAccessKey] = useState("");
   const complete = hostOf(address) !== "" && (!source.key_required || accessKey.trim() !== "");
   const addressField = (
-    <LabeledInput
+    <AddressInput
       label={t.addressLabel(tool.name)}
       hint={hosted ? t.hostedHint : t.serviceHint}
-      type="url"
-      inputMode="url"
       placeholder={source.example_url ?? ""}
       value={address}
       disabled={busy}
-      onChange={(event) => setAddress(event.target.value)}
+      onValue={setAddress}
     />
   );
   return (

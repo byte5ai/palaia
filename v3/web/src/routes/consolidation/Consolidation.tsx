@@ -24,10 +24,10 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  Input,
   InlineEmpty,
   LinkButton,
   LoadingState,
+  NumberInput,
   StatusPill,
   useToast,
 } from "../../components";
@@ -335,23 +335,14 @@ function MemoryPanel({ vault }: { vault: string }) {
               <span className="t-sm t-muted">{t.humanNotesHint}</span>
             </span>
           </label>
-          <Field
+          <NumberInput
+            min={1}
+            max={MAX_CHANGES}
             label={t.maxChangesLabel}
             hint={t.maxChangesHint}
-            error={changesValid ? undefined : t.maxChangesHint}
-          >
-            <Input
-              type="number"
-              min={1}
-              max={MAX_CHANGES}
-              className="input--short"
-              value={Number.isNaN(draft.max_changes_per_run) ? "" : draft.max_changes_per_run}
-              invalid={!changesValid}
-              onChange={(event) =>
-                setDraft({ ...draft, max_changes_per_run: event.target.valueAsNumber })
-              }
-            />
-          </Field>
+            value={draft.max_changes_per_run ? String(draft.max_changes_per_run) : ""}
+            onValue={(next) => setDraft({ ...draft, max_changes_per_run: Number(next) })}
+          />
           <Field label={t.runnerLabel} hint={t.runnerHint}>
             <select
               className="input consolidation-runner"

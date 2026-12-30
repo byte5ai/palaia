@@ -10,6 +10,13 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **Every field with an input restriction works the same way.** A name turns into its
+  saved form while you type it: "My Bot" becomes `my-bot`. Numbers, addresses and
+  passwords say what is wrong when you leave the field, and a text that is too long
+  says by how much instead of being cut or refused on saving.
+
 ## 3.1.0-rc7 — 2026-12-29
 
 - **palaia watches the memory of the server and of every add-on.** The Overview shows

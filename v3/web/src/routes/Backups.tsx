@@ -29,6 +29,7 @@ import {
   LoadingState,
   PageHeader,
   RestartCallout,
+  RestrictedInput,
   StatusPill,
   useToast,
 } from "../components";
@@ -457,8 +458,6 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
     setError(null);
   }
 
-  const tooShort = next.length > 0 && next.length < MIN_BACKUP_PASSWORD;
-  const mismatch = repeat.length > 0 && next !== repeat;
   const ready =
     next.length >= MIN_BACKUP_PASSWORD && next === repeat && (form !== "change" || current !== "");
 
@@ -502,22 +501,24 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
             onChange={(event) => setCurrent(event.target.value)}
           />
         ) : null}
-        <LabeledInput
+        <RestrictedInput
           label={form === "set" ? t.passwordTitle : t.newPassword}
           type="password"
           autoComplete="new-password"
           hint={t.passwordHint(MIN_BACKUP_PASSWORD)}
-          error={tooShort ? t.passwordTooShort(MIN_BACKUP_PASSWORD) : undefined}
+          problem={(text) =>
+            text.length < MIN_BACKUP_PASSWORD ? t.passwordTooShort(MIN_BACKUP_PASSWORD) : undefined
+          }
           value={next}
-          onChange={(event) => setNext(event.target.value)}
+          onValue={setNext}
         />
-        <LabeledInput
+        <RestrictedInput
           label={t.typeAgain}
           type="password"
           autoComplete="new-password"
-          error={mismatch ? t.passwordMismatch : undefined}
+          problem={(text) => (text === next ? undefined : t.passwordMismatch)}
           value={repeat}
-          onChange={(event) => setRepeat(event.target.value)}
+          onValue={setRepeat}
         />
         {error ? <p className="field__error">{error}</p> : null}
         <div className="settings-form__actions">

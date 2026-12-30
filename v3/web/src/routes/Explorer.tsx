@@ -29,6 +29,7 @@ import {
   LabeledInput,
   LinkButton,
   LoadingState,
+  NameInput,
   useToast,
 } from "../components";
 import { Skeleton } from "../components/Skeleton";
@@ -59,8 +60,6 @@ import { folderTree, INBOX, isIn } from "./notes/folders";
 import { notesMessages } from "./notes/notes.messages";
 import { NewTemporaryMemory, TemporaryMemoryBanner } from "./TemporaryMemory";
 
-/** The name rule the hub enforces (`palaia_hub.vault.registry.NAME_RE`). */
-const MEMORY_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** The memory tools an AI app sees, each renameable (report §3.7). */
 const RENAMEABLE_TOOLS = [
@@ -240,15 +239,12 @@ function CreateMemoryDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const trimmed = name.trim();
-  const nameInvalid = trimmed !== "" && !MEMORY_NAME_RE.test(trimmed);
-
   async function create() {
     setSaving(true);
     setError(null);
     try {
       const created = await api.createVault({
-        key: trimmed,
+        key: name,
         purpose: purpose.trim() || undefined,
         path: folder.trim() || undefined,
       });
@@ -280,22 +276,20 @@ function CreateMemoryDialog({
             variant="primary"
             onClick={() => void create()}
             loading={saving}
-            disabled={!trimmed || nameInvalid}
+            disabled={!name}
           >
             {saving ? t.creating : t.createMemory}
           </Button>
         </>
       }
     >
-      <LabeledInput
+      <NameInput
+        max={32}
         label={t.nameLabel}
         placeholder={t.namePlaceholder}
         hint={t.nameHint}
-        error={nameInvalid ? t.nameError : undefined}
-        invalid={nameInvalid}
         value={name}
-        autoComplete="off"
-        onChange={(event) => setName(event.target.value)}
+        onValue={setName}
       />
       <LabeledInput
         label={t.purposeLabel}

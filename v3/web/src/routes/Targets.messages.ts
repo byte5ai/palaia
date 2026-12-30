@@ -110,8 +110,6 @@ export const targetsMessages = defineMessages("targets", {
     maxCallsHint:
       "A safety limit against cost and loops. Calls over the limit are dropped.",
     nameRequired: "Give this agent target a name.",
-    nameInvalid:
-      "Use 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit.",
     callsInvalid: "Most calls per hour must be a whole number from 1 to 1000.",
     required: (what: string) => `Fill in: ${what}.`,
     secretRequired: (what: string) => `Type the value for: ${what}.`,
@@ -281,8 +279,6 @@ export const targetsMessages = defineMessages("targets", {
     maxCallsHint:
       "Eine Sicherung gegen Kosten und Endlosschleifen. Aufrufe über dem Limit werden verworfen.",
     nameRequired: "Gib diesem Agenten-Ziel einen Namen.",
-    nameInvalid:
-      "Nimm 1 bis 64 Kleinbuchstaben, Ziffern, - oder _, beginnend mit einem Buchstaben oder einer Ziffer.",
     callsInvalid: "Höchstens Aufrufe pro Stunde muss eine ganze Zahl von 1 bis 1000 sein.",
     required: (what: string) => `Füll aus: ${what}.`,
     secretRequired: (what: string) => `Gib den Wert ein für: ${what}.`,
@@ -448,8 +444,6 @@ export const targetsMessages = defineMessages("targets", {
     maxCallsHint:
       "Un límite de seguridad contra costes y bucles. Las llamadas por encima del límite se descartan.",
     nameRequired: "Ponle un nombre a este destino de agente.",
-    nameInvalid:
-      "Usa de 1 a 64 minúsculas, dígitos, - o _, empezando por una letra o un dígito.",
     callsInvalid: "El máximo de llamadas por hora debe ser un número entero de 1 a 1000.",
     required: (what: string) => `Rellena: ${what}.`,
     secretRequired: (what: string) => `Escribe el valor de: ${what}.`,
@@ -615,8 +609,6 @@ export const targetsMessages = defineMessages("targets", {
     maxCallsHint:
       "Une limite de sécurité contre les coûts et les boucles. Les appels au-delà de la limite sont abandonnés.",
     nameRequired: "Donne un nom à cette cible d'agent.",
-    nameInvalid:
-      "Utilise de 1 à 64 minuscules, chiffres, - ou _, en commençant par une lettre ou un chiffre.",
     callsInvalid: "Le nombre maximal d'appels par heure doit être un entier de 1 à 1000.",
     required: (what: string) => `Remplis : ${what}.`,
     secretRequired: (what: string) => `Saisis la valeur de : ${what}.`,
@@ -783,8 +775,6 @@ export const targetsMessages = defineMessages("targets", {
     maxCallsHint:
       "Un limite di sicurezza contro costi e cicli. Le chiamate oltre il limite vengono scartate.",
     nameRequired: "Dai un nome a questa destinazione agente.",
-    nameInvalid:
-      "Usa da 1 a 64 lettere minuscole, cifre, - o _, iniziando con una lettera o una cifra.",
     callsInvalid: "Il massimo di chiamate all'ora deve essere un numero intero da 1 a 1000.",
     required: (what: string) => `Compila: ${what}.`,
     secretRequired: (what: string) => `Digita il valore per: ${what}.`,

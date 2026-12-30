@@ -19,12 +19,15 @@ import {
   IconButton,
   InlineEmpty,
   LabeledInput,
+  LimitedText,
+  NumberInput,
   Segmented,
   StatusPill,
+  type StatusTone,
   Switch,
   SwitchRow,
   useToast,
-  type StatusTone,
+  wholeNumber,
 } from "../../components";
 import type { AgentRuleKind, AgentRuleRow } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
@@ -367,14 +370,15 @@ export function RuleDialog({
   const toast = useToast();
   const toFailure = useFailure();
   const { doc, refresh } = useAgentRules();
-  const textId = useId();
-  const reasonId = useId();
   const [form, setForm] = useState<RuleForm>(() => formOf(rule));
   const [errors, setErrors] = useState<{ text?: string; when?: string }>({});
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const set = (patch: Partial<RuleForm>) => setForm((prev) => ({ ...prev, ...patch }));
+  const set = (patch: Partial<RuleForm>) => {
+    setForm((prev) => ({ ...prev, ...patch }));
+    if ("text" in patch || "when" in patch) setErrors({});
+  };
   const project = form.project || null;
   const level = levelOf(form.apps, project);
   // Only rules of a less specific level, and of no project or this one.
@@ -396,6 +400,7 @@ export function RuleDialog({
     setErrors(found);
     setFailure(null);
     if (found.text || found.when) return;
+    if (form.text.trim().length > 1000 || form.when.trim().length > 200 || form.reason.trim().length > 1000) return;
     const situational = form.kind === "situational";
     const body = {
       text: form.text.trim(),
@@ -441,16 +446,15 @@ export function RuleDialog({
         </>
       }
     >
-      <Field label={t.text} hint={t.textHint} error={errors.text} controlId={textId}>
-        <textarea
-          id={textId}
-          className={errors.text ? "input input--error" : "input"}
-          rows={3}
-          aria-invalid={errors.text ? "true" : undefined}
-          value={form.text}
-          onChange={(event) => set({ text: event.target.value })}
-        />
-      </Field>
+      <LimitedText
+        max={1000}
+        rows={3}
+        label={t.text}
+        hint={t.textHint}
+        error={errors.text}
+        value={form.text}
+        onValue={(text) => set({ text })}
+      />
       <Field label={t.kind} hint={form.kind === "always" ? t.kindAlwaysHint : t.kindSituationalHint}>
         <Segmented<AgentRuleKind>
           ariaLabel={t.kind}
@@ -464,13 +468,13 @@ export function RuleDialog({
       </Field>
       {form.kind === "situational" ? (
         <>
-          <LabeledInput
+          <LimitedText
+            max={200}
             label={t.when}
             hint={t.whenHint}
             error={errors.when}
-            invalid={Boolean(errors.when)}
             value={form.when}
-            onChange={(event) => set({ when: event.target.value })}
+            onValue={(next) => set({ when: next })}
           />
           <LabeledInput
             label={t.recall}
@@ -518,15 +522,15 @@ export function RuleDialog({
           </div>
         )}
       </Field>
-      <Field label={t.reason} hint={t.reasonHint} optional controlId={reasonId}>
-        <textarea
-          id={reasonId}
-          className="input"
-          rows={2}
-          value={form.reason}
-          onChange={(event) => set({ reason: event.target.value })}
-        />
-      </Field>
+      <LimitedText
+        max={1000}
+        rows={2}
+        label={t.reason}
+        hint={t.reasonHint}
+        optional
+        value={form.reason}
+        onValue={(reason) => set({ reason })}
+      />
       <LabeledInput
         label={t.reviewDate}
         hint={t.reviewHint}
@@ -735,7 +739,6 @@ function SettingsCard() {
   const projectName = useProjectName();
   const { briefing_min: min, briefing_max: max } = doc.limits;
   const [limit, setLimit] = useState(String(doc.settings.briefing_max_chars));
-  const [limitError, setLimitError] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
   const longest = doc.longest_briefing;
@@ -755,13 +758,8 @@ function SettingsCard() {
   }
 
   function saveLimit() {
-    const value = Number(limit.trim());
-    if (!/^\d+$/.test(limit.trim()) || value < min || value > max) {
-      setLimitError(t.limitInvalid(min, max));
-      return;
-    }
-    setLimitError(null);
-    void put({ briefing_max_chars: value });
+    const value = wholeNumber(limit, min, max);
+    if (value !== null) void put({ briefing_max_chars: value });
   }
 
   return (
@@ -769,22 +767,16 @@ function SettingsCard() {
       <CardHeader title={t.settingsTitle} />
       <div className="card__body stack stack--3">
         <div className="agentrules-limit">
-          <LabeledInput
+          <NumberInput
+            min={min} max={max}
             label={t.limitLabel}
             hint={t.limitHint(min, max)}
-            error={limitError}
-            invalid={Boolean(limitError)}
-            type="number"
-            inputMode="numeric"
-            min={min}
-            max={max}
-            className="input--short"
             value={limit}
-            onChange={(event) => setLimit(event.target.value)}
+            onValue={setLimit}
           />
           <Button
             onClick={saveLimit}
-            disabled={busy || limit === String(doc.settings.briefing_max_chars)}
+            disabled={busy || wholeNumber(limit, min, max) === null || limit === String(doc.settings.briefing_max_chars)}
           >
             {t.limitSave}
           </Button>

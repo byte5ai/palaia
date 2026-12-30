@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Disclosure } from "../../components/Disclosure";
-import { Field, Input } from "../../components/Field";
+import { AddressInput } from "../../components/RestrictedInput";
 import { RestartButton } from "../../components/RestartHub";
 import { StatusPill } from "../../components/StatusPill";
 import { StepperPanel } from "../../components/Stepper";
@@ -151,21 +151,15 @@ function CloudTurnOn({
         }
       >
         <div className="stack stack--4">
-          <Field
+          <AddressInput
             label={t.publicAddress}
             hint={hint ? t.hintFromInstall : t.hintManual}
-            error={addressError}
-          >
-            <Input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder={t.addressPlaceholder}
-              inputMode="url"
-              autoComplete="off"
-              invalid={Boolean(addressError)}
-              required
-            />
-          </Field>
+            problem={() => addressError}
+            value={address}
+            onValue={setAddress}
+            placeholder={t.addressPlaceholder}
+            required
+          />
           {!hint ? (
             <Disclosure summary={t.noAddressYet}>
                 <div className="stack stack--2">

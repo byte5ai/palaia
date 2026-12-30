@@ -13,13 +13,15 @@ import {
   ConfirmDialog,
   Dialog,
   EmptyState,
-  Field,
   IconButton,
   LabeledInput,
+  LimitedText,
+  NumberInput,
   StatusPill,
   Switch,
   SwitchRow,
   useToast,
+  wholeNumber,
 } from "../../components";
 import type {
   AgentDevice,
@@ -283,7 +285,6 @@ export function HookDialog({ hook, onClose }: { hook: AgentHook | null; onClose:
   const toFailure = useFailure();
   const { doc, refresh } = useAgentRules();
   const appName = useAppName();
-  const commandId = useId();
   const hookApps = doc.apps.filter((app) => app.hook_events.length > 0);
   const [name, setName] = useState(hook?.name ?? "");
   const [apps, setApps] = useState<string[]>(hook?.apps ?? hookApps.map((app) => app.id));
@@ -306,16 +307,13 @@ export function HookDialog({ hook, onClose }: { hook: AgentHook | null; onClose:
 
   async function save() {
     const found: Record<string, string> = {};
-    const seconds = Number(timeout.trim());
+    const seconds = wholeNumber(timeout, 1, 600);
     if (!name.trim()) found.name = t.nameRequired;
     if (apps.length === 0) found.apps = t.appsRequired;
     if (!command.trim()) found.command = t.commandRequired;
-    if (!/^\d+$/.test(timeout.trim()) || seconds < 1 || seconds > 600) {
-      found.timeout = t.timeoutInvalid;
-    }
     setErrors(found);
     setFailure(null);
-    if (Object.keys(found).length > 0 || !chosen) return;
+    if (Object.keys(found).length > 0 || !chosen || seconds === null || command.trim().length > 2000) return;
     const body: AgentHookInput = {
       name: name.trim(),
       event: chosen,
@@ -364,7 +362,10 @@ export function HookDialog({ hook, onClose }: { hook: AgentHook | null; onClose:
         invalid={Boolean(errors.name)}
         autoComplete="off"
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => {
+          setName(e.target.value);
+          setErrors((prev) => ({ ...prev, name: "" }));
+        }}
       />
       <AppChecks
         label={t.apps}
@@ -398,29 +399,26 @@ export function HookDialog({ hook, onClose }: { hook: AgentHook | null; onClose:
         value={matcher}
         onChange={(e) => setMatcher(e.target.value)}
       />
-      <Field label={t.command} hint={t.commandHint} error={errors.command} controlId={commandId}>
-        <textarea
-          id={commandId}
-          className={errors.command ? "input input--mono input--error" : "input input--mono"}
-          rows={3}
-          spellCheck={false}
-          aria-invalid={errors.command ? "true" : undefined}
-          value={command}
-          onChange={(e) => setCommand(e.target.value)}
-        />
-      </Field>
-      <LabeledInput
+      <LimitedText
+        max={2000}
+        rows={3}
+        className="input--mono"
+        spellCheck={false}
+        label={t.command}
+        hint={t.commandHint}
+        error={errors.command}
+        value={command}
+        onValue={(next) => {
+          setCommand(next);
+          setErrors((prev) => ({ ...prev, command: "" }));
+        }}
+      />
+      <NumberInput
+        min={1} max={600}
         label={t.timeout}
         hint={t.timeoutHint}
-        error={errors.timeout}
-        invalid={Boolean(errors.timeout)}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={600}
-        className="input--short"
         value={timeout}
-        onChange={(e) => setTimeoutText(e.target.value)}
+        onValue={setTimeoutText}
       />
       <SwitchRow
         label={t.enabled}

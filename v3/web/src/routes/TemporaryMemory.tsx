@@ -20,7 +20,15 @@
  */
 import { useState } from "react";
 
-import { Button, Dialog, LabeledInput, useToast } from "../components";
+import {
+  Button,
+  Dialog,
+  LabeledInput,
+  NameInput,
+  NumberInput,
+  useToast,
+  wholeNumber,
+} from "../components";
 import type { NoteSummary, VaultSummary } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
@@ -30,7 +38,6 @@ import { InfoIcon, WarningIcon } from "../shell/icons";
 import { temporaryMemoryMessages } from "./TemporaryMemory.messages";
 
 const DEFAULT_DAYS = 14;
-const NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export function NewTemporaryMemory({
   open,
@@ -49,19 +56,17 @@ export function NewTemporaryMemory({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const name = key.trim();
-  const nameInvalid = name !== "" && !NAME_RE.test(name);
+  const ttl = wholeNumber(days, 1, 3650);
 
   async function create() {
     setSaving(true);
     setError(null);
-    const ttl = Number.parseInt(days, 10);
     try {
       const created = await api.createVault({
-        key: name,
+        key,
         purpose: purpose.trim() || undefined,
         ephemeral: true,
-        ttl_days: Number.isFinite(ttl) && ttl > 0 ? ttl : undefined,
+        ttl_days: ttl ?? undefined,
       });
       toast.show(t.created(created.key));
       setKey("");
@@ -91,22 +96,20 @@ export function NewTemporaryMemory({
             variant="primary"
             onClick={() => void create()}
             loading={saving}
-            disabled={!name || nameInvalid}
+            disabled={!key || (days !== "" && ttl === null)}
           >
             {saving ? t.creating : t.create}
           </Button>
         </>
       }
     >
-      <LabeledInput
+      <NameInput
+        max={32}
         label={t.nameLabel}
         placeholder={t.namePlaceholder}
         hint={t.nameHint}
-        error={nameInvalid ? t.nameError : undefined}
-        invalid={nameInvalid}
-        autoComplete="off"
         value={key}
-        onChange={(event) => setKey(event.target.value)}
+        onValue={setKey}
       />
       <LabeledInput
         label={t.purposeLabel}
@@ -116,15 +119,13 @@ export function NewTemporaryMemory({
         value={purpose}
         onChange={(event) => setPurpose(event.target.value)}
       />
-      <LabeledInput
+      <NumberInput
+        min={1} max={3650}
         label={t.daysLabel}
         optional
-        type="number"
-        min={1}
-        max={3650}
         hint={t.daysHint}
         value={days}
-        onChange={(event) => setDays(event.target.value)}
+        onValue={setDays}
       />
       {error ? (
         <p className="field__error" role="alert">

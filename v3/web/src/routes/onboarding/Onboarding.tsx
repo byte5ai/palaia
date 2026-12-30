@@ -30,6 +30,7 @@ import { Button, IconButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Disclosure } from "../../components/Disclosure";
 import { Field, Input } from "../../components/Field";
+import { NameInput, RestrictedInput } from "../../components/RestrictedInput";
 import { RestartButton, RestartCallout } from "../../components/RestartHub";
 import { StatusPill } from "../../components/StatusPill";
 import { Stepper, StepperPanel, type StepperStep } from "../../components/Stepper";
@@ -64,7 +65,6 @@ import {
 } from "./steps";
 
 const MIN_PASSWORD_LENGTH = 12;
-const VAULT_KEY_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 export interface StepProps {
   status: SetupStatus;
@@ -405,8 +405,6 @@ function MemoryStep({ status, onDone }: StepProps) {
     );
   }
 
-  const keyError = key && !VAULT_KEY_RE.test(key) ? t.keyError : undefined;
-
   async function create() {
     setBusy(true);
     setError(null);
@@ -429,7 +427,7 @@ function MemoryStep({ status, onDone }: StepProps) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (key && !keyError && !busy) void create();
+        if (key && !busy) void create();
       }}
     >
       <StepperPanel
@@ -441,7 +439,7 @@ function MemoryStep({ status, onDone }: StepProps) {
             variant="primary"
             size="lg"
             loading={busy}
-            disabled={!key || Boolean(keyError)}
+            disabled={!key}
           >
             {t.createMemory}
             <ArrowRightIcon className="icon--sm" />
@@ -449,14 +447,7 @@ function MemoryStep({ status, onDone }: StepProps) {
         }
       >
         <div className="stack stack--4">
-          <Field label={t.nameLabel} hint={t.nameHint} error={keyError}>
-            <Input
-              value={key}
-              onChange={(e) => setKey(e.target.value.toLowerCase().replace(/\s+/g, "-"))}
-              required
-              autoComplete="off"
-            />
-          </Field>
+          <NameInput max={32} label={t.nameLabel} hint={t.nameHint} value={key} onValue={setKey} required />
           <Field label={t.purposeLabel} optional hint={t.purposeHint}>
             <Input
               value={purpose}
@@ -530,7 +521,6 @@ function AccountStep({ status, onDone }: StepProps) {
     );
   }
 
-  const confirmError = confirm && confirm !== password ? t.passwordsDiffer : undefined;
   const valid =
     name.trim().length > 0 && password.length >= MIN_PASSWORD_LENGTH && password === confirm;
   const showSuggestion = suggested !== null && password === suggested && confirm === suggested;
@@ -623,28 +613,31 @@ function AccountStep({ status, onDone }: StepProps) {
               required
             />
           </Field>
-          <Field label={t.password} hint={t.passwordHint(MIN_PASSWORD_LENGTH)}>
-            <Input
-              type="password"
-              name="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              required
-            />
-          </Field>
-          <Field label={t.repeatPassword} error={confirmError}>
-            <Input
-              type="password"
-              name="confirm-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              required
-            />
-          </Field>
+          <RestrictedInput
+            label={t.password}
+            hint={t.passwordHint(MIN_PASSWORD_LENGTH)}
+            problem={(text) =>
+              text.length < MIN_PASSWORD_LENGTH ? t.passwordHint(MIN_PASSWORD_LENGTH) : undefined
+            }
+            type="password"
+            name="new-password"
+            value={password}
+            onValue={setPassword}
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD_LENGTH}
+            required
+          />
+          <RestrictedInput
+            label={t.repeatPassword}
+            problem={(text) => (text === password ? undefined : t.passwordsDiffer)}
+            type="password"
+            name="confirm-password"
+            value={confirm}
+            onValue={setConfirm}
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD_LENGTH}
+            required
+          />
           {showSuggestion ? (
             <div className="stack stack--2" role="status">
               <span className="field__label">{t.suggestedLabel}</span>

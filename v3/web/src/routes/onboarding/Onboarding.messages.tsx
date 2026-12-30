@@ -51,8 +51,6 @@ export const onboardingMessages = defineMessages("onboarding", {
       `“${name}” is where your AI apps save and find notes.`,
     memoryReadyMany: (count: number) =>
       `${count} memories are ready for your AI apps.`,
-    keyError:
-      "Use lowercase letters, numbers and dashes, starting with a letter or number.",
     memoryTitle: "Create your first memory",
     memoryDescription:
       "A memory is a folder of notes your AI apps read and write. You can add more later.",
@@ -175,9 +173,6 @@ export const onboardingMessages = defineMessages("onboarding", {
       `In „${name}“ speichern und finden deine KI-Apps Notizen.`,
     memoryReadyMany: (count: number) =>
       `${count} Gedächtnisse stehen deinen KI-Apps bereit.`,
-    keyError:
-      "Nimm Kleinbuchstaben, Ziffern und Bindestriche, am Anfang einen Buchstaben oder eine " +
-      "Ziffer.",
     memoryTitle: "Leg dein erstes Gedächtnis an",
     memoryDescription:
       "Ein Gedächtnis ist ein Ordner mit Notizen, die deine KI-Apps lesen und schreiben. " +
@@ -301,8 +296,6 @@ export const onboardingMessages = defineMessages("onboarding", {
       `«${name}» es donde tus apps de IA guardan y encuentran notas.`,
     memoryReadyMany: (count: number) =>
       `${count} memorias están listas para tus apps de IA.`,
-    keyError:
-      "Usa letras minúsculas, números y guiones, empezando por una letra o un número.",
     memoryTitle: "Crea tu primera memoria",
     memoryDescription:
       "Una memoria es una carpeta de notas que tus apps de IA leen y escriben. Puedes añadir más después.",
@@ -424,8 +417,6 @@ export const onboardingMessages = defineMessages("onboarding", {
       `« ${name} » est l'endroit où tes apps d'IA enregistrent et retrouvent des notes.`,
     memoryReadyMany: (count: number) =>
       `${count} mémoires sont prêtes pour tes apps d'IA.`,
-    keyError:
-      "Utilise des minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre.",
     memoryTitle: "Crée ta première mémoire",
     memoryDescription:
       "Une mémoire est un dossier de notes que tes apps d'IA lisent et écrivent. Tu pourras en ajouter d'autres plus tard.",
@@ -546,8 +537,6 @@ export const onboardingMessages = defineMessages("onboarding", {
       `«${name}» è dove le tue app di AI salvano e trovano le note.`,
     memoryReadyMany: (count: number) =>
       `${count} memorie sono pronte per le tue app di AI.`,
-    keyError:
-      "Usa lettere minuscole, numeri e trattini, iniziando con una lettera o un numero.",
     memoryTitle: "Crea la tua prima memoria",
     memoryDescription:
       "Una memoria è una cartella di note che le tue app di AI leggono e scrivono. Potrai aggiungerne altre più tardi.",

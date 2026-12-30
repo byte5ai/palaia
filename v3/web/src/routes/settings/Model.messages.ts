@@ -39,7 +39,6 @@ export const modelMessages = defineMessages("model", {
     providerLabel: "Provider",
     baseUrlLabel: "Address of the API",
     baseUrlHint: "For example http://localhost:11434/v1 for a model server on your own network.",
-    baseUrlError: "Start the address with http:// or https://.",
     modelLabel: "Model",
     modelHint: (fallback: string) => `Leave as is for the provider's usual model (${fallback}).`,
     modelHintNoDefault: "The model's name as the provider spells it.",
@@ -48,7 +47,6 @@ export const modelMessages = defineMessages("model", {
     keyHintNew: "Stored on the palaia server and never shown again.",
     limitLabel: "Monthly spending limit (US$)",
     limitHint: "Runs stop for the rest of the month when this is reached.",
-    numberError: "Enter a number, 0 or more.",
     defaultPrices: (input: string, output: string) =>
       `Usual prices of this provider's model: ${input} per million tokens in, ${output} per million tokens out.`,
     noDefaultPrices: "This provider has no usual prices. Enter your model's prices so the limit can work.",
@@ -107,7 +105,6 @@ export const modelMessages = defineMessages("model", {
     providerLabel: "Anbieter",
     baseUrlLabel: "Adresse der API",
     baseUrlHint: "Zum Beispiel http://localhost:11434/v1 für einen Modell-Server in deinem eigenen Netz.",
-    baseUrlError: "Beginne die Adresse mit http:// oder https://.",
     modelLabel: "Modell",
     modelHint: (fallback: string) => `Lass es so für das übliche Modell des Anbieters (${fallback}).`,
     modelHintNoDefault: "Der Name des Modells, so wie der Anbieter ihn schreibt.",
@@ -116,7 +113,6 @@ export const modelMessages = defineMessages("model", {
     keyHintNew: "Wird auf dem palaia-Server gespeichert und nie wieder angezeigt.",
     limitLabel: "Monatliches Ausgabenlimit (US$)",
     limitHint: "Ist es erreicht, stoppen die Läufe für den Rest des Monats.",
-    numberError: "Gib eine Zahl ein, 0 oder mehr.",
     defaultPrices: (input: string, output: string) =>
       `Übliche Preise für das Modell dieses Anbieters: ${input} pro Million Tokens hinein, ${output} pro Million Tokens heraus.`,
     noDefaultPrices:
@@ -176,7 +172,6 @@ export const modelMessages = defineMessages("model", {
     providerLabel: "Proveedor",
     baseUrlLabel: "Dirección de la API",
     baseUrlHint: "Por ejemplo http://localhost:11434/v1 para un servidor de modelos en tu propia red.",
-    baseUrlError: "Empieza la dirección con http:// o https://.",
     modelLabel: "Modelo",
     modelHint: (fallback: string) => `Déjalo así para el modelo habitual del proveedor (${fallback}).`,
     modelHintNoDefault: "El nombre del modelo tal como lo escribe el proveedor.",
@@ -185,7 +180,6 @@ export const modelMessages = defineMessages("model", {
     keyHintNew: "Se guarda en el servidor de palaia y no se vuelve a mostrar.",
     limitLabel: "Límite de gasto mensual (US$)",
     limitHint: "Al alcanzarlo, las ejecuciones se detienen durante el resto del mes.",
-    numberError: "Introduce un número, 0 o más.",
     defaultPrices: (input: string, output: string) =>
       `Precios habituales del modelo de este proveedor: ${input} por millón de tokens de entrada, ${output} por millón de tokens de salida.`,
     noDefaultPrices:
@@ -244,7 +238,6 @@ export const modelMessages = defineMessages("model", {
     providerLabel: "Fournisseur",
     baseUrlLabel: "Adresse de l'API",
     baseUrlHint: "Par exemple http://localhost:11434/v1 pour un serveur de modèles sur ton propre réseau.",
-    baseUrlError: "Commence l'adresse par http:// ou https://.",
     modelLabel: "Modèle",
     modelHint: (fallback: string) => `Laisse tel quel pour le modèle habituel du fournisseur (${fallback}).`,
     modelHintNoDefault: "Le nom du modèle tel que le fournisseur l'écrit.",
@@ -253,7 +246,6 @@ export const modelMessages = defineMessages("model", {
     keyHintNew: "Stockée sur le serveur palaia et plus jamais affichée.",
     limitLabel: "Limite de dépenses mensuelle (US$)",
     limitHint: "Une fois atteinte, les exécutions s'arrêtent jusqu'à la fin du mois.",
-    numberError: "Saisis un nombre, 0 ou plus.",
     defaultPrices: (input: string, output: string) =>
       `Prix habituels du modèle de ce fournisseur : ${input} par million de jetons en entrée, ${output} par million de jetons en sortie.`,
     noDefaultPrices:
@@ -312,7 +304,6 @@ export const modelMessages = defineMessages("model", {
     providerLabel: "Fornitore",
     baseUrlLabel: "Indirizzo dell'API",
     baseUrlHint: "Ad esempio http://localhost:11434/v1 per un server di modelli nella tua rete.",
-    baseUrlError: "Inizia l'indirizzo con http:// o https://.",
     modelLabel: "Modello",
     modelHint: (fallback: string) => `Lascia così per il modello abituale del fornitore (${fallback}).`,
     modelHintNoDefault: "Il nome del modello come lo scrive il fornitore.",
@@ -321,7 +312,6 @@ export const modelMessages = defineMessages("model", {
     keyHintNew: "Salvata sul server palaia e mai più mostrata.",
     limitLabel: "Limite di spesa mensile (US$)",
     limitHint: "Una volta raggiunto, le esecuzioni si fermano fino alla fine del mese.",
-    numberError: "Inserisci un numero, 0 o più.",
     defaultPrices: (input: string, output: string) =>
       `Prezzi abituali del modello di questo fornitore: ${input} per milione di token in ingresso, ${output} per milione di token in uscita.`,
     noDefaultPrices:

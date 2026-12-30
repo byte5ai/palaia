@@ -4,7 +4,10 @@
  * for such a rule — kept apart from `Telegram.tsx` with their own catalog.
  */
 import { useId } from "react";
-import { Field, LabeledInput } from "../components";
+import {
+  Field,
+  NameInput,
+} from "../components";
 import type { TelegramChannelSession } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { telegramSessionMessages } from "./TelegramSession.messages";
@@ -79,12 +82,13 @@ export function SessionFields({
           </select>
         )}
       </Field>
-      <LabeledInput
+      <NameInput
+        underscore max={64}
         label={t.nameLabel}
         hint={`${t.nameHint} ${state}`}
         value={name}
         placeholder={DEFAULT_CHANNEL}
-        onChange={(event) => onNameChange(event.target.value)}
+        onValue={(next) => onNameChange(next)}
       />
     </>
   );
