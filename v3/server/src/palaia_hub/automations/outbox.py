@@ -42,8 +42,8 @@ RETENTION_MAX_AGE_SECONDS = 30 * 24 * 3600.0
 #: The most rows one ``GET …/deliveries`` page returns.
 MAX_PAGE = 500
 
-#: What an ending that is now ``not_run`` said while it was still stored as
-#: ``dead`` (issue #1436): up to 3.0.1, and in the 3.1.0 candidates up to rc9.
+#: What a delivery that was not run said before the column ``not_run`` was
+#: there (issue #1436): up to 3.0.1, and in the 3.1.0 candidates up to rc9.
 _WAS_NOT_RUN = (
     "automation stayed disabled for more than 7 days",
     "The automation stayed off for more than 7 days, so this was dropped.",
@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     caused_by TEXT NOT NULL DEFAULT '[]',
     attempt_state TEXT NOT NULL DEFAULT '',
     error_text TEXT NOT NULL DEFAULT '',
+    not_run INTEGER NOT NULL DEFAULT 0,
     UNIQUE(automation_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_automation_deliveries_due
@@ -78,6 +79,9 @@ _ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("deliveries", "caused_by", "TEXT NOT NULL DEFAULT '[]'"),  # before rc19
     ("deliveries", "attempt_state", "TEXT NOT NULL DEFAULT ''"),  # before rc23
     ("deliveries", "error_text", "TEXT NOT NULL DEFAULT ''"),  # before 3.1.0
+    # Beside ``dead``, not a status of its own on disk: 3.0.1 answers a status
+    # it does not know with an error, and going back to it must work.
+    ("deliveries", "not_run", "INTEGER NOT NULL DEFAULT 0"),  # before 3.1.0
 )
 
 
@@ -107,6 +111,9 @@ class DeliveryRow:
 
 
 def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
+    status = str(row["status"])
+    if status == "dead" and row["not_run"]:
+        status = "not_run"
     return DeliveryRow(
         id=int(row["id"]),
         automation_id=str(row["automation_id"]),
@@ -115,7 +122,7 @@ def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
         action_kind=str(row["action_kind"]),
         rendered_action=json.loads(row["rendered_action"]),
         attempts=int(row["attempts"]),
-        status=str(row["status"]),
+        status=status,
         last_error=said_text(str(row["last_error"]), row["error_text"]),
         created_at=str(row["created_at"]),
         test=bool(row["test"]),
@@ -161,8 +168,8 @@ class AutomationOutbox:
         self._conn.executescript(_SCHEMA_SQL)
         add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.execute(
-            "UPDATE deliveries SET status = 'not_run' "
-            "WHERE status = 'dead' AND last_error IN (?, ?)",
+            "UPDATE deliveries SET not_run = 1 "
+            "WHERE status = 'dead' AND not_run = 0 AND last_error IN (?, ?)",
             _WAS_NOT_RUN,
         )
         self._conn.commit()
@@ -363,8 +370,8 @@ class AutomationOutbox:
         removed or stayed off (issue #1436): no failure of the automation."""
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET status = 'not_run', last_error = ?, error_text = ?, "
-                "attempt_state = '' WHERE id = ?",
+                "UPDATE deliveries SET status = 'dead', not_run = 1, last_error = ?, "
+                "error_text = ?, attempt_state = '' WHERE id = ?",
                 (*_kept(error), row_id),
             )
             self._conn.commit()
@@ -454,7 +461,8 @@ class AutomationOutbox:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM deliveries WHERE automation_id = ? AND (status = 'delivered' "
-                "OR (status IN ('dead', 'unclear') AND test = 0)) ORDER BY id DESC LIMIT 1",
+                "OR (status IN ('dead', 'unclear') AND test = 0 AND not_run = 0)) "
+                "ORDER BY id DESC LIMIT 1",
                 (automation_id,),
             ).fetchone()
         if row is None or row["status"] == "delivered":

@@ -129,8 +129,9 @@ class _Pending:
     detail: str
     inputs: list[UntrustedInput] = field(default_factory=list)
     asking: AskingChat | None = None
-    #: The earlier messages of that chat folded into this run (issue #1437).
-    folded: list[AskingChat] = field(default_factory=list)
+    #: The Telegram messages this run answers, oldest first: those of one chat
+    #: that wait together are one run (issue #1437).
+    telegram: list[InboundMessage] = field(default_factory=list)
     reply_hint: str = ""
     test: bool = False
     done: asyncio.Future[TestOutcome] | None = None
@@ -167,6 +168,10 @@ class _Queue:
     current: _Pending | None = None
     pending: list[_Pending] = field(default_factory=list)
     task: asyncio.Task[None] | None = None
+
+    def held(self) -> list[_Pending]:
+        """What runs now and what waits, in this order."""
+        return [*([self.current] if self.current is not None else []), *self.pending]
 
 
 TriggerState = Literal["started", "queued", "collapsed", "disabled", "full"]
@@ -227,9 +232,9 @@ class AgentService:
         self._routes: RouteProvider = route_provider or DirectRoutes()
         self._publish = publish
         self._notify = notify
-        #: Told which Telegram message starts no run after all, and why
-        #: (issue #1387): ``(bot, chat id, message id, reason)``. Set by the hub.
-        self.message_refused: Callable[[str, int, int, Text], object] | None = None
+        #: Told which Telegram message gets no answer after all, why, and
+        #: what its sender is told (issue #1387). Set by the hub.
+        self.message_refused: Callable[[InboundMessage, Text, Text], object] | None = None
         #: The day each agent's skipped runs were last notified about.
         self._skips_told: dict[str, str] = {}
         self._hub_model = hub_model
@@ -238,6 +243,8 @@ class AgentService:
         self._handles = handles
         self._clock = clock or (lambda: datetime.now(UTC))
         self._queues: dict[str, _Queue] = {}
+        #: Agents being deleted right now: nothing starts or waits for them.
+        self._deleting: set[str] = set()
         self._scheduler: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self._started_at = self._clock()
@@ -271,8 +278,7 @@ class AgentService:
         queue = self._queues.get(order.agent)
         if queue is None:
             return False
-        held = [*queue.pending, *([queue.current] if queue.current is not None else [])]
-        return any(pending.order == order.id for pending in held)
+        return any(pending.order == order.id for pending in queue.held())
 
     async def _resume_orders(self, name: str | None = None) -> None:
         """Queue the automations' orders (``name``'s, or every agent's) that
@@ -282,6 +288,8 @@ class AgentService:
         full: set[str] = set()
         for order in self.journal.orders():
             if name not in (None, order.agent) or order.agent in full or self._holds_order(order):
+                continue
+            if order.agent in self._deleting:
                 continue
             state: TriggerState | None = None
             if self.store.get(order.agent) is not None:
@@ -477,7 +485,9 @@ class AgentService:
             if queue is not None:
                 for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
                     self._drop_order(dropped)
-                    self._refuse_message(dropped, T.later("msg_off", name=name))
+                    self._refuse_message(
+                        dropped, T.later("msg_off", name=name), T.later("chat_off", name=name)
+                    )
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
             # The orders that had no room in the queue go too.
             for order in self.journal.orders():
@@ -505,32 +515,61 @@ class AgentService:
     async def delete(self, name: str) -> None:
         async with self._lock:
             agent = self.store.require(name)
-            queue = self._queues.get(name)
-            if queue is not None and queue.task is not None:
-                queue.task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await queue.task
-            if self._jobs is not None:
-                # By the agent's name, whatever its steps are now: steps
-                # removed before the delete still left their volume (#1090).
-                had_steps = bool(agent.steps) or self.journal.has_step_data(name)
-                try:
-                    await self._jobs.remove_job_data(job_key(name))
-                except Exception as exc:  # noqa: BLE001 - said plainly, nothing removed
-                    if had_steps:
-                        raise AgentError(T("step_data", error=exc)) from exc
-                    logger.info("agents: %r never ran a script step; no step data to remove", name)
-            self.store.delete(name)
-            await self._sync_handle(None, name=name)
-            # Its waiting mail goes with it (#1146).
-            await self._clear_inbox(name)
-            with contextlib.suppress(KeyError):
-                await self._profiles.remove(agent_profile_path(name))
-            self._mounted.discard(agent_profile_path(name))
-            self._mount_errors.pop(name, None)
-            self.journal.forget(name)
-            self._queues.pop(name, None)
+            self._deleting.add(name)
+            unanswered: list[_Pending] = []
+            try:
+                unanswered = await self._stop_queue(name)
+                await self._delete_stopped(agent)
+            finally:
+                self._deleting.discard(name)
+                # Who wrote to it hears that nothing comes any more, also
+                # when the agent could not be removed: its queue is gone.
+                gone = self.store.get(name) is None
+                reason = T.later("msg_no_agent" if gone else "msg_stopped", name=name)
+                answer = T.later("chat_off" if gone else "chat_stopped", name=name)
+                for pending in unanswered:
+                    self._refuse_message(pending, reason, answer)
         self._emit("agent.deleted", {"agent": name})
+
+    async def _stop_queue(self, name: str) -> list[_Pending]:
+        """Stop ``name``'s run and drop what waits behind it. Returns those
+        of them whose messages the agent has not answered yet."""
+        queue = self._queues.get(name)
+        if queue is None:
+            return []
+        running, left = queue.current, queue.held()
+        run = self.runs.get(agent_profile_path(name))
+        if queue.task is not None:
+            queue.task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await queue.task
+        # A task stopped before its first step never cleaned up itself.
+        self._end_queue(name, queue)
+        answered = run is not None and run.messages_sent > run.proactive_messages
+        return [pending for pending in left if not (answered and pending is running)]
+
+    async def _delete_stopped(self, agent: AgentDefinition) -> None:
+        name = agent.name
+        if self._jobs is not None:
+            # By the agent's name, whatever its steps are now: steps
+            # removed before the delete still left their volume (#1090).
+            had_steps = bool(agent.steps) or self.journal.has_step_data(name)
+            try:
+                await self._jobs.remove_job_data(job_key(name))
+            except Exception as exc:  # noqa: BLE001 - said plainly, nothing removed
+                if had_steps:
+                    raise AgentError(T("step_data", error=exc)) from exc
+                logger.info("agents: %r never ran a script step; no step data to remove", name)
+        self.store.delete(name)
+        await self._sync_handle(None, name=name)
+        # Its waiting mail goes with it (#1146).
+        await self._clear_inbox(name)
+        with contextlib.suppress(KeyError):
+            await self._profiles.remove(agent_profile_path(name))
+        self._mounted.discard(agent_profile_path(name))
+        self._mount_errors.pop(name, None)
+        self.journal.forget(name)
+        self._queues.pop(name, None)
 
     # ------------------------------------------------------------- reading
 
@@ -726,8 +765,10 @@ class AgentService:
 
     async def trigger(self, name: str, pending: _Pending) -> TriggerState:
         agent = self.store.require(name)
-        if not agent.enabled and pending.kind in AUTOMATIC:
+        if pending.kind in AUTOMATIC and (not agent.enabled or name in self._deleting):
             return "disabled"
+        if name in self._deleting:
+            raise AgentError(T("being_deleted", name=name))
         queue = self._queues.setdefault(name, _Queue())
         if queue.running:
             if pending.test:
@@ -743,7 +784,7 @@ class AgentService:
                 ):
                     waiting.inputs.extend(pending.inputs)
                     waiting.dropped += _trim_waiting(waiting.inputs)
-                    waiting.folded.append(waiting.asking)
+                    waiting.telegram.extend(pending.telegram)
                     waiting.asking = pending.asking
                     waiting.reply_hint = pending.reply_hint
                     return "collapsed"
@@ -775,8 +816,6 @@ class AgentService:
                     outcome = await self._execute(name, current)
                     if outcome is not None and current.done is not None and not current.done.done():
                         current.done.set_result(outcome)
-                    if current.more_waiting:
-                        await self._answer_waiting(name)
                 else:
                     # Switched off while it waited: an automatic run is
                     # dropped, checked again right before it would start.
@@ -785,18 +824,26 @@ class AgentService:
                     )
                     # A restart must not queue it again.
                     self._drop_order(current)
-                    self._refuse_message(current, T.later("msg_off", name=name))
+                    self._refuse_message(
+                        current, T.later("msg_off", name=name), T.later("chat_off", name=name)
+                    )
+                queue.current = None
+                if current.more_waiting:
+                    await self._answer_waiting(name)
                 current = await self._next(name, queue)
         finally:
-            queue.running = False
-            queue.current = None
-            queue.task = None
-            # A stopped queue (hub stopping, agent deleted) must not leave a
-            # dry-run caller waiting forever.
-            for left in ([current] if current is not None else []) + queue.pending:
-                if left.done is not None and not left.done.done():
-                    left.done.set_exception(AgentError(f"agent {name!r} stopped before the run"))
-            queue.pending.clear()
+            self._end_queue(name, queue)
+
+    def _end_queue(self, name: str, queue: _Queue) -> None:
+        """Nothing runs or waits in ``queue`` any more. Stopped early (hub
+        stopping, agent deleted), it leaves no dry-run caller waiting."""
+        for left in queue.held():
+            if left.done is not None and not left.done.done():
+                left.done.set_exception(AgentError(f"agent {name!r} stopped before the run"))
+        queue.running = False
+        queue.current = None
+        queue.task = None
+        queue.pending.clear()
 
     async def _next(self, name: str, queue: _Queue) -> _Pending | None:
         """The run after this one. The orders waiting only in the journal
@@ -847,6 +894,7 @@ class AgentService:
             detail=f"Telegram {message.bot}/{message.chat_ref}",
             inputs=[UntrustedInput(f"telegram message from {sender}", message.text or "(no text)")],
             asking=asking,
+            telegram=[message],
             reply_hint=(
                 f"Someone wrote to you in Telegram. Answer with telegram_reply(bot="
                 f"{message.bot!r}, chat={message.chat_ref!r}, reply_to_message_id="
@@ -876,12 +924,13 @@ class AgentService:
     def _limit_reached(self, agent: AgentDefinition) -> Text:
         return T.later("msg_limit", name=agent.name, count=agent.limits.max_runs_per_day)
 
-    def _refuse_message(self, pending: _Pending, reason: Text) -> None:
-        """The Telegram messages ``pending`` waited with start no run."""
-        if pending.asking is None or self.message_refused is None:
+    def _refuse_message(self, pending: _Pending, reason: Text, answer: Text) -> None:
+        """The Telegram messages ``pending`` waited with get no answer from
+        the agent: the owner reads ``reason``, who wrote is told ``answer``."""
+        if self.message_refused is None:
             return
-        for asking in (*pending.folded, pending.asking):
-            self.message_refused(asking.bot, int(asking.chat), asking.message_id, reason)
+        for message in pending.telegram:
+            self.message_refused(message, reason, answer)
 
     def _skip(self, agent: AgentDefinition, pending: _Pending, day: str) -> RunRecord:
         """Journal a run past the daily limit, and tell the owner once a day
@@ -1150,7 +1199,9 @@ class AgentService:
         # counts against the same daily cap (#1090).
         if self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
             skipped = self._skip(agent, pending, day)
-            self._refuse_message(pending, self._limit_reached(agent))
+            self._refuse_message(
+                pending, self._limit_reached(agent), T.later("chat_limit", name=name)
+            )
             return TestOutcome(run=skipped, messages=[])
         # An agent that cannot run leaves its messenger mail where it is.
         runnable = self._profile_problem(agent) is None

@@ -457,6 +457,7 @@ class TelegramRuntime:
         """
         self._started = False
         await self._stop_tasks(list(self._tasks))
+        await self.service.aclose()
         if self._owns_api and not self._api_closed:
             self._api_closed = True
             closer = getattr(self._api, "aclose", None)
