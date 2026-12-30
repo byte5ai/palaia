@@ -108,7 +108,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-finance:0.2.0"
+        "value": "ghcr.io/byte5ai/palaia-finance:0.2.1"
       },
       "permissions": [
         "network"
@@ -984,7 +984,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-30T14:46:59Z",
+  "generated_at": "2026-12-30T15:02:26Z",
   "schema_version": 1,
-  "signature": "o2QrIneRH6l6TXaNnUoYEm5J1BVEHZYVvlR5jbWcx9GsszJInU8Ar/47SULDWfj75VYH/UDnpr/J+dG2hCkoAg=="
+  "signature": "EZkFNjAD4sX4Rrbz0yxlNJ4djoF9PqHd/fTsTlEl20aq8yCN9rlds6Dr61mzh5EWedBhW5afTZif9CdTmqZGBQ=="
 }
