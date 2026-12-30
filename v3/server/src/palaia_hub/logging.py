@@ -5,7 +5,8 @@ levels via the standard logging hierarchy (``palaia_hub.<component>``), and
 a filter that redacts anything that looks like a token/key/secret/password
 before it reaches a handler — tokens must never appear in log output. A
 second filter drops the MCP library's false error report for a session a
-client ended (:class:`SessionEndFilter`).
+client ended (:class:`SessionEndFilter`). A third keeps the values of a badly
+formed tool call out of FastMCP's lines (:class:`ArgumentValueFilter`).
 """
 
 from __future__ import annotations
@@ -14,9 +15,11 @@ import json
 import logging
 import re
 import sys
+import traceback
 from typing import Any
 
 import anyio
+from pydantic import ValidationError
 
 from .config import HubConfig
 
@@ -168,6 +171,97 @@ class SessionEndFilter(logging.Filter):
         return not isinstance(record.exc_info[1], anyio.ClosedResourceError)
 
 
+#: FastMCP's loggers that see the arguments of a call. A logger's filters
+#: apply only to records created on that logger, so each one is named.
+ARGUMENT_LOGGER_NAMES = (
+    "fastmcp.server.server",
+    "fastmcp.server.mixins.mcp_operations",
+    "fastmcp.prompts.function_prompt",
+)
+
+_INVALID_ARGUMENTS_MESSAGE = "Invalid arguments for tool %r: %s"
+#: The MCP library writes these to the root logger, already formatted.
+_INVALID_MESSAGE_PREFIXES = (
+    "Failed to validate request",
+    "Failed to validate notification",
+    "Message that failed validation",
+)
+_LEFT_OUT = "values left out"
+
+
+def _exception_chain(error: BaseException | None) -> list[BaseException]:
+    chain: list[BaseException] = []
+    while error is not None and error not in chain:
+        chain.append(error)
+        error = error.__cause__ or error.__context__
+    return chain
+
+
+def _traceback_without_texts(chain: list[BaseException]) -> str:
+    """The tracebacks of ``chain``, innermost first, each with its exception's
+    type in place of its text."""
+    return "\n".join(
+        "".join(traceback.format_tb(error.__traceback__)) + f"{type(error).__name__} ({_LEFT_OUT})"
+        for error in reversed(chain)
+    )
+
+
+class ArgumentValueFilter(logging.Filter):
+    """Keeps what a caller sent out of the lines about a bad call (issue #1427).
+
+    pydantic's report on arguments that do not fit quotes them, and FastMCP
+    logs that report: as a list in its own line, as the text of an exception
+    in a traceback, and, for a message that is no valid request at all, as
+    text on the root logger. A tool may take a password or a key, and no
+    pattern in :func:`redact` recognizes those. The line keeps the tool, the
+    argument's name and the kind of problem. pydantic's own sentence goes
+    too, because it can quote the value as well.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.msg
+        args = record.args
+        if not isinstance(message, str):
+            return True
+        if message == _INVALID_ARGUMENTS_MESSAGE and isinstance(args, tuple) and len(args) == 2:
+            record.args = (args[0], self._problems(args[1]))
+        elif "Handler called: " in message and isinstance(args, tuple) and len(args) == 2:
+            given = args[1]
+            record.args = (args[0], sorted(given) if isinstance(given, dict) else _LEFT_OUT)
+        else:
+            for prefix in _INVALID_MESSAGE_PREFIXES:
+                if message.startswith(prefix):
+                    record.msg = f"{prefix} ({_LEFT_OUT})"
+                    record.args = ()
+        if record.exc_info:
+            chain = _exception_chain(record.exc_info[1])
+            if any(isinstance(error, ValidationError) for error in chain):
+                record.msg = f"{record.getMessage()}\n{_traceback_without_texts(chain)}"
+                record.args = ()
+                record.exc_info = None
+                record.exc_text = None
+        return True
+
+    @staticmethod
+    def _problems(detail: object) -> str:
+        if not isinstance(detail, list):
+            return _LEFT_OUT
+        problems = [
+            f"{problem['loc'][0] if problem['loc'] else 'arguments'}: {problem['type']}"
+            for problem in detail
+        ]
+        return f"{', '.join(problems)} ({_LEFT_OUT})"
+
+
+def _install_argument_value_filter() -> None:
+    # `None` is the root logger.
+    for name in (*ARGUMENT_LOGGER_NAMES, None):
+        target = logging.getLogger(name)
+        for existing in [f for f in target.filters if isinstance(f, ArgumentValueFilter)]:
+            target.removeFilter(existing)
+        target.addFilter(ArgumentValueFilter())
+
+
 #: The logger uvicorn writes its access lines to.
 ACCESS_LOGGER_NAME = "uvicorn.access"
 
@@ -260,3 +354,4 @@ def setup_logging(config: HubConfig, *, component_levels: dict[str, str] | None 
 
     _install_session_end_filter()
     _install_access_query_filter()
+    _install_argument_value_filter()
