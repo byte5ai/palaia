@@ -27,6 +27,7 @@ import { useLocale, useMessages } from "../../lib/i18n";
 import { ArrowRightIcon } from "../../shell/icons";
 import { cloudStepMessages } from "./CloudStep.messages";
 import { RestartByHand } from "./RestartByHand";
+import { CommandSnippet } from "../settings/UpdateInstructions";
 import { checkLabels, checkText, failureText } from "./selfTestText";
 
 /** palaia's installer line as get-palaia.sh's header documents it, with
@@ -62,6 +63,19 @@ export function CloudStep({
   }
   if (turnedOn) return <CloudRestart status={status} />;
   return <CloudTurnOn status={status} refresh={refresh} onSkip={skip} />;
+}
+
+/** Issue 1395: Docker Desktop, started without the port a tunnel points at. */
+function PortClosed({ commands }: { commands: string }) {
+  const t = useMessages(cloudStepMessages);
+  return (
+    <Callout tone="warn" title={t.portClosedTitle}>
+      <div className="stack stack--2">
+        <p>{t.portClosedText}</p>
+        <CommandSnippet command={commands} label={t.portClosedCopy} />
+      </div>
+    </Callout>
+  );
 }
 
 function CloudTurnOn({
@@ -151,6 +165,9 @@ function CloudTurnOn({
         }
       >
         <div className="stack stack--4">
+          {status.cloud_port_commands ? (
+            <PortClosed commands={status.cloud_port_commands} />
+          ) : null}
           <AddressInput
             label={t.publicAddress}
             hint={hint ? t.hintFromInstall : t.hintManual}
@@ -314,6 +331,9 @@ function CloudCheck({
         <Callout tone="warn" title={t.notWorkingTitle} role="status">
           <p>{failureText(result, t)}</p>
         </Callout>
+      ) : null}
+      {result && !works && status.cloud_port_commands ? (
+        <PortClosed commands={status.cloud_port_commands} />
       ) : null}
       {error ? <p className="field__error">{error}</p> : null}
     </StepperPanel>

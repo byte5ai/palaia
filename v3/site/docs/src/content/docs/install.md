@@ -40,7 +40,7 @@ With Docker Desktop on macOS or Windows — each command is one line, so they pa
 Terminal, PowerShell or Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -50,7 +50,8 @@ machine's own network, so its name, `palaia.local`, reaches your other
 devices (see [below](#finding-it-on-your-network-palaialocal)), and
 `PALAIA_CLOUD_BIND` keeps the entrance for cloud AI apps on the machine
 itself. Docker Desktop runs containers inside a hidden virtual machine, so
-there the port is handed out instead.
+there the ports are handed out instead: 8420 for the dashboard, and 8422, the
+entrance for cloud AI apps, for this computer only.
 
 The five extra flags on the hub close off what a non-root container process could
 otherwise still reach — nothing about the install changes if you leave

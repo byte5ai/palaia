@@ -3538,6 +3538,17 @@
             ],
             "title": "Cloud Url Hint"
           },
+          "cloud_port_commands": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloud Port Commands"
+          },
           "restart_required": {
             "type": "boolean",
             "title": "Restart Required"

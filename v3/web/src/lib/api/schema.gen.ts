@@ -1492,6 +1492,8 @@ export interface components {
             public_url: string | null;
             /** Cloud Url Hint */
             cloud_url_hint: string | null;
+            /** Cloud Port Commands */
+            cloud_port_commands?: string | null;
             /** Restart Required */
             restart_required: boolean;
             /** Restart Supported */

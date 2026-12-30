@@ -72,7 +72,8 @@ export function UpdateInstructions({ guidance }: { guidance: GuidanceFromAnyHub 
   );
 }
 
-function CommandSnippet({ command, label }: { command: string; label: string }) {
+/** A command with its copy button. */
+export function CommandSnippet({ command, label }: { command: string; label: string }) {
   const t = useMessages(updatesMessages);
   const copy = useCopy();
   const code = useRef<HTMLElement>(null);

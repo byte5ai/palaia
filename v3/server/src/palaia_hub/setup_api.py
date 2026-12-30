@@ -52,6 +52,7 @@ from .gateway.config import MODEL_SESSION_PROFILE_PATHS
 from .i18n import define_messages
 from .security.files import harden_file
 from .startup import Problem
+from .update import cloud_port_commands
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
 
@@ -142,6 +143,9 @@ class SetupStatus(BaseModel):
     configured_issuer: str | None
     public_url: str | None
     cloud_url_hint: str | None
+    #: Docker Desktop, started without the port a tunnel needs: what starts
+    #: palaia again with it (issue #1395). ``None`` everywhere else.
+    cloud_port_commands: str | None = None
     #: The running hub uses something else than config.yaml says — or its
     #: sign-in server cannot grant access to a memory created since it started.
     restart_required: bool
@@ -371,6 +375,11 @@ def build_setup_router(
             configured_issuer=configured.oauth.issuer,
             public_url=configured.exposure.public_url,
             cloud_url_hint=os.environ.get(CLOUD_URL_HINT_ENV, "").strip() or None,
+            cloud_port_commands=(
+                cloud_port_commands(config.channel, os.environ)
+                if config.deployment == "docker"
+                else None
+            ),
             restart_required=_restart_required(config, configured)
             or _scopes_missing(configured, keys),
             restart_supported=os.environ.get(SELF_RESTART_ENV) == "1",

@@ -4,7 +4,7 @@ description: Cinq minutes, une commande, puis ton navigateur — installer palai
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "854c23b83c"
+  the-one-command: "b9e2a74542"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -56,7 +56,7 @@ elles se collent donc de la même façon dans Terminal, PowerShell ou l'invite
 de commandes :
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -66,7 +66,9 @@ conteneur partage le réseau de la machine elle-même : son nom, `palaia.local`,
 atteint donc tes autres appareils (voir [plus bas](#finding-it-on-your-network-palaialocal)),
 et `PALAIA_CLOUD_BIND` garde l'entrée des apps d'IA dans le cloud sur la
 machine elle-même. Docker Desktop fait tourner les conteneurs dans une machine
-virtuelle cachée : là, c'est le port qui est transmis à la place.
+virtuelle cachée : là, ce sont les ports qui sont transmis à la place : 8420
+pour le tableau de bord et 8422, l'entrée des apps d'IA dans le cloud, pour cet
+ordinateur seulement.
 
 Les cinq options supplémentaires du hub ferment ce qu'un processus non root
 du conteneur pourrait sinon encore atteindre — rien ne change à

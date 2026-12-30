@@ -36,8 +36,11 @@ export type SelfTestResult =
 /** issues 559/561: where first-run setup stands, read from the hub. */
 export type SetupStatus = Omit<
   paths["/api/setup"]["get"]["responses"][200]["content"]["application/json"],
-  "consolidation_unanswered"
+  "consolidation_unanswered" | "cloud_port_commands"
 > & {
+  /** Docker Desktop, started without the port a tunnel needs: what starts
+   * palaia again with it (issue 1395). Absent on an older hub. */
+  cloud_port_commands?: string | null;
   /** SPEC-702: the memories whose consolidation nobody answered yet (mode
    * "unset"). Setup cannot finish while this is not empty. Absent on a hub
    * that does not know consolidation: that setup has no such step. */

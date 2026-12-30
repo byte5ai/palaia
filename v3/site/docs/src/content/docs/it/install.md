@@ -4,7 +4,7 @@ description: Cinque minuti, un comando, poi il browser — installare palaia su 
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "854c23b83c"
+  the-one-command: "b9e2a74542"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -55,7 +55,7 @@ Con Docker Desktop su macOS o Windows — ogni comando sta su una riga sola, qui
 allo stesso modo in Terminal, PowerShell o Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -65,7 +65,9 @@ rete della macchina, quindi il suo nome, `palaia.local`, raggiunge gli altri
 tuoi dispositivi (vedi [più sotto](#finding-it-on-your-network-palaialocal)), e
 `PALAIA_CLOUD_BIND` tiene l'ingresso per le app di AI nel cloud sulla
 macchina stessa. Docker Desktop fa girare i container dentro una macchina
-virtuale nascosta, quindi lì viene invece esposta la porta.
+virtuale nascosta, quindi lì vengono invece esposte le porte: 8420 per la
+dashboard e 8422, l'ingresso per le app di AI nel cloud, solo per questo
+computer.
 
 I cinque flag in più sull'hub chiudono ciò che un processo del container
 senza privilegi di root potrebbe altrimenti ancora raggiungere — se li

@@ -4,7 +4,7 @@ description: "Cinco minutos, un comando y luego tu navegador: cómo instalar pal
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "854c23b83c"
+  the-one-command: "b9e2a74542"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -55,7 +55,7 @@ Con Docker Desktop en macOS o Windows, cada comando ocupa una sola línea, así
 que se pegan igual en Terminal, PowerShell o Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -65,7 +65,9 @@ la red del propio equipo, así que su nombre, `palaia.local`, llega a tus
 otros dispositivos (consulta [más abajo](#finding-it-on-your-network-palaialocal)),
 y `PALAIA_CLOUD_BIND` mantiene la entrada para las apps de IA en la nube en
 el propio equipo. Docker Desktop ejecuta los contenedores dentro de una
-máquina virtual oculta, así que allí, en su lugar, se publica el puerto.
+máquina virtual oculta, así que allí, en su lugar, se publican los puertos: el
+8420 para el panel y el 8422, la entrada para las apps de IA en la nube, solo
+para este equipo.
 
 Las cinco opciones extra del hub cierran lo que un proceso sin root dentro
 del contenedor podría alcanzar todavía. La instalación no cambia en nada si

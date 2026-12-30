@@ -52,6 +52,35 @@ def test_a_fresh_hub_has_setup_ahead_of_it(tmp_path: Path, monkeypatch: pytest.M
     assert body["cloud_url_hint"] is None
 
 
+@pytest.mark.parametrize(
+    ("deployment", "env", "closed"),
+    [
+        ("docker", {}, True),
+        ("docker", {"PALAIA_CLOUD_HOST_PORT": "8422"}, False),
+        ("docker", {"PALAIA_CLOUD_BIND": "127.0.0.1"}, False),
+        ("compose", {}, False),
+    ],
+)
+def test_a_docker_desktop_start_without_the_cloud_port_is_told(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    deployment: str,
+    env: dict[str, str],
+    closed: bool,
+) -> None:
+    """#1395: a tunnel to a port that is not published reaches nothing."""
+    for name in ("PALAIA_CLOUD_HOST_PORT", "PALAIA_CLOUD_BIND"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    config = HubConfig(deployment=deployment, channel="stable")  # type: ignore[arg-type]
+    commands = _client(tmp_path, config).get("/api/setup").json()["cloud_port_commands"]
+    assert (commands is not None) is closed
+    if closed:
+        assert "-p 127.0.0.1:8422:8422" in commands
+        assert "-v palaia_home:/data" in commands
+
+
 def test_a_hub_installed_before_setup_json_existed_counts_as_set_up(tmp_path: Path) -> None:
     """Updating must never send an existing owner back into the wizard."""
     _vault(tmp_path)
