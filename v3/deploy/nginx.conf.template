@@ -53,6 +53,23 @@ http {
         https https;
     }
 
+    # Who opened the connection, for the hub's own check of the networks it
+    # runs add-ons on (palaia_hub.security.addon_origin): the address of the
+    # peer itself, never one out of X-Forwarded-For. Behind the tunnel door
+    # below the peer is that door on this container's loopback, which passes
+    # on the one it saw; from any other peer the header is overwritten.
+    map "$realip_remote_addr|$http_x_palaia_peer" $palaia_peer {
+        default $realip_remote_addr;
+        "~^127\.0\.0\.1\|(?<palaia_door_peer>[0-9a-f.:]+)$" $palaia_door_peer;
+    }
+
+    # Only a WebSocket request keeps its upgrade at the tunnel door; which
+    # paths may be one is decided by the private door behind it.
+    map $http_upgrade $palaia_connection {
+        default "upgrade";
+        "" "";
+    }
+
     server {
         listen ${PUBLIC_PORT};
         server_name _;
@@ -60,6 +77,17 @@ http {
         # slash) stay relative. Absolute, they would name this listener's port
         # (8420) to a browser that came in on port 80.
         absolute_redirect off;
+
+        # Who is calling, for the hub's limit on failed sign-ins per address.
+        # A tunnel on this machine (Public mode) connects from loopback and
+        # appends the real caller to X-Forwarded-For; take the last address
+        # in it that is not loopback, as the cloud entry below does. No other
+        # peer is believed: whoever connects directly is counted by the
+        # address of the connection, whatever the header says.
+        set_real_ip_from 127.0.0.0/8;
+        set_real_ip_from ::1;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
 
         # Everything the hub owns today (SPEC-101: /api/health, /api/info;
         # SPEC-105 onward: the MCP mount point) is proxied straight through.
@@ -97,6 +125,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $palaia_peer;
             proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
             proxy_set_header X-Palaia-Entry "";
             proxy_buffering off;
@@ -115,6 +144,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $palaia_peer;
             proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
             proxy_set_header X-Palaia-Entry "";
             proxy_buffering off;
@@ -136,6 +166,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $palaia_peer;
             proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
             proxy_set_header X-Palaia-Entry "";
             proxy_buffering off;
@@ -157,6 +188,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $palaia_peer;
             proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
             # Requests through this door are never cloud-entry requests,
             # whatever a client sends (an empty value drops the header).
@@ -214,6 +246,42 @@ http {
             add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
         }
     }
+    # The tunnel door: the whole hub, for a tunnel on this server (Public
+    # mode) where palaia runs on Docker's bridge network. A connection to a
+    # port published on the server's loopback reaches the container from the
+    # bridge's gateway, and so does one whose source Docker or Tailscale
+    # hides on the ports other devices use. Only here, on a port the
+    # installer publishes on loopback alone, does the gateway stand for the
+    # tunnel, so only here is it a local hop (TUNNEL_HOP, entrypoint.sh).
+    # Everything else is the private door's: this one passes requests on to
+    # it, with the caller's address and nothing else a caller claimed.
+    server {
+        listen ${TUNNEL_LISTEN};
+        server_name _;
+        access_log off;
+
+        set_real_ip_from 127.0.0.0/8;
+        set_real_ip_from ${TUNNEL_HOP};
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+
+        location / {
+            proxy_pass http://127.0.0.1:${PUBLIC_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $palaia_connection;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Palaia-Peer $realip_remote_addr;
+            proxy_buffering off;
+            proxy_request_buffering off;
+            # The private door has the tighter limits, per path.
+            proxy_read_timeout 310s;
+            proxy_send_timeout 310s;
+            client_max_body_size 1024m;
+        }
+    }
+
     # The cloud entry (issues #566, #567): the one door a public tunnel —
     # Tailscale Funnel, cloudflared, a reverse proxy — points at in Cloud
     # mode. It answers only what a cloud AI app needs: the MCP endpoints,
@@ -249,6 +317,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $realip_remote_addr;
             # Every tunnel in front of this door terminates HTTPS.
             proxy_set_header X-Forwarded-Proto https;
             proxy_set_header X-Palaia-Entry cloud;
@@ -268,6 +337,7 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Palaia-Peer $realip_remote_addr;
             proxy_set_header X-Forwarded-Proto https;
             proxy_set_header X-Palaia-Entry cloud;
             proxy_buffering off;

@@ -701,12 +701,16 @@ def test_the_mount_reaches_the_container_only_with_the_helper(tmp_path: Path, op
 def test_the_hub_url_the_tools_get_is_published_in_every_bind_case(bind: str) -> None:
     """PALAIA_TOOLS_HUB_URL is 127.0.0.1:PORT on the server: the tailnet
     install publishes it on loopback, the one without Tailscale on 0.0.0.0."""
-    text = SCRIPT.read_text(encoding="utf-8")
-    block = re.search(r'^LOOPBACK_PUBLISH="".*?^fi$', text, re.S | re.M)
-    assert block, "get-palaia.sh no longer sets LOOPBACK_PUBLISH"
+    script = _function("choose_loopback_publish") + "choose_loopback_publish\n"
     result = subprocess.run(
-        ["sh", "-c", block.group(0) + '\necho "$LOOPBACK_PUBLISH"\n'],
-        env={"PATH": os.environ["PATH"], "BIND_ADDR": bind, "PORT": "8421"},
+        ["sh", "-c", script + 'echo "$LOOPBACK_PUBLISH"\n'],
+        env={
+            "PATH": os.environ["PATH"],
+            "BIND_ADDR": bind,
+            "PORT": "8421",
+            "IMAGE": "x",
+            "DOCKER": """echo {"8423/tcp":{}}""",
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -714,7 +718,7 @@ def test_the_hub_url_the_tools_get_is_published_in_every_bind_case(bind: str) ->
     )
     assert result.returncode == 0, result.stderr
     published = [result.stdout.strip(), f"-p {bind}:8421:8420"]
-    assert any(p in ("-p 127.0.0.1:8421:8420", "-p 0.0.0.0:8421:8420") for p in published)
+    assert any(p in ("-p 127.0.0.1:8421:8423", "-p 0.0.0.0:8421:8420") for p in published)
     assert '-p "${BIND_ADDR}:${PORT}:8420"' in _function("run_hub")
     assert "$LOOPBACK_PUBLISH" in _function("run_hub")
     assert "PALAIA_TOOLS_HUB_URL=http://127.0.0.1:${PORT}" in _function("install_tools_helper")

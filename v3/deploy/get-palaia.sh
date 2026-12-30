@@ -4725,7 +4725,7 @@ adopt_installed_ports() {
     bound="$(palaia_bindings)"
     [ -n "$bound" ] || return 0
     if [ -z "${PALAIA_INSTALL_PORT:-}" ]; then
-        hub="$(printf '%s\n' "$bound" | awk '!f && $1 == "8420/tcp" && $2 == "127.0.0.1" { print $3; f = 1 }')"
+        hub="$(printf '%s\n' "$bound" | awk '!f && ($1 == "8423/tcp" || $1 == "8420/tcp") && $2 == "127.0.0.1" { print $3; f = 1 }')"
         [ -n "$hub" ] || hub="$(printf '%s\n' "$bound" | awk '!f && $1 == "8420/tcp" && $3 != "80" { print $3; f = 1 }')"
         [ -z "$hub" ] || PORT="$hub"
     fi
@@ -7667,10 +7667,19 @@ fi
 # Two loopback ports for a tunnel on this server (they are not reachable from
 # outside it): the cloud entry, which answers only the AI-connection routes,
 # and the whole hub, for the explicit "open" mode.
-LOOPBACK_PUBLISH=""
-if [ "$BIND_ADDR" != "0.0.0.0" ]; then
-    LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8420"
-fi
+# The second one leads to the tunnel door (8423 in the container), which takes
+# the caller's address from the tunnel. Without a loopback publish of its own
+# (0.0.0.0 covers loopback too) there is no port only a tunnel can use. An
+# image from before that door has the whole hub on 8420 alone.
+choose_loopback_publish() {
+    LOOPBACK_PUBLISH=""
+    [ "$BIND_ADDR" != "0.0.0.0" ] || return 0
+    case "$($DOCKER image inspect --format '{{json .Config.ExposedPorts}}' "${IMAGE}" 2>/dev/null)" in
+        *'"8423/tcp"'*) LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8423" ;;
+        *) LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8420" ;;
+    esac
+}
+choose_loopback_publish
 # Port 80 of the tailnet address as well, when it is free (#620). Checked only
 # now: a previous palaia container held it, and that one is gone above.
 choose_port80

@@ -214,7 +214,8 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` stays exactly as it is: the hub needs no rule there,
+mode; it leads to a listener of its own in the container, 8423, which takes the
+caller's address from the tunnel). An active `ufw` stays exactly as it is: the hub needs no rule there,
 since Docker forwards its ports to the tailnet address before `ufw` sees them.
 An inactive one is switched on only when a new server is secured (below) or
 with `PALAIA_FIREWALL=on`, SSH let in first. The installer counts as done only when the hub's own health check answers

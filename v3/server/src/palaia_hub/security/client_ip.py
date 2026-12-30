@@ -25,6 +25,11 @@ halves matter:
   Reading the first entry — the usual mistake — would read the attacker's
   own forgery.
 
+The packaged nginx has settled the local hops by then: where a tunnel on the
+server is what connected to it, ``$remote_addr`` is the caller that tunnel
+named (``set_real_ip_from`` in ``deploy/nginx.conf.template``), and for every
+other peer it is the address of the connection (issue #1449).
+
 A hub reached directly on the LAN never has a loopback peer for a remote
 caller, so this changes nothing there; a hub reached through the container's
 nginx now limits per real client address.
@@ -44,7 +49,7 @@ _Receive = Callable[[], Awaitable[dict[str, Any]]]
 UNKNOWN_CLIENT = "unknown"
 
 
-def _is_loopback(address: str) -> bool:
+def is_loopback(address: str) -> bool:
     try:
         return ipaddress.ip_address(address).is_loopback
     except ValueError:
@@ -70,7 +75,7 @@ def client_ip_for_scope(scope: Scope) -> str:
     peer = client[0] if client else None
     if peer is None:
         return UNKNOWN_CLIENT
-    if _is_loopback(str(peer)):
+    if is_loopback(str(peer)):
         forwarded = _forwarded_for(scope)
         if forwarded:
             return forwarded
