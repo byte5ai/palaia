@@ -513,6 +513,15 @@ function AccountStep({ status, onDone }: StepProps) {
     });
   }
 
+  // Cloud mode written into config.yaml by hand, without sign-in: palaia then
+  // takes only a public https address for it, and this page may have none.
+  // The cloud step asks for that address and turns sign-in on (issue 1432).
+  const signInWaitsForCloud =
+    goal === "cloud" &&
+    status.configured_mode !== "locked" &&
+    !status.configured_sign_in &&
+    window.location.protocol !== "https:";
+
   async function turnOnSignIn() {
     setBusy(true);
     setError(null);
@@ -593,7 +602,7 @@ function AccountStep({ status, onDone }: StepProps) {
       // Sign-in first: should this fail, no account is left behind that the
       // dashboard never asks for (issue 1364). Until the account exists the
       // setting locks nobody out.
-      await requireSignIn();
+      if (!signInWaitsForCloud) await requireSignIn();
       await api.createOwnerAccount({ username: name.trim(), password });
       await onDone();
     } catch (err) {

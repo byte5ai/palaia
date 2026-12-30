@@ -428,11 +428,15 @@ async def test_the_check_tells_an_installer_install_its_own_line(home: Path) -> 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("environ", "desktop"),
-    [({"PALAIA_CLOUD_BIND": "127.0.0.1"}, False), ({}, True)],
+    ("environ", "steps"),
+    [
+        ({"PALAIA_CLOUD_BIND": "127.0.0.1"}, 1),
+        ({"PALAIA_CLOUD_HOST_PORT": "8422"}, 2),
+        ({}, 3),
+    ],
 )
 async def test_the_check_tells_a_docker_install_the_commands_it_was_started_with(
-    home: Path, environ: dict[str, str], desktop: bool
+    home: Path, environ: dict[str, str], steps: int
 ) -> None:
     """The Linux commands run on the host network with the cloud entry on
     loopback (PALAIA_CLOUD_BIND); the Docker Desktop ones publish the port."""
@@ -447,8 +451,9 @@ async def test_the_check_tells_a_docker_install_the_commands_it_was_started_with
     result = await service.check()
 
     # Linux: one chained command; Docker Desktop: the download, then the rest
-    # (issue #881).
-    assert len(result.guidance.commands) == (2 if desktop else 1)
+    # (issue #881), and between them the check of a port this palaia does not
+    # hold yet (issue #1431).
+    assert len(result.guidance.commands) == steps
     shown = "\n".join(result.guidance.commands)
-    for command in docker_run_commands(tag="stable", desktop=desktop):
+    for command in docker_run_commands(tag="stable", desktop=steps > 1):
         assert command in shown

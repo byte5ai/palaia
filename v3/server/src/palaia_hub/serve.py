@@ -228,6 +228,8 @@ class ProductionApp:
     notification_store: NotificationStore | None = None
     automation_outbox: AutomationOutbox | None = None
     hook_outbox: HookOutbox | None = None
+    #: The sign-in server, whose store is closed by :meth:`close_stores`.
+    oauth_server: AuthorizationServer | None = None
 
     def close_stores(self) -> None:
         """Close the databases the app's own lifespan leaves open, after the
@@ -242,6 +244,7 @@ class ProductionApp:
             self.notification_store,
             self.automation_outbox,
             self.hook_outbox,
+            self.oauth_server.store if self.oauth_server is not None else None,
         )
         for store in stores:
             if store is not None:
@@ -971,6 +974,7 @@ async def build_production_app(
         notification_store=notification_store,
         automation_outbox=automation_outbox,
         hook_outbox=hook_outbox,
+        oauth_server=oauth_server,
     )
 
 

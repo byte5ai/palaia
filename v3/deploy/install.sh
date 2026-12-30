@@ -17,6 +17,8 @@ DEFAULT_CHANNEL="stable"
 IMAGE="${PALAIA_IMAGE:-ghcr.io/byte5ai/palaia:${PALAIA_CHANNEL:-$DEFAULT_CHANNEL}}"
 CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"
 PORT="${PALAIA_INSTALL_PORT:-8420}"
+# The cloud entry's port on this computer, named as in get-palaia.sh.
+CLOUD_PORT="${PALAIA_CLOUD_PORT:-8422}"
 VOLUME="${PALAIA_VOLUME:-palaia_home}"
 # The add-on supervisor and the volume it shares with the hub, named as in
 # get-palaia.sh.
@@ -63,12 +65,32 @@ fi
 if docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -qi 'docker desktop'; then
     DESKTOP=1
     # 8422 is the cloud entry, for a tunnel on this computer only (#1395).
-    NETWORK_ARGS=(-p "${PORT}:8420" -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422)
+    NETWORK_ARGS=(-p "${PORT}:8420" -p "127.0.0.1:${CLOUD_PORT}:8422"
+        -e "PALAIA_CLOUD_HOST_PORT=${CLOUD_PORT}")
 else
     DESKTOP=0
     NETWORK_ARGS=(--network host -e PALAIA_CLOUD_BIND=127.0.0.1)
     # On the host network nothing is mapped: the hub itself listens on PORT.
     [ "${PORT}" = "8420" ] || NETWORK_ARGS+=(-e "PUBLIC_PORT=${PORT}")
+    [ "${CLOUD_PORT}" = "8422" ] \
+        || NETWORK_ARGS+=(-e "CLOUD_PORT=${CLOUD_PORT}" -e "PALAIA_CLOUD_HOST_PORT=${CLOUD_PORT}")
+fi
+
+# A port another program holds (#1431): said before anything is started. A
+# hub whose port is taken does not start, but its container stays behind and
+# stops the next run of this script. Each port is opened the way the hub
+# opens it, by a container that ends at once.
+port_works() {
+    docker run --rm -p "$1" --entrypoint true "${IMAGE}" >/dev/null || {
+        echo "palaia install: Docker cannot open port $2 on this computer (its message is above)." >&2
+        echo "  If another program or another palaia uses it, set $3 to a free port," >&2
+        echo "  for example $3=$4, then re-run this script." >&2
+        exit 1
+    }
+}
+if [ "${DESKTOP}" = "1" ]; then
+    port_works "${PORT}:8420" "${PORT}" PALAIA_INSTALL_PORT 8430
+    port_works "127.0.0.1:${CLOUD_PORT}:8422" "${CLOUD_PORT}" PALAIA_CLOUD_PORT 8432
 fi
 
 # PALAIA_INSTALL=docker tells the hub it was started with README.md's two
@@ -77,7 +99,7 @@ fi
 # or image they would start a different palaia, so the hub is not told and
 # links the update guide instead.
 INSTALL_KIND_ARGS=()
-if [ "${CONTAINER_NAME}" = "palaia" ] && [ "${PORT}" = "8420" ] \
+if [ "${CONTAINER_NAME}" = "palaia" ] && [ "${PORT}" = "8420" ] && [ "${CLOUD_PORT}" = "8422" ] \
     && [ "${VOLUME}" = "palaia_home" ] && [ "${IMAGE#ghcr.io/byte5ai/palaia:}" != "${IMAGE}" ]; then
     INSTALL_KIND_ARGS=(-e PALAIA_INSTALL=docker)
 fi

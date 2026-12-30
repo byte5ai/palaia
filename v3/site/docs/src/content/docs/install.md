@@ -472,7 +472,9 @@ apart from the program.
   once that worked, remove both containers and run both commands again.
   The dashboard shows all of it, ready to copy, with the tag of the version
   on offer: on Linux one command that stops at a failed download, with
-  Docker Desktop two steps, the download first. For a release:
+  Docker Desktop two steps, the download first. If palaia was started
+  without port 8422, a step in between checks that the port is free. For a
+  release:
 
   ```bash
   docker pull ghcr.io/byte5ai/palaia:stable
@@ -481,8 +483,9 @@ apart from the program.
   # then both `docker run` commands from "The one command", unchanged
   ```
 
-  If you changed a name or port in those commands, change it the same way
-  again.
+  If you changed a name, port or volume in those commands, change it the
+  same way again. With another volume name, an empty palaia starts. Your
+  data is still in the old volume.
 - **Docker Compose**: in the folder with your compose file, run the line
   the dashboard shows. It first sets both palaia images in
   `docker-compose.yml` to the tag of the version on offer, keeping the old

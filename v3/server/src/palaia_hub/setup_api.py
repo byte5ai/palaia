@@ -153,8 +153,9 @@ class SetupStatus(BaseModel):
     public_url: str | None
     cloud_url_hint: str | None
     #: Docker Desktop, started without the port a tunnel needs: what starts
-    #: palaia again with it (issue #1395). ``None`` everywhere else.
-    cloud_port_commands: str | None = None
+    #: palaia again with it (issue #1395), as steps, each only once the one
+    #: before worked (issue #1431). ``None`` everywhere else.
+    cloud_port_commands: tuple[str, ...] | None = None
     #: The running hub uses something else than config.yaml says — or its
     #: sign-in server cannot grant access to a memory created since it started.
     restart_required: bool

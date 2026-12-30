@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "b082d0a766"
+  later-updating: "161171e3da"
 ---
 
 palaia tourne dans un seul conteneur. Si tu as déjà Docker (Docker Engine sur
@@ -527,7 +527,8 @@ cas : elles se trouvent dans le volume `palaia_home`, à part du programme.
   les deux commandes. Le tableau de bord affiche tout ça, prêt à copier, avec
   le tag de la version disponible : sur Linux, une commande qui s'arrête si le
   téléchargement échoue ; avec Docker Desktop, deux étapes, le téléchargement
-  d'abord. Pour une version publiée :
+  d'abord. Si palaia a été démarré sans le port 8422, une étape entre les
+  deux vérifie que le port est libre. Pour une version publiée :
 
   ```bash
   docker pull ghcr.io/byte5ai/palaia:stable
@@ -536,8 +537,9 @@ cas : elles se trouvent dans le volume `palaia_home`, à part du programme.
   # then both `docker run` commands from "The one command", unchanged
   ```
 
-  Si tu as changé un nom ou un port dans ces commandes, change-le de nouveau
-  de la même façon.
+  Si tu as changé un nom, un port ou le volume dans ces commandes, change-le
+  de nouveau de la même façon. Avec un autre nom de volume, c'est un palaia
+  vide qui démarre. Tes données sont toujours dans l'ancien volume.
 - **Docker Compose** : dans le dossier qui contient ton fichier compose, lance
   la ligne que le tableau de bord affiche. Elle règle d'abord les deux images
   palaia de `docker-compose.yml` sur le tag de la version disponible, en

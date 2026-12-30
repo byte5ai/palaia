@@ -627,6 +627,24 @@ describe("Claude Desktop — the one-click extension (SPEC-306)", () => {
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
   });
 
+  it("closes without asking after a tool set was picked: there is nothing to save (issue 1428)", async () => {
+    stub({ profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE] });
+    const download = vi
+      .spyOn(api, "downloadFile")
+      .mockResolvedValue({ blob: new Blob(["bytes"]), filename: "palaia.mcpb" });
+    mount();
+    const panel = await openApp("Claude Desktop");
+    const picker = await within(panel).findByRole("combobox");
+    fireEvent.focusIn(picker);
+    fireEvent.change(picker, { target: { value: "codex-only" } });
+    fireEvent.click(within(panel).getByRole("button", { name: /download extension/i }));
+    await waitFor(() => expect(download).toHaveBeenCalled());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   /** A hub that makes a new access key for every extension download (no
    * sign-in server: `mcpb/routes.py`), and revokes what it is told to. */
   function desktopHub(initial: TokenInfo[]) {

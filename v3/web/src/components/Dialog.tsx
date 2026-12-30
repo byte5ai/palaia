@@ -73,6 +73,7 @@ export function Dialog({
   children,
   footer,
   size = "default",
+  holdsEntries = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -84,6 +85,9 @@ export function Dialog({
   /** `form` is a little wider, for dialogs with several fields; `side` is a
    * full-height panel on the right. */
   size?: "default" | "form" | "side";
+  /** `false` for a panel whose fields are only choices for its buttons (which
+   * tool set to download for): nothing to save, so it closes without asking. */
+  holdsEntries?: boolean;
 }) {
   const t = useMessages(dialogMessages);
   const titleId = useId();
@@ -94,7 +98,7 @@ export function Dialog({
 
   /** Escape or a click beside the dialog. */
   function dismiss() {
-    if (entries.current?.wouldBeLost(panelRef.current)) setAsking(true);
+    if (holdsEntries && entries.current?.wouldBeLost(panelRef.current)) setAsking(true);
     else onClose();
   }
   const dismissRef = useRef(dismiss);

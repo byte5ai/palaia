@@ -1416,3 +1416,81 @@ def test_listening_opens_one_sign_in_window_and_the_next_only_when_asked() -> No
         check=True,
     )
     assert json.loads(result.stdout) == {"alone": 1, "asked": 2}
+
+
+def _refused_sign_in(tmp_path: Path, *, renewable: bool, then: str) -> Any:
+    """A hub that refuses the saved sign-in although its time is not up, and
+    renews it or not. ``then`` uses ``hub``, ``windows`` and ``later``."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const fs = await import('node:fs');"
+        "  const http = await import('node:http');"
+        "  const renewable = process.argv[3] === 'true';"
+        "  const refused = [];"
+        "  const server = http.createServer(async (req, res) => {"
+        "    let body = ''; for await (const chunk of req) body += chunk;"
+        "    const origin = `http://127.0.0.1:${server.address().port}`;"
+        "    const say = (status, value) => { res.writeHead(status,"
+        "      { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };"
+        "    if (req.url === '/token') return renewable"
+        "      ? say(200, { access_token: 'new', refresh_token: 'r2', expires_in: 3600 })"
+        "      : say(400, { error: 'invalid_grant' });"
+        "    if (req.url === '/register') return say(201, { client_id: 'c' });"
+        "    if (!req.url.startsWith('/mcp/')) return say(200, {"
+        "      registration_endpoint: `${origin}/register`, token_endpoint: `${origin}/token`,"
+        "      authorization_endpoint: `${origin}/authorize` });"
+        "    const { id, method } = JSON.parse(body);"
+        "    if (req.headers.authorization !== 'Bearer new') {"
+        "      refused.push(method); return say(401, {}); }"
+        "    if (id === undefined) { res.writeHead(202); return res.end(); }"
+        "    say(200, { jsonrpc: '2.0', id, result: method === 'tools/list'"
+        "      ? { tools: [{ name: 'telegram_channel_open' }] } : { method } });"
+        "  });"
+        "  await new Promise((done) => server.listen(0, '127.0.0.1', done));"
+        "  const origin = `http://127.0.0.1:${server.address().port}`;"
+        "  fs.writeFileSync(process.argv[2], JSON.stringify({ access_token: 'old',"
+        "    refresh_token: 'r1', client_id: 'c', expires_in: 3600, obtained_at: Date.now() }));"
+        "  let windows = 0;"
+        "  const hub = new m.Hub({ hubUrl: `${origin}/mcp/default`, token: null, oauth: true,"
+        "    issuer: origin, profile: 'default', credentialsFile: process.argv[2],"
+        "    signInTimeoutMs: 50, openUrl: () => { windows += 1; } });"
+        "  const later = (ms) => new Promise((done) => setTimeout(done, ms));"
+        f"  {then}"
+        "  process.exit(0);"
+        "}).catch((err) => { console.error(err); process.exit(1); });"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri(), str(tmp_path / "c.json"), str(renewable).lower()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode()
+    return json.loads(result.stdout)
+
+
+def test_a_sign_in_the_hub_refuses_early_is_renewed_and_the_call_repeated(tmp_path: Path) -> None:
+    """Issue #1429: every call failed until the refused token's time was up."""
+    said = _refused_sign_in(
+        tmp_path,
+        renewable=True,
+        then="const result = await hub.callTool('telegram_send', {});"
+        "console.log(JSON.stringify({ result, refused, windows }));",
+    )
+
+    assert said == {"result": {"method": "tools/call"}, "refused": ["initialize"], "windows": 0}
+
+
+def test_a_refused_sign_in_that_cannot_be_renewed_opens_one_window(tmp_path: Path) -> None:
+    """Issue #1429: the refused token's time is not up, but it is no sign-in
+    to listen with, so no window follows the first by itself."""
+    said = _refused_sign_in(
+        tmp_path,
+        renewable=False,
+        then="const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "channel.run(); await later(2000);"
+        "console.log(JSON.stringify({ windows }));",
+    )
+
+    assert said == {"windows": 1}

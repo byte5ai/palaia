@@ -65,14 +65,22 @@ export function CloudStep({
   return <CloudTurnOn status={status} refresh={refresh} onSkip={skip} />;
 }
 
-/** Issue 1395: Docker Desktop, started without the port a tunnel points at. */
-function PortClosed({ commands }: { commands: string }) {
+/** Issue 1395: Docker Desktop, started without the port a tunnel points at.
+ * The first command checks that the port is free (issue 1431). */
+function PortClosed({ commands }: { commands: string[] }) {
   const t = useMessages(cloudStepMessages);
   return (
     <Callout tone="warn" title={t.portClosedTitle}>
       <div className="stack stack--2">
         <p>{t.portClosedText}</p>
-        <CommandSnippet command={commands} label={t.portClosedCopy} />
+        <ol className="stack stack--2">
+          {commands.map((command, index) => (
+            <li key={command}>
+              <CommandSnippet command={command} label={t.portClosedCopy(index + 1)} />
+            </li>
+          ))}
+        </ol>
+        <p>{t.portClosedAdapt}</p>
       </div>
     </Callout>
   );

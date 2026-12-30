@@ -259,6 +259,26 @@ def test_docker_desktop_downloads_in_a_step_of_its_own() -> None:
     assert "only once that worked" in guidance.message
 
 
+def test_a_port_the_update_newly_opens_is_checked_before_the_old_palaia_goes() -> None:
+    """Issue #1431: another program on port 8422 left no palaia running. One
+    that has the port already holds it itself, so there is no check then."""
+    pull, check, rest = update_guidance(
+        "docker", version="3.1.0", tag="stable", docker_desktop=True, cloud_port_closed=True
+    ).commands
+    assert pull.startswith("docker pull ")
+    assert check == (
+        "docker run --rm -p 127.0.0.1:8422:8422 --entrypoint true ghcr.io/byte5ai/palaia:stable"
+    )
+    assert rest.startswith("docker rm -f palaia palaia-addons\n")
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_the_docker_commands_say_to_change_an_adapted_volume_too(desktop: bool) -> None:
+    """Issue #1431: with the default volume an adapted install starts empty."""
+    message = update_guidance("docker", tag="stable", docker_desktop=desktop).message
+    assert "changed a name, port or volume" in message
+
+
 # -- compose, stores, unknown ---------------------------------------------------
 
 

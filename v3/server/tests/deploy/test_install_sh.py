@@ -19,7 +19,7 @@ INSTALL_SH = Path(__file__).resolve().parents[3] / "deploy" / "install.sh"
 
 
 def _run_all(
-    tmp_path: Path, operating_system: str, existing: str = "", **env: str
+    tmp_path: Path, operating_system: str, existing: str = "", taken: str = "", **env: str
 ) -> tuple[list[list[str]], subprocess.CompletedProcess[str]]:
     """Run install.sh; return each ``docker run`` it made (argv lists) and the result."""
     bin_dir = tmp_path / "bin"
@@ -34,7 +34,12 @@ def _run_all(
               info) [ "$2" = "--format" ] && echo "{operating_system}"; exit 0 ;;
               pull) exit 0 ;;
               inspect) [ "$2" = "{existing}" ] && exit 0; exit 1 ;;
-              run) shift; for arg in "$@"; do echo "$arg"; done >> "{record}"
+              run) shift
+                   if [ "$1" = "--rm" ]; then
+                     [ "$3" != "{taken}" ] && exit 0
+                     echo "port is already allocated" >&2; exit 125
+                   fi
+                   for arg in "$@"; do echo "$arg"; done >> "{record}"
                    echo "--END--" >> "{record}"; exit 0 ;;
             esac
             exit 1
@@ -207,3 +212,37 @@ def test_an_existing_supervisor_container_stops_the_install_before_anything_star
     assert result.returncode != 0
     assert "palaia-addons" in result.stdout + result.stderr
     assert runs == []
+
+
+@pytest.mark.parametrize(
+    ("taken", "option"),
+    [("8420:8420", "PALAIA_INSTALL_PORT"), ("127.0.0.1:8422:8422", "PALAIA_CLOUD_PORT")],
+)
+def test_docker_desktop_checks_the_ports_before_anything_starts(
+    tmp_path: Path, taken: str, option: str
+) -> None:
+    """Issue #1431: the hub failed to start and left its container behind."""
+    runs, result = _run_all(tmp_path, "Docker Desktop", taken=taken)
+    assert result.returncode != 0
+    assert "port is already allocated" in result.stderr
+    assert option in result.stderr
+    assert runs == []
+
+
+def test_a_second_palaia_on_docker_desktop_gets_its_own_cloud_port(tmp_path: Path) -> None:
+    runs, result = _run_all(
+        tmp_path, "Docker Desktop", taken="127.0.0.1:8422:8422", PALAIA_CLOUD_PORT="8432"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    hub = runs[0]
+    assert _flag_values(hub, "-p") == ["8420:8420", "127.0.0.1:8432:8422"]
+    assert "PALAIA_CLOUD_HOST_PORT=8432" in hub
+    # Not the documented commands any more, which would open 8422.
+    assert not any("PALAIA_INSTALL" in arg for arg in hub)
+
+
+def test_another_cloud_port_on_the_host_network_stays_on_loopback(tmp_path: Path) -> None:
+    args, _ = _run(tmp_path, "Debian GNU/Linux 13", PALAIA_CLOUD_PORT="8432")
+    assert "CLOUD_PORT=8432" in args
+    assert "PALAIA_CLOUD_HOST_PORT=8432" in args
+    assert "PALAIA_CLOUD_BIND=127.0.0.1" in args

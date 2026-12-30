@@ -77,8 +77,13 @@ def test_a_docker_desktop_start_without_the_cloud_port_is_told(
     commands = _client(tmp_path, config).get("/api/setup").json()["cloud_port_commands"]
     assert (commands is not None) is closed
     if closed:
-        assert "-p 127.0.0.1:8422:8422" in commands
-        assert "-v palaia_home:/data" in commands
+        # Issue #1431: the port is checked first, on loopback as the hub opens it.
+        check, start = commands
+        assert check.startswith("docker run --rm -p 127.0.0.1:8422:8422 ")
+        assert "docker rm" not in check
+        assert start.startswith("docker rm -f palaia palaia-addons\n")
+        assert "-p 127.0.0.1:8422:8422" in start
+        assert "-v palaia_home:/data" in start
 
 
 def test_a_hub_installed_before_setup_json_existed_counts_as_set_up(tmp_path: Path) -> None:

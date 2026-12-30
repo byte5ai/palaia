@@ -267,6 +267,7 @@ class UpdateService:
         # loopback) or the Docker Desktop ones.
         self._install_options = env.get("PALAIA_INSTALL_OPTIONS", "")
         self._docker_desktop = env.get("PALAIA_CLOUD_BIND", "") != "127.0.0.1"
+        self._cloud_port_closed = not env.get("PALAIA_CLOUD_HOST_PORT")
         self._home = home
         self._config_path = config_path or config_file_path(home)
         self._current_version = current_version
@@ -348,6 +349,7 @@ class UpdateService:
             deployment=self._config.deployment,
             install_options=self._install_options,
             docker_desktop=self._docker_desktop,
+            cloud_port_closed=self._cloud_port_closed,
             owner=self._owner,
             image=self._image,
             registry=self._registry,

@@ -40,8 +40,9 @@ export type SetupStatus = Omit<
   "consolidation_unanswered" | "cloud_port_commands"
 > & {
   /** Docker Desktop, started without the port a tunnel needs: what starts
-   * palaia again with it (issue 1395). Absent on an older hub. */
-  cloud_port_commands?: string | null;
+   * palaia again with it (issue 1395), as steps, each only once the one before
+   * worked. Absent on an older hub. */
+  cloud_port_commands?: string[] | null;
   /** SPEC-702: the memories whose consolidation nobody answered yet (mode
    * "unset"). Setup cannot finish while this is not empty. Absent on a hub
    * that does not know consolidation: that setup has no such step. */
