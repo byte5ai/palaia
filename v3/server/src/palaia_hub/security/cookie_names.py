@@ -8,8 +8,8 @@ failed for as long as the https one lived.
 
 Over http palaia's cookies therefore carry a name of their own in the browser.
 Only this middleware knows it: everything behind it reads and sets the names in
-:mod:`palaia_hub.oauth.login`. The dashboard reads the CSRF cookie by the same
-rule (``web/src/lib/api/client.ts``). A cookie from before this rule still
+:mod:`palaia_hub.oauth.login`. The dashboard sends the CSRF token of both
+(``web/src/lib/api/client.ts``). A cookie from before this rule still
 counts over http until palaia sets the new one.
 """
 
@@ -26,6 +26,10 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 #: How every cookie palaia sets begins, and how it is called over http.
 PREFIX = "palaia_oauth_"
 HTTP_PREFIX = "palaia_http_"
+
+#: Keeps its name: a sign-in with a provider may start over http and come back
+#: over https, and lives for minutes only.
+_SHARED = b"palaia_oauth_idp="
 
 
 def is_https(scope: Mapping[str, Any]) -> bool:
@@ -61,7 +65,7 @@ def _outgoing(cookie: bytes) -> list[bytes]:
     out would leave the browser with it.
     """
     before = PREFIX.encode()
-    if not cookie.startswith(before):
+    if not cookie.startswith(before) or cookie.startswith(_SHARED):
         return [cookie]
     renamed = HTTP_PREFIX.encode() + cookie[len(before) :]
     return [renamed, cookie] if b"max-age=0" in cookie.lower() else [renamed]

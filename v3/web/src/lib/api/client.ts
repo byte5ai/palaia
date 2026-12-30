@@ -2213,9 +2213,10 @@ function readCookie(name: string): string {
   return "";
 }
 
+/** Every token this browser holds. Behind a proxy that does not say it speaks
+ * https, only the hub knows which of the two counts. */
 function csrfToken(): string {
-  const overHttp = window.location.protocol === "http:";
-  return (overHttp && readCookie(HTTP_CSRF_COOKIE)) || readCookie(CSRF_COOKIE);
+  return [readCookie(HTTP_CSRF_COOKIE), readCookie(CSRF_COOKIE)].filter(Boolean).join(",");
 }
 
 /** One redirect per page life, however many calls fail at once. */

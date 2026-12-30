@@ -57,9 +57,12 @@ from .keys import now_seconds
 from .login import (
     CSRF_COOKIE,
     DEFAULT_SESSION_TTL_SECONDS,
+    KNOWN_BROWSER_COOKIE,
+    KNOWN_BROWSER_TTL_SECONDS,
     SESSION_COOKIE,
     OwnerExistsError,
     create_owner_password,
+    known_browser_cookie,
     new_csrf_token,
 )
 from .routes import request_is_https
@@ -227,6 +230,17 @@ def build_owner_router(
             secure=request_is_https(request),
             samesite="lax",
         )
+        known = await asyncio.to_thread(known_browser_cookie, store(), "")
+        if known is not None:
+            response.set_cookie(
+                KNOWN_BROWSER_COOKIE,
+                known,
+                max_age=KNOWN_BROWSER_TTL_SECONDS,
+                path="/",
+                httponly=True,
+                secure=request_is_https(request),
+                samesite="lax",
+            )
         logger.info("owner account created from the first-run wizard")
         return OwnerAccountState(configured=True)
 

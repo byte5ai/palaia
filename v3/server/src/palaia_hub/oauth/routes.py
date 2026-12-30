@@ -55,6 +55,7 @@ from .login import (
     LOGIN_CSRF_COOKIE,
     LOGIN_CSRF_TTL_SECONDS,
     SESSION_COOKIE,
+    csrf_matches,
     known_browser_cookie,
     login_csrf_token,
     new_csrf_token,
@@ -912,7 +913,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         submitted = request.headers.get(CSRF_HEADER, "")
         if not submitted and "form" in request.headers.get("content-type", ""):
             submitted = str(dict(await request.form()).get(CSRF_FIELD, "") or "")
-        if not cookie_csrf or not submitted or not compare_digest(submitted, cookie_csrf):
+        if not csrf_matches(submitted, cookie_csrf):
             return JSONResponse(
                 {"detail": _T("sign_out_unconfirmed")},
                 status_code=403,

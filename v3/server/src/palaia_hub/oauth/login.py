@@ -282,7 +282,9 @@ def verify_owner_password(
     """
     owner = store.get_owner()
     counted = username
-    if owner is not None and username == owner[0] and _is_known_browser(browser, owner[1]):
+    # Looked at for every name, so that the time says nothing about the name.
+    known = owner is not None and _is_known_browser(browser, owner[1])
+    if owner is not None and known and username == owner[0]:
         counted = f"{username} in browser {browser[:8]}"
     throttle.check(counted)
     denied = OAuthError(
@@ -315,6 +317,22 @@ def new_csrf_token() -> str:
     return new_secret()
 
 
+def csrf_matches(submitted: str, cookie: str) -> bool:
+    """Is one of the tokens in :data:`CSRF_HEADER` the session's?
+
+    The dashboard sends every one its browser holds, one from http and one from
+    https (:mod:`palaia_hub.security.cookie_names`): behind a proxy that does
+    not say it speaks https, the page cannot know which the hub reads. Another
+    site can read neither.
+    """
+    if not cookie:
+        return False
+    return any(
+        hmac.compare_digest(token.strip().encode(), cookie.encode())
+        for token in submitted.split(",")
+    )
+
+
 _CSRF_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -342,6 +360,7 @@ __all__ = [
     "LoginThrottle",
     "OwnerExistsError",
     "create_owner_password",
+    "csrf_matches",
     "known_browser_cookie",
     "login_csrf_token",
     "new_csrf_token",

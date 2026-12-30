@@ -89,7 +89,8 @@ carry the double-submit token the sign-in flow set, in the
 - over http these cookies are called `palaia_http_*` in the browser
   (`palaia_hub.security.cookie_names`). A browser keeps one cookie jar per host
   name and lets no http page replace a `Secure` cookie, so a palaia opened both
-  ways needs one set for each;
+  ways needs one set for each. The dashboard sends the token of both in
+  `X-Palaia-CSRF`, separated by a comma, and one of them has to match;
 - the header and the cookie must match (constant-time compare), and both
   must be present — a session with no token cannot be waved through;
 - `GET`/`HEAD`/`OPTIONS` need no token: they change nothing, and

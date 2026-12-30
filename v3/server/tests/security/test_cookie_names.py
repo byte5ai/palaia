@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from palaia_hub.oauth.login import CSRF_HEADER, MAX_FAILED_ATTEMPTS, set_owner_password
+from palaia_hub.security.cookie_names import _outgoing
 
 from .conftest import NOW, OWNER, PASSWORD, Hub
 
@@ -135,3 +136,33 @@ async def test_a_new_password_ends_what_a_browser_was_known_by(hub: Hub) -> None
     again = await known.sign_in("https", password="another-long-passphrase")
 
     assert again.status_code != 303
+
+
+@pytest.mark.anyio
+async def test_changes_work_behind_an_https_proxy_that_does_not_say_so(hub: Hub) -> None:
+    """The browser is on https, the hub believes http, and the browser may
+    still hold a token from before the names were split."""
+    browser = Browser(hub.app)
+    browser.jar["palaia_oauth_csrf"] = ("left-over", False)
+    await browser.sign_in("http")
+    tokens = f"{browser.jar['palaia_http_csrf'][0]},left-over"
+
+    async def sign_out(token: str) -> int:
+        answer = await browser.send("http", "POST", "/oauth/logout", headers={CSRF_HEADER: token})
+        return answer.status_code
+
+    async def save(token: str) -> int:
+        answer = await browser.send(
+            "http", "POST", "/api/vaults", headers={CSRF_HEADER: token}, json={"key": "work"}
+        )
+        return answer.status_code
+
+    assert await save("left-over") == 403
+    assert await save(tokens) == 200
+    assert await sign_out("left-over") == 403
+    assert await sign_out(tokens) == 204
+
+
+def test_a_sign_in_with_a_provider_may_start_over_http_and_end_over_https() -> None:
+    cookie = b"palaia_oauth_idp=nonce; Path=/"
+    assert _outgoing(cookie) == [cookie]

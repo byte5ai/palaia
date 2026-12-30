@@ -58,12 +58,14 @@ describe("the double-submit token", () => {
     }
   });
 
-  it("is the one set over http when the browser also has one from https", async () => {
+  it("is sent twice when the browser has one from http and one from https", async () => {
     document.cookie = "palaia_http_csrf=token-over-http";
     await api.createVault({ key: "work" });
     document.cookie = "palaia_http_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
 
-    expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe("token-over-http");
+    expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe(
+      "token-over-http,token-from-the-cookie",
+    );
   });
 
   it("is left off reads, which the hub does not ask for it on", async () => {
