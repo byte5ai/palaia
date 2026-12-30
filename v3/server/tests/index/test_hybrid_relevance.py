@@ -147,7 +147,7 @@ async def test_the_limit_separates_unrelated_words_from_paraphrases(real_embedde
     solar, database = real_embedder.embed(
         [
             "Solar panels on the roof\nTwelve modules and a battery in the basement.",
-            "Entscheidung zur Datenbank\nWir nehmen Postgres, weil wir gute Volltextsuche brauchen.",
+            "Entscheidung zur Datenbank\nWir nehmen Postgres, weil wir gute Suche brauchen.",
         ]
     )
 
