@@ -546,6 +546,11 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
 
 // ------------------------------------------------------------ where
 
+/** What the "Where it goes" card edits. */
+function whereFields(c: Credential) {
+  return [c.purpose, c.hosts, c.path_prefixes, c.private_network, c.query_param];
+}
+
 function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (c: Credential) => void }) {
   const [hosts, setHosts] = useState(credential.hosts.join(", "));
   const [queryParam, setQueryParam] = useState(credential.query_param ?? "");
@@ -660,6 +665,8 @@ function CredentialDetail({
     }
   };
 
+  // Each form starts over when what it edits was saved, and only then: saving
+  // one card leaves what is not saved yet in the others alone (issue 1366).
   return (
     <div className="stack">
       <Card>
@@ -672,7 +679,7 @@ function CredentialDetail({
         <CardHeader title={t.whoTitle} />
         <div className="settings-body">
           <GrantsForm
-            key={credential.updated_at}
+            key={JSON.stringify(credential.grants)}
             credential={credential}
             overview={overview}
             profiles={profiles}
@@ -689,7 +696,11 @@ function CredentialDetail({
       <Card>
         <CardHeader title={t.whereTitle} />
         <div className="settings-body">
-          <WhereForm key={credential.updated_at} credential={credential} onSaved={onChanged} />
+          <WhereForm
+            key={JSON.stringify(whereFields(credential))}
+            credential={credential}
+            onSaved={onChanged}
+          />
         </div>
       </Card>
       <Card>
