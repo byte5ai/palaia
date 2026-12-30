@@ -419,10 +419,20 @@ class VaultIndex:
             if isinstance(event, EntityRenamed):
                 await self._apply_rename(event)
             elif isinstance(event, NoteDeleted):
-                await asyncio.to_thread(self.writer.delete_note, event.path)
+                await self._forget_path(event.path, external=event.external)
             elif isinstance(event, NoteMoved):
-                note = await self._engine.read_note(event.path)
-                await asyncio.to_thread(self.writer.move_note, event.previous_path, note)
+                try:
+                    note = await self._engine.read_note(event.path)
+                except NoteNotFoundError:
+                    # Moved again or deleted since: its next event says where
+                    # it is, and its old path is gone either way.
+                    await self._forget_path(event.previous_path, external=event.external)
+                else:
+                    if event.external and event.previous_path in self._engine.catalog:
+                        await self._forget_path(event.previous_path, external=True)
+                        await asyncio.to_thread(self.writer.upsert_note, note)
+                    else:
+                        await asyncio.to_thread(self.writer.move_note, event.previous_path, note)
             elif isinstance(event, (NoteCreated, NoteModified)):
                 try:
                     note = await self._engine.read_note(event.path)
@@ -440,6 +450,20 @@ class VaultIndex:
                 self._backlog_actors.add(event.actor)
             self._last_indexed_at = time.monotonic()
             self._wake.set()
+
+    async def _forget_path(self, path: str, *, external: bool) -> None:
+        """Remove the note that was at ``path``. After a change made outside
+        palaia another one can be there by now, whose own event came first
+        (issue #1425): that one is indexed."""
+        if external and path in self._engine.catalog:
+            try:
+                note = await self._engine.read_note(path)
+            except NoteNotFoundError:
+                pass
+            else:
+                await asyncio.to_thread(self.writer.upsert_note, note)
+                return
+        await asyncio.to_thread(self.writer.delete_note, path)
 
     async def _apply_rename(self, event: EntityRenamed) -> None:
         """Re-index the renamed note and every note whose links were rewritten.

@@ -131,7 +131,10 @@ async def test_doctor_verify_reports_stale_and_missing_index_entries(
         "---\ntitle: Brand New\npermalink: notes/brand-new\ntype: note\n---\n\nnew\n",
         encoding="utf-8",
     )
+    # An index that did not hear of these changes.
+    bus, engine.bus = engine.bus, None
     await engine.refresh()
+    engine.bus = bus
     findings = await VaultDoctor(engine).verify(index)
     codes = {finding.code for finding in findings}
     assert "index-stale-entry" in codes
