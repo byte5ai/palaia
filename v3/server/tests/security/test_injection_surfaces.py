@@ -25,6 +25,7 @@ rather than assumed:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ from palaia_hub.gateway.apps.shell import render_app_page
 from palaia_hub.gateway.config import VaultMountConfig
 from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.memory_tools import build_vault_server
+from palaia_hub.i18n import LOCALES, define_messages
 from palaia_hub.logging import redact
 
 from .conftest import Hub
@@ -70,23 +72,28 @@ def test_the_scan_actually_reaches_the_dashboard_source() -> None:
 # ----------------------------------------------------------- the MCP Apps
 
 
-def _app_scripts() -> dict[str, str]:
-    return {
-        path.name: path.read_text(encoding="utf-8") for path in sorted(APPS_DIR.glob("*_app.py"))
-    }
+#: Every way a page script can turn a string into markup or code.
+_MARKUP_SINKS = re.compile(
+    r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment"
+    r"|DOMParser|parseFromString|srcdoc|setHTML|\beval\(|new Function|setAttribute\(\s*[\"']on"
+)
 
 
-def test_every_mcp_app_escapes_what_it_renders() -> None:
-    scripts = _app_scripts()
+def test_no_mcp_app_can_turn_a_string_into_markup() -> None:
+    """Panels build elements and put text in them as text (``ui.el``), so
+    nothing a note or another agent wrote can become markup."""
+    scripts = {path.name: path.read_text(encoding="utf-8") for path in APPS_DIR.glob("*_app.py")}
     assert len(scripts) >= 5, sorted(scripts)
-    missing = [name for name, text in scripts.items() if "function escapeHtml" not in text]
-    assert missing == [], f"MCP App pages that render without an escape helper: {missing}"
+    scripts["panel.js"] = (APPS_DIR / "panel.js").read_text(encoding="utf-8")
+    offenders = {name: _MARKUP_SINKS.findall(text) for name, text in scripts.items()}
+    assert not any(offenders.values()), offenders
 
 
-def test_an_mcp_app_page_escapes_its_title_and_carries_a_policy() -> None:
-    page = render_app_page(title=XSS, body_html="<p>body</p>", script_js="void 0;")
+def test_an_mcp_app_page_escapes_its_words_and_carries_a_policy() -> None:
+    messages = define_messages("test_xss_panel", {locale: {"word": XSS} for locale in LOCALES})
+    page = render_app_page(title=XSS, messages=messages, script_js="void 0;")
 
-    assert XSS not in page
+    assert "<img src=x" not in page
     assert "&lt;img src=x" in page
     assert 'http-equiv="Content-Security-Policy"' in page
 
