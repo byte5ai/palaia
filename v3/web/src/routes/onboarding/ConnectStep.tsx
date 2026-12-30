@@ -60,7 +60,11 @@ export function ConnectStep({
   const { cloud, local } = wizardClients();
   const ordered: Pick[] =
     goal === "cloud" ? [...cloud, ...local] : [...local, ...cloud];
-  const [picked, setPicked] = useState<string>(ordered[0]!.id);
+  // Without cloud access the cloud apps can't connect, so one that works
+  // without it is preselected (issue 1399).
+  const [picked, setPicked] = useState<string>(
+    (status.cloud_ready ? ordered[0]! : (local[0] ?? ordered[0]!)).id,
+  );
   const client = ordered.find((c) => c.id === picked) ?? ordered[0]!;
   const profile = status.profiles.includes("default")
     ? "default"
@@ -166,8 +170,10 @@ export function ConnectStep({
 
       {/* Issue 703: the panel above has its own status line, tied to its
           key or sign-in; this one (any app's first request) is for the
-          cloud apps and the extension, which have none. */}
-      {client.kind !== "guided" ? (
+          cloud apps and the extension, which have none. A cloud app
+          without cloud access can't send one, so nothing waits for it. */}
+      {client.kind === "download" ||
+      (client.kind === "notYet" && (status.cloud_ready || status.client_connected)) ? (
         <p className="ob__connected" role="status">
           {status.client_connected ? (
             <>

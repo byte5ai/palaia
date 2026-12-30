@@ -112,10 +112,12 @@ export function stepViews(status: SetupStatus, model: ModelAnswer | null = null)
     // SPEC-702 "The user decides": whether and when each memory is tidied up
     // is asked before anything happens. There is no skipping — "Don't tidy
     // up" is the way to say no — so the step is done only once the hub has
-    // no memory left that nobody answered for.
+    // no memory left that nobody answered for. Without a memory there was
+    // nothing to answer yet (issue 1399).
     views.push({
       id: "consolidation",
-      state: status.consolidation_unanswered.length === 0 ? "done" : "todo",
+      state:
+        status.vaults.length > 0 && status.consolidation_unanswered.length === 0 ? "done" : "todo",
     });
   }
   return views;

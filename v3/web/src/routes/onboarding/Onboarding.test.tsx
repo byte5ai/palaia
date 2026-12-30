@@ -1363,12 +1363,28 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     expect(screen.getByText(/^Speichere in palaia eine Testnotiz/)).toBeInTheDocument();
   });
 
+  it("without cloud access starts with an app that works without it, and waits for no other (issue 1399)", async () => {
+    fakeHub(
+      freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"], skipped: ["cloud"] }),
+    );
+    renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: /connect your ai app/i });
+
+    const picked = () => screen.getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "true")!;
+    expect(picked()).not.toHaveTextContent(/needs cloud access/i);
+    const claude = screen.getAllByRole("radio").find((r) => /needs cloud access/i.test(r.textContent ?? ""))!;
+    fireEvent.click(claude);
+    expect(picked()).toBe(claude);
+    expect(screen.queryByText(/waiting for the first request/i)).not.toBeInTheDocument();
+  });
+
   it("speaks German for the cloud apps, before and after cloud access works", async () => {
     prefer(["de"]);
     fakeHub(freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }));
     // Before: the step says what is missing, and offers ChatGPT on the desktop.
     const first = renderWizard("/onboarding?step=connect");
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    fireEvent.click(screen.getAllByRole("radio").find((r) => /^Claude(?! )/.test(r.textContent ?? ""))!);
     expect(screen.getByRole("button", { name: "Cloud-Zugang einschalten" })).toBeInTheDocument();
     // Issue 734: each card says when it is the one, in German.
     expect(
