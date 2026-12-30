@@ -278,11 +278,10 @@ describe("Settings › Network route", () => {
       "password",
     );
     expect(screen.queryByLabelText(t.exitNodeLabel)).not.toBeInTheDocument();
-    // The default option names the server-wide route it follows.
+    // A component without a choice of its own follows, and its row names the route.
+    expect(screen.getByLabelText(t.overrideLabel("Browser"))).toHaveDisplayValue(t.overrideDefault);
     expect(
-      within(screen.getByLabelText(t.overrideLabel("Browser"))).getByRole("option", {
-        name: t.overrideDefault(t.shortProxy),
-      }),
+      within(screen.getByRole("row", { name: /Browser/ })).getByText(t.inEffect(t.shortProxy)),
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(t.overrideLabel("Browser")), {

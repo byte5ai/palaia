@@ -44,7 +44,12 @@ from typing import TYPE_CHECKING, Literal, get_args
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from .admin_session import owner_account_exists
+from .admin_session import (
+    owner_account_exists,
+    sign_in_available,
+    sign_in_configured,
+    sign_in_required,
+)
 from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
@@ -140,6 +145,10 @@ class SetupStatus(BaseModel):
     configured_mode: Literal["locked", "cloud", "open"]
     configured_sign_in: bool
     configured_issuer: str | None
+    #: Whether the dashboard asks for the account: now, and after the next
+    #: start. A running sign-in server alone does not mean it does (issue #1364).
+    dashboard_sign_in: bool
+    configured_dashboard_sign_in: bool
     public_url: str | None
     cloud_url_hint: str | None
     #: The running hub uses something else than config.yaml says — or its
@@ -369,6 +378,15 @@ def build_setup_router(
             configured_mode=configured.mode,
             configured_sign_in=configured.oauth.enabled,
             configured_issuer=configured.oauth.issuer,
+            dashboard_sign_in=sign_in_required(config)
+            and (
+                sign_in_available(oauth_server, config)
+                if oauth_server is not None
+                else sign_in_configured(config, home)
+            ),
+            configured_dashboard_sign_in=sign_in_required(configured)
+            and configured.oauth.enabled
+            and bool(configured.oauth.issuer),
             public_url=configured.exposure.public_url,
             cloud_url_hint=os.environ.get(CLOUD_URL_HINT_ENV, "").strip() or None,
             restart_required=_restart_required(config, configured)

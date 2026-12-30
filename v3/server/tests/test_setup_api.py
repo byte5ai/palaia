@@ -89,6 +89,22 @@ def test_the_owner_account_counts_without_a_running_sign_in_server(tmp_path: Pat
     assert _client(tmp_path).get("/api/setup").json()["owner_configured"] is True
 
 
+def test_a_running_sign_in_server_does_not_mean_the_dashboard_asks(tmp_path: Path) -> None:
+    """Issue #1364: an account and a sign-in server, but a dashboard anyone can
+    open. The status says so instead of leaving pages to infer the opposite."""
+    config = HubConfig(oauth={"enabled": True, "issuer": ISSUER})  # type: ignore[arg-type]
+    server = AuthorizationServer.build(config, {}, home=tmp_path)
+    try:
+        set_owner_password(server.store, "owner", "a-long-enough-passphrase", now=1_800_000_000)
+        body = _client(tmp_path, config, oauth_server=server).get("/api/setup").json()
+    finally:
+        server.store.close()
+    assert body["owner_configured"] is True
+    assert body["sign_in_active"] is True
+    assert body["dashboard_sign_in"] is False
+    assert body["configured_dashboard_sign_in"] is False
+
+
 def test_a_vault_created_after_sign_in_started_needs_a_restart(tmp_path: Path) -> None:
     """The sign-in server's grantable scopes are fixed when it starts."""
     config = HubConfig(oauth={"enabled": True, "issuer": ISSUER})  # type: ignore[arg-type]

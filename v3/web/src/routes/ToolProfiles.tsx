@@ -8,7 +8,7 @@
  * writes SPEC-301's REST surface (`/api/gateway/profiles`,
  * `/api/gateway/vaults`) — no second write path of its own.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   Button,
@@ -115,20 +115,55 @@ function SwitchSetting({
   );
 }
 
+/** A list a form offers as choices. One that did not load says so and can be
+ * asked for again; it never looks like "there is none" (issue 1376). */
+interface Loaded<T> {
+  /** `null` until the first answer. */
+  items: T[] | null;
+  error: string | null;
+  retry: () => void;
+}
+
+function useLoaded<T>(load: () => Promise<T[]>): Loaded<T> {
+  const [items, setItems] = useState<T[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const retry = useCallback(() => {
+    load()
+      .then((list) => {
+        setItems(list);
+        setError(null);
+      })
+      .catch((err) => setError(describeApiError(err)));
+  }, [load]);
+  return useMemo(() => ({ items, error, retry }), [items, error, retry]);
+}
+
+/** What stands in for the choices until they are there; `null` once they are. */
+function notLoaded<T>(list: Loaded<T>, failed: string, loading: string): ReactNode {
+  if (list.items !== null) return null;
+  if (list.error === null) return <LoadingState label={loading} lines={1} />;
+  return <ErrorState title={failed} details={list.error} onRetry={list.retry} />;
+}
+
+const loadVaultIdentities = () => api.listGatewayVaults();
+const loadVaults = () => api.listVaults();
+const loadUpstreams = () => api.listGatewayUpstreams();
+
 function MemoryChoices({
   vaults,
   selected,
   onToggle,
 }: {
-  vaults: VaultSummary[];
+  vaults: Loaded<VaultSummary>;
   selected: Set<string>;
   onToggle: (key: string, on: boolean) => void;
 }) {
   const t = useMessages(toolProfilesMessages);
-  if (vaults.length === 0) return <p className="t-sm t-muted">{t.noMemories}</p>;
+  if (vaults.items === null) return notLoaded(vaults, t.memoriesFailed, t.loadingChoices);
+  if (vaults.items.length === 0) return <p className="t-sm t-muted">{t.noMemories}</p>;
   return (
     <div className="stack stack--2">
-      {vaults.map((vault) => (
+      {vaults.items.map((vault) => (
         <label key={vault.key} className="checkrow">
           <input
             type="checkbox"
@@ -151,15 +186,16 @@ function AddonChoices({
   selected,
   onToggle,
 }: {
-  upstreams: GatewayUpstream[];
+  upstreams: Loaded<GatewayUpstream>;
   selected: Set<string>;
   onToggle: (key: string, on: boolean) => void;
 }) {
   const t = useMessages(toolProfilesMessages);
-  if (upstreams.length === 0) return <p className="t-sm t-muted">{t.noAddons}</p>;
+  if (upstreams.items === null) return notLoaded(upstreams, t.addonsFailed, t.loadingChoices);
+  if (upstreams.items.length === 0) return <p className="t-sm t-muted">{t.noAddons}</p>;
   return (
     <div className="stack stack--2">
-      {upstreams.map((upstream) => (
+      {upstreams.items.map((upstream) => (
         <label key={upstream.key} className="checkrow">
           <input
             type="checkbox"
@@ -217,8 +253,8 @@ function ProfileEditForm({
   onDeleted,
 }: {
   profile: GatewayProfile;
-  vaults: VaultSummary[];
-  upstreams: GatewayUpstream[];
+  vaults: Loaded<VaultSummary>;
+  upstreams: Loaded<GatewayUpstream>;
   onSaved: () => void;
   onCancel: () => void;
   onDeleted: () => void;
@@ -231,7 +267,9 @@ function ProfileEditForm({
   const [stash, setStash] = useState(profile.stash);
   const [telegram, setTelegram] = useState(profile.telegram);
   const [semanticRouting, setSemanticRouting] = useState(profile.semantic_routing);
-  const [tools, setTools] = useState<GatewayTool[] | null>(null);
+  const tools = useLoaded<GatewayTool>(
+    useCallback(() => api.listGatewayProfileTools(profile.path), [profile.path]),
+  );
   const [hidden, setHidden] = useState(new Set(profile.hidden_tools));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,20 +277,8 @@ function ProfileEditForm({
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const address = `${origin}/mcp/${profile.path}`;
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .listGatewayProfileTools(profile.path)
-      .then((list) => {
-        if (!cancelled) setTools(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTools([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile.path]);
+  const loadTools = tools.retry;
+  useEffect(loadTools, [loadTools]);
 
   async function save() {
     setSaving(true);
@@ -349,11 +375,11 @@ function ProfileEditForm({
       </div>
       <Disclosure summary={t.hideTools}>
         <p>{t.hideToolsText}</p>
-        {tools === null ? (
-          <LoadingState label={t.loadingTools} lines={2} />
+        {tools.items === null ? (
+          notLoaded(tools, t.toolsFailed, t.loadingTools)
         ) : (
           <ToolVisibilityList
-            tools={tools}
+            tools={tools.items}
             hidden={hidden}
             onToggle={(name, visible) => setHidden((prev) => toggled(prev, name, !visible))}
           />
@@ -393,6 +419,15 @@ function ProfileEditForm({
   );
 }
 
+/** Who a tool set palaia manages is for. The two paths are the hub's own
+ * (`gateway/config.py`: `CURATOR_PROFILE_PATH`, `CONSOLIDATION_PROFILE_PATH`);
+ * every other managed one is an agent's. */
+function managedNote(path: string, t: Text): string {
+  if (path === "curator") return t.filingNote;
+  if (path === "palaia.consolidation") return t.tidyingNote;
+  return t.agentNote;
+}
+
 function ProfileRow({
   profile,
   vaults,
@@ -400,8 +435,8 @@ function ProfileRow({
   onChanged,
 }: {
   profile: GatewayProfile;
-  vaults: VaultSummary[];
-  upstreams: GatewayUpstream[];
+  vaults: Loaded<VaultSummary>;
+  upstreams: Loaded<GatewayUpstream>;
   onChanged: () => void;
 }) {
   const t = useMessages(toolProfilesMessages);
@@ -442,7 +477,7 @@ function ProfileRow({
       {profile.managed ? (
         <tr>
           <td colSpan={5} className="t-sm t-muted">
-            {t.managedNote}
+            {managedNote(profile.path, t)}
           </td>
         </tr>
       ) : null}
@@ -480,8 +515,8 @@ function CreateProfileDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  vaults: VaultSummary[];
-  upstreams: GatewayUpstream[];
+  vaults: Loaded<VaultSummary>;
+  upstreams: Loaded<GatewayUpstream>;
   existingPaths: Set<string>;
   onCreated: () => void;
 }) {
@@ -682,9 +717,9 @@ export function ToolProfiles() {
   );
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [vaultIdentities, setVaultIdentities] = useState<GatewayVaultIdentity[]>([]);
-  const [vaultSummaries, setVaultSummaries] = useState<VaultSummary[]>([]);
-  const [upstreams, setUpstreams] = useState<GatewayUpstream[]>([]);
+  const vaultIdentities = useLoaded<GatewayVaultIdentity>(loadVaultIdentities);
+  const vaultSummaries = useLoaded<VaultSummary>(loadVaults);
+  const upstreams = useLoaded<GatewayUpstream>(loadUpstreams);
   const [available, setAvailable] = useState(true);
   const [creating, setCreating] = useState(false);
 
@@ -700,11 +735,13 @@ export function ToolProfiles() {
         if (err instanceof ApiError && err.status === 404) setAvailable(false);
         else setLoadError(describeApiError(err));
       });
-    api.listGatewayVaults().then(setVaultIdentities).catch(() => setVaultIdentities([]));
-    api.listVaults().then(setVaultSummaries).catch(() => setVaultSummaries([]));
-    api.listGatewayUpstreams().then(setUpstreams).catch(() => setUpstreams([]));
+    vaultIdentities.retry();
+    vaultSummaries.retry();
+    upstreams.retry();
   }
 
+  // Once: everything `refresh` calls is stable.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(refresh, []);
 
   if (!available) {
@@ -782,14 +819,15 @@ export function ToolProfiles() {
         )}
       </Card>
 
-      {vaultIdentities.length > 0 ? (
+      {vaultIdentities.items?.length || (vaultIdentities.items === null && vaultIdentities.error) ? (
         <Card data-testid="tool-names">
           <CardHeader
             title={t.toolNames}
             description={t.toolNamesDescription}
           />
           <div className="settings-body">
-            {vaultIdentities.map((vault) => (
+            {notLoaded(vaultIdentities, t.toolNamesFailed, t.loadingChoices)}
+            {vaultIdentities.items?.map((vault) => (
               <VaultRenameRow key={vault.key} vault={vault} onSaved={refresh} />
             ))}
           </div>

@@ -31,18 +31,27 @@ import { isHubMode, modeLabel } from "../../lib/mode";
 import { useSession } from "../../lib/session";
 import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
+import { aiToolsMessages } from "./AiTools.messages";
+import { devicesMessages } from "./Devices.messages";
+import { modelMessages } from "./Model.messages";
+import { networkRouteMessages } from "./NetworkRoute.messages";
+import { settingsAreasMessages } from "./settingsAreas.messages";
 import { settingsHubMessages } from "./SettingsHub.messages";
 import {
   AppearanceIcon,
   ClientsIcon,
   BackupIcon,
+  DevicesIcon,
   DownloadIcon,
   InfoIcon,
   KeyIcon,
+  LinkIcon,
   LockIcon,
   PalaiaMark,
   SlidersIcon,
+  SparkleIcon,
   TelegramIcon,
+  ToolsIcon,
 } from "../../shell/icons";
 
 /** `undefined` while loading, `null` when the hub could not answer. */
@@ -141,6 +150,11 @@ function updateSummary(check: Loaded<UpdateCheckResponse>, t: Text): ReactNode {
 
 export function SettingsHub() {
   const t = useMessages(settingsHubMessages);
+  const areas = useMessages(settingsAreasMessages);
+  const network = useMessages(networkRouteMessages);
+  const devices = useMessages(devicesMessages);
+  const aiTools = useMessages(aiToolsMessages);
+  const model = useMessages(modelMessages);
   const locale = useLocale();
   const stream = useOutletContext<EventStreamState | undefined>();
   const health = hubHealth(stream ?? { connection: "connecting", health: null }, locale);
@@ -208,6 +222,18 @@ export function SettingsHub() {
           description={accessSummary(mode, signIn, t, locale)}
         />
         <ListRow
+          to="/settings/network"
+          icon={<LinkIcon className="icon" />}
+          title={areas.network}
+          description={network.description}
+        />
+        <ListRow
+          to="/settings/devices"
+          icon={<DevicesIcon className="icon" />}
+          title={areas.devices}
+          description={devices.description}
+        />
+        <ListRow
           to="/settings/backups"
           icon={<BackupIcon className="icon" />}
           title={t.backupsTitle}
@@ -224,6 +250,18 @@ export function SettingsHub() {
           icon={<TelegramIcon className="icon" />}
           title="Telegram"
           description={telegramSummary(telegram, t)}
+        />
+        <ListRow
+          to="/settings/ai-tools"
+          icon={<ToolsIcon className="icon" />}
+          title={areas.aiTools}
+          description={aiTools.description}
+        />
+        <ListRow
+          to="/settings/model"
+          icon={<SparkleIcon className="icon" />}
+          title={areas.model}
+          description={model.description}
         />
       </Card>
 

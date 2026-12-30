@@ -11,10 +11,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "For apps with many add-ons: the app sees 2 tools and finds the right one by description.",
     noMemories: "No memories yet.",
+    memoriesFailed: "Couldn't load the memories",
     noAddons: "No add-ons installed yet.",
+    addonsFailed: "Couldn't load the add-ons",
     working: "Working",
     notResponding: "Not responding",
     noTools: "No tools yet. Add a memory first.",
+    toolsFailed: "Couldn't load the tools",
     toolSaved: (name: string) => `Tool set ${name} saved.`,
     toolDeleted: (name: string) => `Tool set ${name} deleted.`,
     address: "Address",
@@ -29,6 +32,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Hide single tools",
     hideToolsText: "Unchecked tools disappear from the AI app's list entirely.",
     loadingTools: "Loading tools…",
+    loadingChoices: "Loading…",
     saving: "Saving…",
     save: "Save",
     cancel: "Cancel",
@@ -44,7 +48,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "None",
     editRow: (name: string) => `Edit: ${name}`,
     edit: "Edit",
-    managedNote: "The curator's tool set follows the curator's settings in config.yaml.",
+    agentNote:
+      "This tool set belongs to a palaia agent. What it may use is set on the Agents page.",
+    filingNote:
+      "palaia itself uses this tool set when it sorts new notes into a memory. There is nothing to set here.",
+    tidyingNote:
+      "palaia itself uses this tool set when it tidies up a memory. There is nothing to set here.",
     created: (path: string) => `Tool set ${path} created.`,
     newToolSet: "New tool set",
     newDescription: "AI apps that connect at its address see only what you choose here.",
@@ -81,6 +90,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Only the default tool set exists. It includes every memory, and most setups only need it.",
     toolNames: "Tool names",
+    toolNamesFailed: "Couldn't load the tool names",
     toolNamesDescription: "Rename what AI apps see. Apps may ask you to approve renamed tools again.",
   },
   de: {
@@ -93,10 +103,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Für Apps mit vielen Add-ons: Die App sieht 2 Tools und findet das passende anhand der Beschreibung.",
     noMemories: "Noch keine Gedächtnisse.",
+    memoriesFailed: "Die Gedächtnisse konnten nicht geladen werden",
     noAddons: "Noch keine Add-ons installiert.",
+    addonsFailed: "Die Add-ons konnten nicht geladen werden",
     working: "Funktioniert",
     notResponding: "Antwortet nicht",
     noTools: "Noch keine Tools. Lege zuerst ein Gedächtnis an.",
+    toolsFailed: "Die Tools konnten nicht geladen werden",
     toolSaved: (name: string) => `Tool-Set ${name} gespeichert.`,
     toolDeleted: (name: string) => `Tool-Set ${name} gelöscht.`,
     address: "Adresse",
@@ -111,6 +124,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Einzelne Tools ausblenden",
     hideToolsText: "Tools ohne Haken verschwinden ganz aus der Liste der KI-App.",
     loadingTools: "Tools werden geladen …",
+    loadingChoices: "Wird geladen …",
     saving: "Wird gespeichert …",
     save: "Speichern",
     cancel: "Abbrechen",
@@ -126,7 +140,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Keine",
     editRow: (name: string) => `Bearbeiten: ${name}`,
     edit: "Bearbeiten",
-    managedNote: "Das Tool-Set des Kurators folgt den Einstellungen des Kurators in config.yaml.",
+    agentNote:
+      "Dieses Tool-Set gehört zu einem palaia-Agenten. Was er nutzen darf, stellst du auf der Seite Agenten ein.",
+    filingNote:
+      "palaia nutzt dieses Tool-Set selbst, wenn es neue Notizen in ein Gedächtnis einsortiert. Hier gibt es nichts einzustellen.",
+    tidyingNote:
+      "palaia nutzt dieses Tool-Set selbst, wenn es ein Gedächtnis aufräumt. Hier gibt es nichts einzustellen.",
     created: (path: string) => `Tool-Set ${path} angelegt.`,
     newToolSet: "Neues Tool-Set",
     newDescription: "KI-Apps, die sich mit seiner Adresse verbinden, sehen nur, was du hier auswählst.",
@@ -163,6 +182,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Es gibt nur das Standard-Tool-Set. Es enthält jedes Gedächtnis, und die meisten Setups brauchen nur das.",
     toolNames: "Tool-Namen",
+    toolNamesFailed: "Die Tool-Namen konnten nicht geladen werden",
     toolNamesDescription:
       "Benenne um, was KI-Apps sehen. Apps bitten dich vielleicht, umbenannte Tools noch einmal zu bestätigen.",
   },
@@ -176,10 +196,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Para apps con muchos complementos: la app ve 2 herramientas y encuentra la adecuada por su descripción.",
     noMemories: "Todavía no hay memorias.",
+    memoriesFailed: "No se pudieron cargar las memorias",
     noAddons: "Todavía no hay complementos instalados.",
+    addonsFailed: "No se pudieron cargar los complementos",
     working: "Funciona",
     notResponding: "No responde",
     noTools: "Todavía no hay herramientas. Añade primero una memoria.",
+    toolsFailed: "No se pudieron cargar las herramientas",
     toolSaved: (name: string) => `Conjunto de herramientas ${name} guardado.`,
     toolDeleted: (name: string) => `Conjunto de herramientas ${name} eliminado.`,
     address: "Dirección",
@@ -194,6 +217,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Ocultar herramientas concretas",
     hideToolsText: "Las herramientas sin marcar desaparecen por completo de la lista de la app de IA.",
     loadingTools: "Cargando herramientas…",
+    loadingChoices: "Cargando…",
     saving: "Guardando…",
     save: "Guardar",
     cancel: "Cancelar",
@@ -209,7 +233,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Ninguna",
     editRow: (name: string) => `Editar: ${name}`,
     edit: "Editar",
-    managedNote: "El conjunto de herramientas del curador sigue los ajustes del curador en config.yaml.",
+    agentNote:
+      "Este conjunto de herramientas es de un agente de palaia. Lo que puede usar se ajusta en la página Agentes.",
+    filingNote:
+      "palaia usa este conjunto de herramientas para ordenar las notas nuevas en una memoria. Aquí no hay nada que ajustar.",
+    tidyingNote:
+      "palaia usa este conjunto de herramientas cuando ordena una memoria. Aquí no hay nada que ajustar.",
     created: (path: string) => `Conjunto de herramientas ${path} creado.`,
     newToolSet: "Nuevo conjunto de herramientas",
     newDescription: "Las apps de IA que se conectan a su dirección ven solo lo que elijas aquí.",
@@ -246,6 +275,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Solo existe el conjunto de herramientas predeterminado. Incluye todas las memorias, y la mayoría de las configuraciones solo necesitan ese.",
     toolNames: "Nombres de herramientas",
+    toolNamesFailed: "No se pudieron cargar los nombres de las herramientas",
     toolNamesDescription:
       "Cambia el nombre de lo que ven las apps de IA. Puede que las apps te pidan aprobar de nuevo las herramientas renombradas.",
   },
@@ -259,10 +289,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Pour les apps avec beaucoup de modules : l'app voit 2 outils et trouve le bon grâce à sa description.",
     noMemories: "Aucune mémoire pour l'instant.",
+    memoriesFailed: "Impossible de charger les mémoires",
     noAddons: "Aucun module installé pour l'instant.",
+    addonsFailed: "Impossible de charger les extensions",
     working: "Fonctionne",
     notResponding: "Ne répond pas",
     noTools: "Aucun outil pour l'instant. Ajoute d'abord une mémoire.",
+    toolsFailed: "Impossible de charger les outils",
     toolSaved: (name: string) => `Jeu d'outils ${name} enregistré.`,
     toolDeleted: (name: string) => `Jeu d'outils ${name} supprimé.`,
     address: "Adresse",
@@ -277,6 +310,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Masquer des outils",
     hideToolsText: "Les outils décochés disparaissent complètement de la liste de l'app d'IA.",
     loadingTools: "Chargement des outils…",
+    loadingChoices: "Chargement…",
     saving: "Enregistrement…",
     save: "Enregistrer",
     cancel: "Annuler",
@@ -292,7 +326,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Aucune",
     editRow: (name: string) => `Modifier : ${name}`,
     edit: "Modifier",
-    managedNote: "Le jeu d'outils du curateur suit les réglages du curateur dans config.yaml.",
+    agentNote:
+      "Ce jeu d'outils appartient à un agent palaia. Ce qu'il peut utiliser se règle sur la page Agents.",
+    filingNote:
+      "palaia utilise lui-même ce jeu d'outils pour ranger les nouvelles notes dans une mémoire. Il n'y a rien à régler ici.",
+    tidyingNote:
+      "palaia utilise lui-même ce jeu d'outils quand il range une mémoire. Il n'y a rien à régler ici.",
     created: (path: string) => `Jeu d'outils ${path} créé.`,
     newToolSet: "Nouveau jeu d'outils",
     newDescription: "Les apps d'IA qui se connectent à son adresse voient uniquement ce que tu choisis ici.",
@@ -329,6 +368,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Seul le jeu d'outils par défaut existe. Il comprend toutes les mémoires, et la plupart des installations n'ont besoin que de lui.",
     toolNames: "Noms d'outils",
+    toolNamesFailed: "Impossible de charger les noms des outils",
     toolNamesDescription:
       "Renomme ce que voient les apps d'IA. Les apps peuvent te demander d'approuver à nouveau les outils renommés.",
   },
@@ -342,10 +382,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Per le app con molti componenti aggiuntivi: l'app vede 2 strumenti e trova quello giusto dalla descrizione.",
     noMemories: "Ancora nessuna memoria.",
+    memoriesFailed: "Impossibile caricare le memorie",
     noAddons: "Ancora nessun componente aggiuntivo installato.",
+    addonsFailed: "Impossibile caricare i componenti aggiuntivi",
     working: "Funziona",
     notResponding: "Non risponde",
     noTools: "Ancora nessuno strumento. Aggiungi prima una memoria.",
+    toolsFailed: "Impossibile caricare gli strumenti",
     toolSaved: (name: string) => `Set di strumenti ${name} salvato.`,
     toolDeleted: (name: string) => `Set di strumenti ${name} eliminato.`,
     address: "Indirizzo",
@@ -360,6 +403,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Nascondi singoli strumenti",
     hideToolsText: "Gli strumenti senza spunta spariscono del tutto dall'elenco dell'app di AI.",
     loadingTools: "Caricamento degli strumenti…",
+    loadingChoices: "Caricamento…",
     saving: "Salvataggio…",
     save: "Salva",
     cancel: "Annulla",
@@ -375,7 +419,12 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     none: "Nessuna",
     editRow: (name: string) => `Modifica: ${name}`,
     edit: "Modifica",
-    managedNote: "Il set di strumenti del curatore segue le impostazioni del curatore in config.yaml.",
+    agentNote:
+      "Questo set di strumenti appartiene a un agente di palaia. Ciò che può usare si imposta nella pagina Agenti.",
+    filingNote:
+      "palaia usa questo set di strumenti per riordinare le nuove note in una memoria. Qui non c'è nulla da impostare.",
+    tidyingNote:
+      "palaia usa questo set di strumenti quando riordina una memoria. Qui non c'è nulla da impostare.",
     created: (path: string) => `Set di strumenti ${path} creato.`,
     newToolSet: "Nuovo set di strumenti",
     newDescription: "Le app di AI che si collegano al suo indirizzo vedono solo ciò che scegli qui.",
@@ -412,6 +461,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Esiste solo il set di strumenti predefinito. Include tutte le memorie, e la maggior parte delle configurazioni usa solo quello.",
     toolNames: "Nomi degli strumenti",
+    toolNamesFailed: "Impossibile caricare i nomi degli strumenti",
     toolNamesDescription:
       "Rinomina ciò che vedono le app di AI. Le app potrebbero chiederti di approvare di nuovo gli strumenti rinominati.",
   },

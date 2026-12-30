@@ -4,7 +4,7 @@ description: "Cinco minutos, un comando y luego tu navegador: cómo instalar pal
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "854c23b83c"
+  the-one-command: "d7cd542379"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -93,11 +93,12 @@ configuración de palaia se abre sola y te guía paso a paso:
    crear y guardar una segura. ¿No tienes gestor de contraseñas?
    **Sugerir una contraseña** pone una contraseña larga y fácil de leer en
    los dos campos y te la muestra, con un botón **Copiar**. Guárdala antes
-   de continuar: palaia no puede volver a mostrarla.
+   de continuar: palaia no puede volver a mostrarla. Después palaia se
+   reinicia una vez y, a partir de entonces, el panel pide esta cuenta.
 4. **Acceso en la nube**: solo para ChatGPT y Claude; la dirección pública
-   `https://` de palaia. palaia se reinicia una vez, te pide que inicies
-   sesión y luego comprueba esa dirección igual que llegan a ella ChatGPT y
-   Claude.
+   `https://` de palaia. palaia se reinicia otra vez y luego comprueba esa
+   dirección igual que llegan a ella ChatGPT y Claude. Con **Ahora no**, el
+   inicio de sesión en el panel sigue activado.
 5. **Conectar una app de IA**: los pasos para la app que usas, hasta que
    palaia recibe su primera solicitud.
 6. **Ordenar**: si palaia ordena tus memorias en segundo plano con un

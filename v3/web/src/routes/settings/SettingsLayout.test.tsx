@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../index";
 import { SETTINGS_AREAS } from "./settingsAreas";
@@ -20,6 +20,10 @@ function mount(at: string) {
 }
 
 describe("Settings navigation", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("lists every area and marks the open one", () => {
     mount("/settings/backups");
 
@@ -31,6 +35,23 @@ describe("Settings navigation", () => {
     // "General" is /settings itself and must not read as open on a sub-page.
     expect(within(nav).getByRole("link", { name: "General" })).not.toHaveAttribute("aria-current");
     expect(screen.getByText("backups area")).toBeInTheDocument();
+  });
+
+  it("scrolls the row to the open area and shows where it continues (#1373)", () => {
+    // A phone: 390 px of a 1300 px row, the open area 800 px in.
+    const sizes = { clientWidth: 390, scrollWidth: 1300, offsetLeft: 800, offsetWidth: 90 };
+    for (const [name, value] of Object.entries(sizes)) {
+      vi.spyOn(HTMLElement.prototype, name as "offsetLeft", "get").mockReturnValue(value);
+    }
+    mount("/settings/backups");
+
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(nav.scrollLeft).toBe(650);
+    expect(nav).toHaveClass("settings-nav--before", "settings-nav--after");
+    nav.scrollLeft = 910;
+    fireEvent.scroll(nav);
+    expect(nav).toHaveClass("settings-nav--before");
+    expect(nav).not.toHaveClass("settings-nav--after");
   });
 
   it("has a navigation entry for every settings route, and no entry without one", () => {

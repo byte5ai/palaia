@@ -14,8 +14,10 @@ import {
   Button,
   Callout,
   Card,
+  CardBody,
   CardHeader,
   Disclosure,
+  ErrorState,
   InlineEmpty,
   LinkButton,
   ListRow,
@@ -212,6 +214,7 @@ export function Home() {
   const [toFile, setToFile] = useState<number | null>(null);
   const [index, setIndex] = useState<IndexProgress | null>(null);
   const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
+  const [tokensError, setTokensError] = useState<string | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   // Issue 1221: whether a model files and tidies up; null until it answered.
   const [model, setModel] = useState<ModelView | null>(null);
@@ -260,10 +263,13 @@ export function Home() {
     api
       .listTokens()
       .then((list) => {
-        if (!cancelled) setTokens(list);
+        if (cancelled) return;
+        setTokens(list);
+        setTokensError(null);
       })
-      .catch(() => {
-        if (!cancelled) setTokens([]);
+      .catch((err: unknown) => {
+        // Not "no app connected": nobody knows (issue 1376).
+        if (!cancelled) setTokensError(describeApiError(err));
       });
     const moved = api.aiToolsMoved().catch(() => null); // older hubs: nothing moved
     moved.then((value) => {
@@ -884,7 +890,15 @@ export function Home() {
                 ) : undefined
               }
             />
-            {tokens === null ? (
+            {tokens === null && tokensError ? (
+              <CardBody>
+                <ErrorState
+                  title={t.appsFailed}
+                  details={tokensError}
+                  onRetry={() => setAttempt((n) => n + 1)}
+                />
+              </CardBody>
+            ) : tokens === null ? (
               <InlineEmpty>{t.loading}</InlineEmpty>
             ) : activeTokens.length === 0 && !signedInApp ? (
               <InlineEmpty>{t.noAppConnected}</InlineEmpty>
