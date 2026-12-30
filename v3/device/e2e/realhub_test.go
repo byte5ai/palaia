@@ -38,13 +38,14 @@ const (
 	ownerName     = "owner"
 	ownerPassword = "e2e owner password, long enough 7!"
 	csrfCookie    = "palaia_http_csrf"
+	loginCookie   = "palaia_http_login_csrf"
 	csrfHeader    = "X-Palaia-CSRF"
 )
 
-func (h *realHub) csrf() string {
+func (h *realHub) cookie(name string) string {
 	u, _ := url.Parse(h.url)
 	for _, c := range h.client.Jar.Cookies(u) {
-		if c.Name == csrfCookie {
+		if c.Name == name {
 			return c.Value
 		}
 	}
@@ -62,7 +63,7 @@ func (h *realHub) signIn(t *testing.T) {
 	form := url.Values{
 		"username":   {ownerName},
 		"password":   {ownerPassword},
-		"csrf_token": {h.csrf()},
+		"csrf_token": {h.cookie(loginCookie)},
 		"next":       {""},
 	}
 	resp, err = h.client.PostForm(h.url+"/oauth/login", form)
@@ -87,7 +88,7 @@ func (h *realHub) api(t *testing.T, method, path string, body any, want int) []b
 	}
 	req, _ := http.NewRequest(method, h.url+path, rd)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(csrfHeader, h.csrf())
+	req.Header.Set(csrfHeader, h.cookie(csrfCookie))
 	resp, err := h.client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
