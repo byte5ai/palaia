@@ -105,6 +105,9 @@ EVERYONE_QUERY = "*"
 APP_PREFIX = "app:"
 PROJECT_PREFIX = "project:"
 
+#: The ``platform`` palaia's own agents have in the directory.
+OWN_AGENT_PLATFORM = "palaia"
+
 #: The ``from`` every owner-sent envelope carries (SPEC-405 deliverable #2:
 #: "send as owner"). Never a SPEC-402 directory handle — the owner has no
 #: session to register, and never needs one: the dashboard's own
@@ -728,9 +731,11 @@ def session_choice(to: str, sessions: Sequence[SessionRecord]) -> tuple[bool, st
     Returns ``(is_choice, handle)``. ``is_choice`` is ``False`` for any other
     ``to`` (a handle). Of several open sessions the one heard from last gets
     the message, a working one before an idle one; ``handle`` is ``None`` when
-    none is open.
+    none is open. palaia's own agents are not AI apps: a rule names an agent
+    itself, and its purpose may hold any project's name.
     """
     text = to.strip()
+    sessions = [s for s in sessions if s.platform != OWN_AGENT_PLATFORM]
     if text.lower().startswith(APP_PREFIX):
         wanted = text[len(APP_PREFIX) :].strip().casefold()
         matching = [s for s in sessions if (s.platform or s.agent_kind).casefold() == wanted]

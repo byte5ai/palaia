@@ -89,7 +89,7 @@ interface Call {
 
 /** A hub that keeps the state the step changes: the memory's answer, the
  * unanswered list, and the 409 it gives `completed` while one is open. */
-function fakeHub(status: SetupStatus, { modelActive = true } = {}) {
+function fakeHub(status: SetupStatus, { modelActive = true, zoneRefused = false } = {}) {
   const state = { status, settings: { ...UNSET }, modelActive };
   const calls: Call[] = [];
   const json = (body: unknown, code = 200) =>
@@ -128,6 +128,9 @@ function fakeHub(status: SetupStatus, { modelActive = true } = {}) {
         case "GET /api/timezone":
           return json({ timezone: null, zone: "UTC", now: "2026-07-01T05:30:00+00:00" });
         case "PUT /api/timezone":
+          if (zoneRefused) {
+            return json({ detail: "palaia does not know the time zone." }, 400);
+          }
           return json({ timezone: body.timezone, zone: body.timezone, now: "2026-07-01T07:30:00+02:00" });
         default:
           return json({ detail: "not in this fake" }, 404);
@@ -220,6 +223,18 @@ describe("first-run setup: the tidy-up step", () => {
       path: "/api/timezone",
       body: { timezone: "Asia/Tokyo" },
     });
+  });
+
+  it("finishes although this palaia does not know the zone (issue 1365)", async () => {
+    const hub = fakeHub(setUp(), { zoneRefused: true });
+    renderWizard();
+    fireEvent.change(await screen.findByLabelText("Time zone"), { target: { value: "Asia/Tokyo" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Don't tidy up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save and continue/ }));
+    expect(await screen.findByRole("heading", { name: /you're set up/i })).toBeInTheDocument();
+    expect(hub.calls.some((call) => call.method === "PUT" && /consolidation$/.test(call.path))).toBe(
+      true,
+    );
   });
 
   it("takes when to tidy up: after imports and a weekly schedule", async () => {

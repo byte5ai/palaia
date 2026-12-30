@@ -90,6 +90,9 @@ async def test_a_rule_reaches_the_open_session_of_an_app_or_a_project(
     assert await send("app:claude-code") == [second]
     assert await send("project:Billing") == [second]
     assert await send("app:codex") == [codex]
+    # A palaia agent is not an AI app, whatever its purpose says.
+    await session("palaia", "Sorts invoices for the billing team")
+    assert await send("project:billing") == [second]
 
     clock.advance(3600)
     with pytest.raises(UnknownRecipientError, match="No session of codex is open"):

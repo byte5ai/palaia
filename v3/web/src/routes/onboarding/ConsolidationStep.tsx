@@ -16,7 +16,7 @@ import type {
   ConsolidationStatus,
   SetupStatus,
 } from "../../lib/api/client";
-import { api } from "../../lib/api/client";
+import { api, ApiError } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { ArrowRightIcon } from "../../shell/icons";
@@ -120,7 +120,13 @@ export function ConsolidationStep({
     setBusy(true);
     setError(null);
     try {
-      if (hubTime.time && zone !== hubTime.time.timezone) await api.setHubTimezone(zone);
+      if (hubTime.time && zone !== hubTime.time.timezone) {
+        // A zone this hub does not know must not hold up the setup: the
+        // schedules then keep the server's zone, and each one says so.
+        await api.setHubTimezone(zone).catch((err: unknown) => {
+          if (!(err instanceof ApiError && err.status === 400)) throw err;
+        });
+      }
       for (const key of keys) {
         const draft = drafts[key]!;
         const current = loaded[key]!.settings;
