@@ -123,6 +123,7 @@ from .security import (
     NETWORKS_NAME,
     AddonNetworks,
     AddonOriginMiddleware,
+    CookieNamesMiddleware,
     CrossSiteRequestGuard,
     SecurityHeadersMiddleware,
     WebSocketTickets,
@@ -185,6 +186,48 @@ def _secret_references(config: HubConfig) -> set[str]:
     return names
 
 
+_SECRET_USERS = define_messages(
+    "secret_users",
+    {
+        "en": {
+            "target": "agent target {name!r}",
+            "server": "external server {name!r}",
+            "bot": "Telegram bot {name!r}",
+            "route": "the network route",
+            "model": "the model's API key",
+        },
+        "de": {
+            "target": "Agenten-Ziel {name!r}",
+            "server": "externer Server {name!r}",
+            "bot": "Telegram-Bot {name!r}",
+            "route": "die Netzwerkroute",
+            "model": "der API-Schlüssel des Modells",
+        },
+        "es": {
+            "target": "destino de agente {name!r}",
+            "server": "servidor externo {name!r}",
+            "bot": "bot de Telegram {name!r}",
+            "route": "la ruta de red",
+            "model": "la clave de API del modelo",
+        },
+        "fr": {
+            "target": "cible d'agent {name!r}",
+            "server": "serveur externe {name!r}",
+            "bot": "bot Telegram {name!r}",
+            "route": "la route réseau",
+            "model": "la clé d'API du modèle",
+        },
+        "it": {
+            "target": "destinazione dell'agente {name!r}",
+            "server": "server esterno {name!r}",
+            "bot": "bot Telegram {name!r}",
+            "route": "il percorso di rete",
+            "model": "la chiave API del modello",
+        },
+    },
+)
+
+
 def _secret_users(
     name: str,
     *,
@@ -195,7 +238,8 @@ def _secret_users(
     telegram_runtime: TelegramRuntime | None,
     config_path: Path,
 ) -> list[str] | None:
-    """Everything configured to read the secret ``name``, one line each.
+    """Everything configured to read the secret ``name``, one line each,
+    in the reader's language.
 
     What ``DELETE /api/secrets/<name>?only_unused=true`` checks, so a
     dashboard that tidies up an old key never removes one something else
@@ -214,7 +258,7 @@ def _secret_users(
     if target_service is not None:
         for target in target_service.store.records():
             if name in target.secret_names():
-                users.append(f"agent target {target.name!r}")
+                users.append(_SECRET_USERS("target", name=target.name))
     live: list[UpstreamConfig] = []
     if dynamic_gateway is not None:
         live.extend(dynamic_gateway.config.upstreams)
@@ -228,15 +272,15 @@ def _secret_users(
         for record in install_service.installed_store.list():
             if name in record.secret_env.values():
                 servers.add(record.upstream_key)
-    users.extend(f"external server {key!r}" for key in sorted(servers))
+    users.extend(_SECRET_USERS("server", name=key) for key in sorted(servers))
     if telegram_runtime is not None:
         for bot in telegram_runtime.service.settings.bots:
             if name in (bot.token_secret, bot.webhook_secret):
-                users.append(f"Telegram bot {bot.key!r}")
+                users.append(_SECRET_USERS("bot", name=bot.key))
     if name in ROUTE_SECRETS:
-        users.append("the network route")
+        users.append(_SECRET_USERS("route"))
     if name in {api_key_secret_name(provider) for provider in PROVIDER_NAMES}:
-        users.append("the model's API key")
+        users.append(_SECRET_USERS("model"))
     return users
 
 
@@ -1120,6 +1164,8 @@ def create_app(
     # Issue 718: every request is served in the language it asks for, so
     # the texts the middlewares above write follow it too. Outermost.
     app.add_middleware(LocaleMiddleware)
+    # Outermost: every middleware and route knows one name per cookie.
+    app.add_middleware(CookieNamesMiddleware)
     # Every MCP surface is an `McpMount` (issue #705): `/mcp/<name>` answers
     # exactly like `/mcp/<name>/`, with no redirect a client might not follow.
     if gateway is not None:

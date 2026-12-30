@@ -11,6 +11,8 @@ record must fail with a message naming the record, not a pydantic traceback.
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -180,12 +182,16 @@ async def test_a_delivery_left_disabled_for_a_week_is_dropped_but_no_failure(
     assert "stayed off" in row.last_error
     assert any(name == "automation.failed" for name, _ in emitted)
     assert outbox.failure_of(created.id) is None, "issue #1436"
-    # As 3.1.0-rc9 stored the same ending.
-    outbox.mark_dead(row.id, error=row.last_error)
-    assert outbox.failure_of(created.id) is not None
     outbox.close()
+    with contextlib.closing(sqlite3.connect(tmp_path / "outbox.sqlite3")) as raw, raw:
+        # 3.0.1 knows no status "not_run": going back to it must work.
+        assert raw.execute("SELECT status FROM deliveries").fetchall() == [("dead",)]
+        # As 3.1.0-rc9 stored the same ending.
+        raw.execute("UPDATE deliveries SET not_run = 0")
     outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    assert outbox.all_rows()[0].status == "not_run"
     assert outbox.failure_of(created.id) is None
+    outbox.close()
     notifications.close()
 
 

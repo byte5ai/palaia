@@ -18,6 +18,8 @@ down so no caller re-derives it:
   every mode (issue #587).
 * :mod:`palaia_hub.security.own_address` — the addresses palaia answers at
   where no sign-in is asked for (issue #1447).
+* :mod:`palaia_hub.security.cookie_names` — separate cookies for http and
+  https under one host name.
 * :mod:`palaia_hub.security.cookies` — the cookies a request carries, read
   by the admin gate and by the limiter that counts its refusals.
 * :mod:`palaia_hub.security.ws_tickets` — the one-time tickets a WebSocket
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 from .addon_origin import NETWORKS_NAME, AddonNetworks, AddonOriginMiddleware
 from .client_ip import client_ip_for_scope
+from .cookie_names import CookieNamesMiddleware
 from .cookies import request_cookies
 from .cross_site import CrossSiteRequestGuard
 from .files import (
@@ -60,6 +63,7 @@ __all__ = [
     "SQLITE_SIBLING_SUFFIXES",
     "AddonNetworks",
     "AddonOriginMiddleware",
+    "CookieNamesMiddleware",
     "CrossSiteRequestGuard",
     "SecurityHeadersMiddleware",
     "WebSocketTickets",

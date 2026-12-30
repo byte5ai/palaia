@@ -55,7 +55,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 from ..i18n import define_messages
 from .own_address import is_own_address
@@ -215,7 +215,7 @@ def address_refusal(scope: Scope, names: frozenset[str]) -> tuple[int, str] | No
     origin = _header(scope, b"origin")
     # "null" is what a browser sends when it will not say, never a name.
     if origin is not None and origin.strip().lower() != "null":
-        asked.append(urlsplit(origin.strip()).netloc)
+        asked.append(origin.strip().partition("://")[2])
     for host in asked:
         if not is_own_address(host, names):
             return 421, _T("unknown_address", host=host[:255] or "?")

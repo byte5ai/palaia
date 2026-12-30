@@ -37,6 +37,8 @@ function resultText(
   what: string,
 ): string | null {
   const value = (key: string) => params[key] ?? "";
+  // An older hub does not name it.
+  const port = params.port ?? "8422";
   switch (code) {
     case "signin_found":
       return t.signinFound(value("issuer"));
@@ -45,7 +47,7 @@ function resultText(
     case "gateway_answers":
       return t.gatewayAnswers;
     case "gateway_not_answering":
-      return t.gatewayNotAnswering(value("url"), value("status"));
+      return t.gatewayNotAnswering(value("url"), value("status"), port);
     case "stays_private":
       return t.staysPrivate(what);
     case "redirected":
@@ -63,17 +65,18 @@ function resultText(
     case "no_sign_in_request":
       return t.noSignInRequest(value("url"), value("status"));
     case "exposed":
-      return t.exposed(what);
+      return t.exposed(what, port, params.hub_port ?? "8420");
     case "not_refused":
-      return t.notRefused(value("url"), t.answerStatus(value("status")), what);
+      return t.notRefused(value("url"), t.answerStatus(value("status")), what, port);
     case "not_refused_redirect":
       return t.notRefused(
         value("url"),
         t.answerRedirect(value("status"), value("location")),
         what,
+        port,
       );
     case "not_refused_sign_in":
-      return t.notRefused(value("url"), t.answerSignIn(value("status")), what);
+      return t.notRefused(value("url"), t.answerSignIn(value("status")), what, port);
     case "no_answer":
       return t.noAnswer(value("url"), value("seconds"));
     case "too_slow":

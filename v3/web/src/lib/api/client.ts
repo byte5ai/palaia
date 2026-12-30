@@ -37,8 +37,10 @@ export type SelfTestResult =
 /** issues 559/561: where first-run setup stands, read from the hub. */
 export type SetupStatus = Omit<
   paths["/api/setup"]["get"]["responses"][200]["content"]["application/json"],
-  "consolidation_unanswered" | "cloud_port_commands"
+  "consolidation_unanswered" | "cloud_port_commands" | "cloud_port"
 > & {
+  /** Where a tunnel points at on the server. Absent on an older hub. */
+  cloud_port?: number;
   /** Docker Desktop, started without the port a tunnel needs: what starts
    * palaia again with it (issue 1395), as steps, each only once the one before
    * worked. Absent on an older hub. */
@@ -2194,6 +2196,8 @@ export class ApiError extends Error {
  * before that would be stale for the rest of the page's life.
  */
 const CSRF_COOKIE = "palaia_oauth_csrf";
+/** Its name over http (`palaia_hub.security.cookie_names`). */
+const HTTP_CSRF_COOKIE = "palaia_http_csrf";
 const CSRF_HEADER = "X-Palaia-CSRF";
 
 /** Methods the hub lets through with no token, because they change nothing. */
@@ -2207,6 +2211,12 @@ function readCookie(name: string): string {
     if (key === name) return decodeURIComponent(rest.join("="));
   }
   return "";
+}
+
+/** Every token this browser holds. Behind a proxy that does not say it speaks
+ * https, only the hub knows which of the two counts. */
+function csrfToken(): string {
+  return [readCookie(HTTP_CSRF_COOKIE), readCookie(CSRF_COOKIE)].filter(Boolean).join(",");
 }
 
 /** One redirect per page life, however many calls fail at once. */
@@ -2285,7 +2295,7 @@ async function postForLines(path: string, onLine: (line: unknown) => void): Prom
     "Accept-Language": browserLocale(),
     "Content-Type": "application/json",
   };
-  const token = readCookie(CSRF_COOKIE);
+  const token = csrfToken();
   if (token) headers[CSRF_HEADER] = token;
   const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: "{}" });
   if (!response.ok) await failWith(path, response);
@@ -2331,7 +2341,7 @@ async function request<T>(
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.upload) headers["Content-Type"] = options.upload.contentType;
   if (!SAFE_METHODS.has(method)) {
-    const token = readCookie(CSRF_COOKIE);
+    const token = csrfToken();
     if (token) headers[CSRF_HEADER] = token;
   }
   const response = await fetch(`${API_BASE}${path}`, {
@@ -2637,7 +2647,7 @@ export const api = {
    * state-changing surface any page on the internet could trigger. */
   signOut: () => {
     const headers: Record<string, string> = { Accept: "application/json" };
-    const token = readCookie(CSRF_COOKIE);
+    const token = csrfToken();
     if (token) headers[CSRF_HEADER] = token;
     return fetch(`${API_BASE}/oauth/logout`, {
       method: "POST",

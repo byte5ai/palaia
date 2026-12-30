@@ -694,10 +694,15 @@ class AuthorizationServer:
 
     # ------------------------------------------------------------------- login
 
-    def sign_in(self, username: str, password: str) -> tuple[str, int]:
-        """Verify the owner's password and open a session. Returns (id, expiry)."""
+    def sign_in(self, username: str, password: str, *, browser: str = "") -> tuple[str, int]:
+        """Verify the owner's password and open a session. Returns (id, expiry).
+
+        ``browser``: see :func:`~palaia_hub.oauth.login.verify_owner_password`.
+        """
         now = self.now()
-        verified = verify_owner_password(self.store, username, password, throttle=self.throttle)
+        verified = verify_owner_password(
+            self.store, username, password, throttle=self.throttle, browser=browser
+        )
         session, expires_at = self.store.create_login_session(
             verified, now=now, ttl=self.settings.session_ttl
         )

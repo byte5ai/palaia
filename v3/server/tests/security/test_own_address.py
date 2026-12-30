@@ -101,7 +101,8 @@ async def test_a_foreign_origin_is_refused_behind_a_proxy_that_rewrites_the_host
     private_hub: ProductionApp,
 ) -> None:
     async with _client(private_hub.app, OWN) as client:
-        assert (await client.get("/api/vaults", headers={"origin": FOREIGN})).status_code == 421
+        for origin in (FOREIGN, "http://[::1"):
+            assert (await client.get("/api/vaults", headers={"origin": origin})).status_code == 421
 
 
 @pytest.mark.anyio

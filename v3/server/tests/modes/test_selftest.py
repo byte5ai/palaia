@@ -172,7 +172,9 @@ async def test_another_hubs_sign_in_address_fails() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_tunnel_pointed_at_the_dashboard_is_caught() -> None:
+async def test_a_tunnel_pointed_at_the_dashboard_is_caught(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The tunnel forwards to port 8420 instead of the cloud entry: the AI
     connection works, and so does the admin API — which must not."""
 
@@ -183,12 +185,15 @@ async def test_a_tunnel_pointed_at_the_dashboard_is_caught() -> None:
             return httpx.Response(200, html=DASHBOARD_HTML)
         return _healthy(request) if _cloud_entry(request.url.path) is None else httpx.Response(404)
 
+    monkeypatch.setenv("PALAIA_CLOUD_HOST_PORT", "9422")
     result = await _run(handler)
 
     assert result.reachable is False
     failed = {check.id: check.code for check in result.checks if not check.passed}
     assert failed == {"admin_private": "exposed", "dashboard_private": "exposed"}
-    assert "port 8422" in result.error
+    assert "port 9422" in result.error
+    [check, _] = [check for check in result.checks if not check.passed]
+    assert check.params == {"port": "9422", "hub_port": "8420"}
 
 
 @pytest.mark.anyio
@@ -265,11 +270,16 @@ async def test_a_sign_in_prompt_and_a_redirect_do_not_count_as_private() -> None
     assert "a redirect to https://dash.example.test/" in failed["dashboard_private"].detail
     assert (failed["admin_private"].code, failed["admin_private"].params) == (
         "not_refused_sign_in",
-        {"url": f"{ISSUER}/api/info", "status": "401"},
+        {"url": f"{ISSUER}/api/info", "status": "401", "port": "8422"},
     )
     assert (failed["dashboard_private"].code, failed["dashboard_private"].params) == (
         "not_refused_redirect",
-        {"url": f"{ISSUER}/", "status": "302", "location": "https://dash.example.test/"},
+        {
+            "url": f"{ISSUER}/",
+            "status": "302",
+            "port": "8422",
+            "location": "https://dash.example.test/",
+        },
     )
 
 

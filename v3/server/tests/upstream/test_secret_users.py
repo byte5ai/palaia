@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 
 from palaia_hub.app import _secret_users
+from palaia_hub.i18n import use_locale
 from palaia_hub.targets.models import HttpTarget
 from palaia_hub.upstream.api import build_secrets_router
 from palaia_hub.upstream.secrets import SecretStore
@@ -122,6 +123,8 @@ def test_every_kind_of_user_is_found(tmp_path: Path) -> None:
     assert users("network-proxy-password") == ["the network route"]
     assert users("model-api-key-anthropic") == ["the model's API key"]
     assert users("target-zap-header-1-vold") == []
+    with use_locale("de"):
+        assert users("network-proxy-password") == ["die Netzwerkroute"]
 
 
 CONFIG_WITH_SERVER = """\

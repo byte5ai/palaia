@@ -283,10 +283,12 @@ def _same_origin(
 ) -> Literal["same", "other", "unknown"]:
     """Whether a note that says what ``item`` says was made from it, by the
     time it was created and its tags, where both have them. A time taken from
-    a file changes with a copy: another one says nothing."""
+    a file changes with a copy: another one says nothing. Nor do tags that
+    one of the two has on top: they can be added in palaia or in the source
+    since."""
     tags = tag_set(frontmatter)
     both_tagged = bool(tags and item.tags)
-    if both_tagged and tags != item.tags:
+    if both_tagged and not (tags <= item.tags or item.tags <= tags):
         return "other"
     created, _ = normalize_time(frontmatter.get("created"))
     if created is not None and item.created is not None:
@@ -294,7 +296,7 @@ def _same_origin(
             return "same"
         if item.created_stated and "created_from" not in recorded:
             return "other"
-    return "same" if both_tagged else "unknown"
+    return "same" if both_tagged and tags == item.tags else "unknown"
 
 
 def _says(item: Movable, recorded: Mapping[str, Any], body: str) -> bool:

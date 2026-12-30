@@ -5894,6 +5894,11 @@ class InstallService:
         await self._point_upstream_at(
             current, _addon_url(applied, record.approved), untrusted_content=record.approved.network
         )
+        # In the background: the next add-on's turn does not wait for this
+        # one's container to answer.
+        connecting = asyncio.create_task(self._connect_now(key))
+        self._route_tasks.add(connecting)
+        connecting.add_done_callback(self._route_tasks.discard)
 
     async def take_route_settings(self) -> list[MigratedRoute]:
         """The route settings add-ons kept themselves, for palaia's route to

@@ -204,7 +204,7 @@ function CloudTurnOn({
                     {t.cantOpenLink(<code>login.tailscale.com</code>)}
                   </p>
                   <p className="t-sm t-muted">
-                    {t.cloudflare(<code>http://127.0.0.1:8422</code>)}
+                    {t.cloudflare(<code>{`http://127.0.0.1:${status.cloud_port ?? 8422}`}</code>)}
                   </p>
                 </div>
             </Disclosure>

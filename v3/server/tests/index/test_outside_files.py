@@ -123,3 +123,71 @@ async def test_a_write_does_not_wait_for_a_large_copy_to_be_indexed(
     assert index.status().notes == len(engine.catalog)
     assert await _found(index, "walnut") == ["Again.md"]
     assert len(await _found(index, "chestnut")) == 5
+
+
+type _Operation = Callable[[VaultEngine], Awaitable[object]]
+
+
+def _move(source: str, destination: str) -> _Operation:
+    return lambda engine: engine.move_note(source, destination)
+
+
+def _put(body: str) -> _Operation:
+    return lambda engine: engine.write_note("plan.md", title="Plan", body=body)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "walnut"),
+    [
+        (
+            lambda engine: engine.delete_notes(["plan.md"]),
+            _put("New walnut.\n"),
+            ["other.md", "plan.md"],
+        ),
+        (_move("plan.md", "old/plan.md"), _move("other.md", "plan.md"), ["plan.md"]),
+        (_move("other.md", "b/other.md"), _move("other", "c/other.md"), ["c/other.md"]),
+        (_put("An old walnut.\n"), _put("No nut.\n"), ["other.md"]),
+        # Exactly this path is meant, not b/N.md, which ends the same.
+        (VaultEngine.commit_external_changes, _move("N.md", "c/N.md"), ["other.md"]),
+    ],
+    ids=["delete-write", "move-away-move-in", "move-twice", "write-twice", "same-file-name"],
+)
+async def test_an_operation_heard_late_leaves_the_index_as_the_files_are(
+    tmp_path: Path, open_index: Any, first: _Operation, second: _Operation, walnut: list[str]
+) -> None:
+    root = tmp_path / "work"
+    for path, title, body in (
+        ("plan.md", "Plan", "The first plan."),
+        ("other.md", "Other", "Another walnut."),
+        ("a/N.md", "One", "One."),
+        ("b/N.md", "Two", "Two."),
+        ("links.md", "Links", "See [[other]]."),
+    ):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(_note(title, body), encoding="utf-8")
+    engine, index = await open_index(root)
+    await engine.commit_external_changes()
+    waiting, go_on = asyncio.Event(), asyncio.Event()
+
+    async def busy(event: ChangeEvent) -> None:
+        if event.external:
+            waiting.set()
+            await go_on.wait()
+
+    engine.bus._subscribers.insert(0, busy)
+    (root / "a" / "N.md").rename(root / "N.md")
+    late = asyncio.create_task(first(engine))
+    await asyncio.wait_for(waiting.wait(), 10)
+    await second(engine)
+    go_on.set()
+    await late
+
+    assert sorted(await _found(index, "walnut")) == walnut
+    rows = index.db.conn.execute("SELECT path, checksum FROM notes").fetchall()
+    assert {row["path"]: row["checksum"] for row in rows} == {
+        path: entry.checksum for path, entry in engine.catalog.items()
+    }
+    [link] = index.db.conn.execute(
+        "SELECT target_permalink FROM relations WHERE target_raw = 'other'"
+    ).fetchall()
+    assert link["target_permalink"] == "other"

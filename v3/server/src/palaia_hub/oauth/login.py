@@ -20,7 +20,9 @@ Defenses, and why each is here:
 * **Per-account throttling** of failed attempts. In-memory on purpose: it must
   not become a write amplifier on the store, and losing the counter on restart
   is an acceptable trade for a single-owner hub (an attacker who can restart
-  the hub already owns the box).
+  the hub already owns the box). A browser the owner signed in with before
+  counts on its own (:data:`KNOWN_BROWSER_COOKIE`), so wrong passwords from
+  elsewhere do not keep the owner out.
 * **A double-submit CSRF token.** The login form is a state-changing POST that
   an attacker's page could otherwise submit with *their* credentials, logging
   the victim's browser into the attacker's session — login CSRF, which in an
@@ -35,6 +37,8 @@ Defenses, and why each is here:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import math
 import re
@@ -107,6 +111,11 @@ LOGIN_CSRF_TTL_SECONDS = 365 * 24 * 60 * 60
 #: Issue #345: binds an identity-provider sign-in to the browser that
 #: started it. Set on ``/oauth/idp/start``, required back on the callback.
 IDP_NONCE_COOKIE = "palaia_oauth_idp"
+#: Marks a browser the owner signed in with. It opens nothing: the password is
+#: still asked for, and wrong ones are counted for this browser alone. A new
+#: password ends it.
+KNOWN_BROWSER_COOKIE = "palaia_oauth_browser"
+KNOWN_BROWSER_TTL_SECONDS = 365 * 24 * 60 * 60
 CSRF_FIELD = "csrf_token"
 #: The request header the double-submit token is echoed in by anything that
 #: is not an HTML form — the dashboard's API client, and the sign-out call.
@@ -232,10 +241,36 @@ def create_owner_password(store: OAuthStore, username: str, password: str, *, no
     logger.info("owner account created for %r", username)
 
 
+def _browser_mark(nonce: str, password_hash: str) -> str:
+    # The stored hash as the key: no secret of its own, and a new password
+    # ends every mark.
+    return hmac.new(password_hash.encode(), nonce.encode(), hashlib.sha256).hexdigest()
+
+
+def _is_known_browser(cookie: str, password_hash: str) -> bool:
+    nonce, _, mark = cookie.partition(".")
+    return hmac.compare_digest(mark.encode(), _browser_mark(nonce, password_hash).encode())
+
+
+def known_browser_cookie(store: OAuthStore, current: str) -> str | None:
+    """The :data:`KNOWN_BROWSER_COOKIE` for a browser that just signed in:
+    its ``current`` one while that counts, else a new one."""
+    owner = store.get_owner()
+    if owner is None:
+        return None
+    if _is_known_browser(current, owner[1]):
+        return current
+    nonce = new_secret()
+    return f"{nonce}.{_browser_mark(nonce, owner[1])}"
+
+
 def verify_owner_password(
-    store: OAuthStore, username: str, password: str, *, throttle: LoginThrottle
+    store: OAuthStore, username: str, password: str, *, throttle: LoginThrottle, browser: str = ""
 ) -> str:
     """Verify a sign-in attempt; return the account's username.
+
+    ``browser`` is the request's :data:`KNOWN_BROWSER_COOKIE`. With a valid
+    one, failed attempts are counted for that browser instead of the name.
 
     Raises:
         OAuthError: ``access_denied`` for a wrong username, a wrong password or
@@ -245,8 +280,13 @@ def verify_owner_password(
             alike, whether or not it is an account, so that answer reveals
             nothing either (issue #1370).
     """
-    throttle.check(username)
     owner = store.get_owner()
+    counted = username
+    # Looked at for every name, so that the time says nothing about the name.
+    known = owner is not None and _is_known_browser(browser, owner[1])
+    if owner is not None and known and username == owner[0]:
+        counted = f"{username} in browser {browser[:8]}"
+    throttle.check(counted)
     denied = OAuthError(
         "access_denied",
         "sign-in failed. Fix: check the username and password; the operator sets "
@@ -258,23 +298,39 @@ def verify_owner_password(
         # No account configured: cost the same as a real verify so the form
         # cannot be used to detect an un-provisioned hub.
         spend_constant_time_miss()
-        throttle.record_failure(username)
+        throttle.record_failure(counted)
         raise denied
     stored_username, password_hash = owner
     if username != stored_username:
         spend_constant_time_miss()
-        throttle.record_failure(username)
+        throttle.record_failure(counted)
         raise denied
     if not verify_secret(password, password_hash):
-        throttle.record_failure(username)
+        throttle.record_failure(counted)
         raise denied
-    throttle.record_success(username)
+    throttle.record_success(counted)
     return stored_username
 
 
 def new_csrf_token() -> str:
     """A fresh double-submit CSRF token."""
     return new_secret()
+
+
+def csrf_matches(submitted: str, cookie: str) -> bool:
+    """Is one of the tokens in :data:`CSRF_HEADER` the session's?
+
+    The dashboard sends every one its browser holds, one from http and one from
+    https (:mod:`palaia_hub.security.cookie_names`): behind a proxy that does
+    not say it speaks https, the page cannot know which the hub reads. Another
+    site can read neither.
+    """
+    if not cookie:
+        return False
+    return any(
+        hmac.compare_digest(token.strip().encode(), cookie.encode())
+        for token in submitted.split(",")
+    )
 
 
 _CSRF_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -294,6 +350,8 @@ __all__ = [
     "CSRF_FIELD",
     "CSRF_HEADER",
     "DEFAULT_SESSION_TTL_SECONDS",
+    "KNOWN_BROWSER_COOKIE",
+    "KNOWN_BROWSER_TTL_SECONDS",
     "LOCKOUT_SECONDS",
     "LOGIN_CSRF_COOKIE",
     "LOGIN_CSRF_TTL_SECONDS",
@@ -302,6 +360,8 @@ __all__ = [
     "LoginThrottle",
     "OwnerExistsError",
     "create_owner_password",
+    "csrf_matches",
+    "known_browser_cookie",
     "login_csrf_token",
     "new_csrf_token",
     "set_owner_password",

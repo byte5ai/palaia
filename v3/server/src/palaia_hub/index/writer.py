@@ -598,7 +598,10 @@ class IndexWriter:
         # the rest goes by ON DELETE CASCADE.
         conn.execute("DELETE FROM search_rows WHERE note_id = ?", (note_id,))
         conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
-        self._unresolve_target(str(row["permalink"]))
+        permalink = str(row["permalink"])
+        # Its new path can be indexed already, when a later move was heard first.
+        if not conn.execute("SELECT 1 FROM notes WHERE permalink = ?", (permalink,)).fetchone():
+            self._unresolve_target(permalink)
         return True
 
 

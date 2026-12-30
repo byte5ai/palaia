@@ -263,8 +263,7 @@ async def test_every_message_of_a_waiting_run_is_refused_when_it_is_dropped(
 ) -> None:
     """Issue #1437: only the last one stopped saying "Delivered"."""
     gate, service = _blocked(harness), harness.service
-    refused: list[int] = []
-    service.message_refused = lambda bot, chat, message_id, reason: refused.append(message_id)
+    refused = _refusals(service)
     await service.create("watcher", spec(**TELEGRAM))
     await service.run_now("watcher")
     await until(lambda: bool(harness.runner.requests))
@@ -273,7 +272,71 @@ async def test_every_message_of_a_waiting_run_is_refused_when_it_is_dropped(
     await service.set_enabled("watcher", False)
     gate.set()
     await until(lambda: _idle(service))
-    assert refused == [1, 2, 3]
+    assert refused == [(n, "msg_off", "chat_off") for n in (1, 2, 3)]
+
+
+@pytest.mark.parametrize("answered", [False, True])
+async def test_deleting_an_agent_answers_every_message_it_leaves(
+    harness: Harness, answered: bool
+) -> None:
+    """The one it worked on too, unless the agent answered that already."""
+    _blocked(harness)
+    service = harness.service
+    refused = _refusals(service)
+    await service.create("watcher", spec(**TELEGRAM))
+    for number in (1, 2, 3):
+        await service.on_telegram_message(["watcher"], _message("hi", message_id=number))
+        await until(lambda: bool(harness.runner.requests))
+    if answered:
+        service.fence.sent("palaia-agent-watcher", "ops", "-555")
+    await service.delete("watcher")
+    left = (2, 3) if answered else (1, 2, 3)
+    assert refused == [(n, "msg_no_agent", "chat_off") for n in left]
+
+
+async def test_an_agent_deleted_before_its_run_began_leaves_nobody_waiting(
+    harness: Harness,
+) -> None:
+    service = harness.service
+    refused = _refusals(service)
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.on_telegram_message(["watcher"], _message("hi", message_id=1))
+    await service.delete("watcher")
+    assert refused == [(1, "msg_no_agent", "chat_off")]
+
+    await service.create("watcher", spec())
+    dry_run = asyncio.create_task(service.test("watcher"))
+    await asyncio.sleep(0)  # its run is queued, and has not taken its first step
+    await service.delete("watcher")
+    with pytest.raises(AgentError):
+        await asyncio.wait_for(dry_run, 2)
+
+
+async def test_a_message_that_arrives_during_the_delete_is_refused(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the agent then stays, because its step data could not go."""
+    service = harness.service
+    _blocked(harness)
+    refused = _refusals(service)
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.on_telegram_message(["watcher"], _message("hi", message_id=1))
+    await until(lambda: bool(harness.runner.requests))
+
+    async def remove(agent: object) -> None:
+        with pytest.raises(MessageRefusedError) as told:
+            await service.on_telegram_message(["watcher"], _message("hi", message_id=2))
+        assert told.value.answer is not None and told.value.answer.key == "chat_off"
+        with pytest.raises(AgentError):
+            await service.run_now("watcher")
+        raise AgentError("the data is in use")
+
+    monkeypatch.setattr(service, "_delete_stopped", remove)
+    with pytest.raises(AgentError, match="in use"):
+        await service.delete("watcher")
+    assert refused == [(1, "msg_stopped", "chat_stopped")]
+    await service.on_telegram_message(["watcher"], _message("hi", message_id=3))
+    await until(lambda: len(harness.runner.requests) == 2)
 
 
 async def test_the_runs_per_day_limit_skips_and_says_why(harness: Harness) -> None:
@@ -820,6 +883,15 @@ def _blocked(harness: Harness) -> asyncio.Event:
 
     harness.runner.behaviour = model
     return gate
+
+
+def _refusals(service: AgentService) -> list[tuple[int, str, str]]:
+    """Which message is refused, what the owner reads, what its sender is told."""
+    refused: list[tuple[int, str, str]] = []
+    service.message_refused = lambda message, reason, answer: refused.append(
+        (message.message_id, reason.key, answer.key)
+    )
+    return refused
 
 
 def _idle(service: AgentService) -> bool:

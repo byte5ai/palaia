@@ -192,3 +192,56 @@ async def test_an_approved_suggestion_moves_a_note_and_changes_one_that_links_it
     assert (result.status, result.reason) == ("applied", "")
     assert "See [[neu/a|the house]]." in _text(notes, "b.md")
     assert "- [fact] more" in _text(notes, "b.md")
+
+
+REWRITE_B = {"op": "replace_body", "target": "b", "body": "Nothing to see.", "reason": "r"}
+
+
+async def test_undo_brings_back_a_link_the_change_had_removed(
+    notes: VaultEngine, store: ConsolidationStore
+) -> None:
+    """The owner moved the note it leads to while no note linked it."""
+    applier = PlanApplier(notes, store)
+    changes = await _apply(applier, "run-1", REWRITE_B)
+    await notes.move_note("a", "archiv/haus.md", attribution=PERSON)
+
+    await applier.undo(changes)
+
+    assert _text(notes, "b.md") == FILES["b.md"].replace("alt/a", "archiv/haus")
+
+
+class _Stop(BaseException):
+    """The hub stops here."""
+
+
+@pytest.mark.parametrize("finish", ["recover", "undo"])
+@pytest.mark.parametrize("written", [False, True], ids=["before-links", "after-links"])
+async def test_a_stop_before_the_links_are_done_leaves_no_dead_link(
+    notes: VaultEngine,
+    store: ConsolidationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    written: bool,
+    finish: str,
+) -> None:
+    applier = PlanApplier(notes, store)
+    changes = await _apply(applier, "run-1", APPEND_B)
+    await notes.move_note("a", "archiv/haus.md", attribution=PERSON)
+    real = notes.follow_links
+
+    async def stops(*args: Any, **kwargs: Any) -> Any:
+        if written:
+            await real(*args, **kwargs)
+        raise _Stop
+
+    monkeypatch.setattr(notes, "follow_links", stops)
+    with pytest.raises(_Stop):
+        await applier.undo(changes)
+    monkeypatch.setattr(notes, "follow_links", real)
+
+    [change] = store.changes("run-1")
+    assert change.pending
+    await (applier.recover(change) if finish == "recover" else applier.undo([change]))
+
+    assert _text(notes, "b.md") == FILES["b.md"].replace("alt/a", "archiv/haus")
+    [change] = store.changes("run-1")
+    assert change.undone and not change.pending

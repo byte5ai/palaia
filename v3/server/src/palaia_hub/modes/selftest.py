@@ -57,6 +57,7 @@ import httpx
 from fastmcp.server.auth.ssrf import format_ip_for_url, is_ip_allowed
 
 from ..netroute.transport import routed_client
+from .tunnel import default_local_port
 
 _DEFAULT_TIMEOUT_SECONDS = 8.0
 #: Every request of one check together, name lookup included.
@@ -80,13 +81,14 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 #:
 #: * ``signin_found`` — issuer; ``ai_connection_answers``; ``stays_private``;
 #:   ``gateway_answers``.
-#: * ``gateway_not_answering`` — url, status.
+#: * ``gateway_not_answering`` — url, status, port (the cloud entry's).
 #: * ``redirected`` — url, location; ``cloud_access_off``;
 #:   ``wrong_status`` — url, status; ``not_signin_details`` — url;
 #:   ``other_issuer`` — url, seen (may be empty), issuer.
 #: * ``no_sign_in_request`` — url, status.
-#: * ``exposed``; ``not_refused`` — url, status; ``not_refused_redirect`` —
-#:   url, status, location; ``not_refused_sign_in`` — url, status.
+#: * ``exposed`` — port, hub_port; ``not_refused`` — url, status, port;
+#:   ``not_refused_redirect`` — url, status, port, location;
+#:   ``not_refused_sign_in`` — url, status, port.
 #: * No answer to a request — ``no_answer`` (url, seconds), ``too_slow``
 #:   (address, seconds), ``connect_failed`` (url, reason: the connection
 #:   error as the HTTP library words it). On ``admin_private`` and
@@ -474,14 +476,15 @@ def _check_gateway(url: str, response: httpx.Response) -> SelfTestCheck:
         )
     if response.status_code == 403 and "cloud_access_off" in response.text:
         return _cloud_access_off("gateway")
+    port = default_local_port("cloud")
     return SelfTestCheck(
         "gateway",
         False,
         f"{url} answered HTTP {response.status_code} instead of palaia's credential gateway. "
-        "Fix: point the tunnel at palaia's cloud entry (port 8422 on the server), which "
+        f"Fix: point the tunnel at palaia's cloud entry (port {port} on the server), which "
         "passes /gateway to the hub.",
         "gateway_not_answering",
-        {"url": url, "status": str(response.status_code)},
+        {"url": url, "status": str(response.status_code), "port": str(port)},
     )
 
 
@@ -512,16 +515,18 @@ def _check_private(
         )
     if got.status_code in (403, 404):
         return SelfTestCheck(check_id, True, f"the {what} stays private.", "stays_private")
+    port, hub_port = str(default_local_port("cloud")), str(default_local_port("open"))
     if got.status_code == 200 and callable(exposes) and exposes(got):
         return SelfTestCheck(
             check_id,
             False,
             f"the {what} answers at this public address. Fix: point the tunnel at palaia's "
-            "cloud entry (port 8422 on the server), not at the dashboard (port 8420).",
+            f"cloud entry (port {port} on the server), not at the dashboard (port {hub_port}).",
             "exposed",
+            {"port": port, "hub_port": hub_port},
         )
     seen = f"HTTP {got.status_code}"
-    params = {"url": url, "status": str(got.status_code)}
+    params = {"url": url, "status": str(got.status_code), "port": port}
     code: SelfTestCode = "not_refused"
     if got.is_redirect:
         location = got.headers.get("location", "?")
@@ -534,7 +539,7 @@ def _check_private(
         check_id,
         False,
         f"{url} answered {seen} instead of refusing, so palaia cannot confirm that the "
-        f"{what} stays private. Fix: point the tunnel at palaia's cloud entry (port 8422 "
+        f"{what} stays private. Fix: point the tunnel at palaia's cloud entry (port {port} "
         "on the server), which refuses it.",
         code,
         params,

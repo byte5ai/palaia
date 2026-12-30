@@ -12,7 +12,7 @@ from fastmcp import Client, FastMCP
 from pydantic import BaseModel, field_validator
 
 from palaia_hub.config import HubConfig
-from palaia_hub.logging import setup_logging
+from palaia_hub.logging import ArgumentValueFilter, setup_logging
 
 SECRET = "correct-horse-battery"
 
@@ -72,6 +72,14 @@ def _server() -> FastMCP:
             raise RuntimeError("the settings are wrong") from exc
         return "stored"
 
+    @server.tool
+    def groups_the_check(value: str) -> str:
+        try:
+            _Settings.model_validate({"password": value})
+        except ValueError as exc:
+            raise ExceptionGroup("two checks", [exc]) from None
+        return "stored"
+
     @server.prompt
     def ask(value: int) -> str:
         return str(value)
@@ -88,6 +96,7 @@ def _server() -> FastMCP:
         ("store_quoting", {"entry": {"password": SECRET}}, "entry: value_error"),
         ("checks_in_its_body", {"value": SECRET}, "password: int_parsing"),
         ("wraps_the_check", {"value": SECRET}, "RuntimeError"),
+        ("groups_the_check", {"value": SECRET}, "ExceptionGroup"),
     ],
 )
 async def test_a_bad_tool_call_is_logged_without_its_values(
@@ -136,3 +145,17 @@ async def test_a_message_that_is_no_valid_request_is_logged_without_its_content(
     assert "Invalid request parameters" in answer.text
     assert "Failed to validate request" in log.getvalue()
     assert SECRET not in log.getvalue()
+
+
+def test_a_line_whose_arguments_do_not_fit_it_does_not_raise() -> None:
+    try:
+        _Settings.model_validate({"password": SECRET})
+    except ValueError as exc:
+        record = logging.LogRecord(
+            "fastmcp", logging.ERROR, "", 0, "%s and %s", ("one",), (type(exc), exc, None)
+        )
+
+    assert ArgumentValueFilter().filter(record)
+
+    assert record.getMessage().startswith("%s and %s")
+    assert SECRET not in record.getMessage()

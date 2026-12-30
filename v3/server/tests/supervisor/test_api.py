@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
@@ -193,6 +194,50 @@ async def test_the_control_socket_is_bound_only_once_the_supervisor_started(
     await server_module.serve(settings, write_token(settings))
 
     assert seen == [("start", False), ("start", False), ("start", False), ("serve", True)]
+
+
+async def test_the_networks_are_reported_as_long_as_the_supervisor_serves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1450."""
+    settings = SupervisorSettings(
+        control_dir=tmp_path / "control",
+        hub_uid=os.getuid(),
+        hub_gid=os.getgid(),
+        docker_socket=str(tmp_path / "docker.sock"),
+        hub_container=None,
+    )
+    seen: list[str] = []
+
+    async def start(_self: AddonSupervisor) -> None:
+        return None
+
+    async def info(_self: AddonSupervisor) -> SimpleNamespace:
+        return SimpleNamespace(
+            docker_version="27.0", api_version="1.47", hub_container=None, hub_network="none"
+        )
+
+    async def keep(_self: AddonSupervisor) -> None:
+        seen.append("reporting")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            seen.append("ended")
+
+    async def serve(_self: object, sockets: list[socket.socket]) -> None:
+        await asyncio.sleep(0)
+        seen.append("served")
+        for sock in sockets:
+            sock.close()
+
+    monkeypatch.setattr(AddonSupervisor, "start", start)
+    monkeypatch.setattr(AddonSupervisor, "info", info)
+    monkeypatch.setattr(AddonSupervisor, "keep_networks_reported", keep)
+    monkeypatch.setattr(server_module.uvicorn.Server, "serve", serve)
+
+    await server_module.serve(settings, write_token(settings))
+
+    assert seen == ["reporting", "served", "ended"]
 
 
 def test_the_hub_is_named_or_its_network_declared_never_both() -> None:

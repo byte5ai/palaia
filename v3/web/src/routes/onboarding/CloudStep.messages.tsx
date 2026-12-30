@@ -93,9 +93,9 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     signinFound: (issuer: string) => `Sign-in details found for ${issuer}.`,
     aiConnectionAnswers: "The AI connection answers and asks for sign-in.",
     gatewayAnswers: "Your devices can reach palaia's credentials here and must sign in.",
-    gatewayNotAnswering: (url: string, status: string) =>
+    gatewayNotAnswering: (url: string, status: string, port: string) =>
       `${url} answered with HTTP ${status} instead of palaia. Point the tunnel at palaia's ` +
-      "cloud entry (port 8422 on the server).",
+      `cloud entry (port ${port} on the server).`,
     staysPrivate: (what: string) => `${sentence(what)} stays private.`,
     redirected: (url: string, location: string) =>
       `${url} redirects to ${location} instead of answering, so the address does not lead to ` +
@@ -114,16 +114,16 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "address for both.",
     noSignInRequest: (url: string, status: string) =>
       `${url} answered with HTTP ${status} instead of asking the AI app to sign in.`,
-    exposed: (what: string) =>
+    exposed: (what: string, port: string, hubPort: string) =>
       `${sentence(what)} answers at this public address. Point the tunnel at palaia's cloud ` +
-      "entry (port 8422 on the server), not at the dashboard (port 8420).",
+      `entry (port ${port} on the server), not at the dashboard (port ${hubPort}).`,
     answerStatus: (status: string) => `HTTP ${status}`,
     answerRedirect: (status: string, location: string) =>
       `HTTP ${status} (a redirect to ${location})`,
     answerSignIn: (status: string) => `HTTP ${status} (a sign-in prompt)`,
-    notRefused: (url: string, answer: string, what: string) =>
+    notRefused: (url: string, answer: string, what: string, port: string) =>
       `${url} answered with ${answer} instead of refusing, so palaia can't confirm that ` +
-      `${what} stays private. Point the tunnel at palaia's cloud entry (port 8422 on the ` +
+      `${what} stays private. Point the tunnel at palaia's cloud entry (port ${port} on the ` +
       "server), which refuses it.",
     unconfirmed: (what: string, reason: string) =>
       `palaia can't confirm that ${what} stays private: ${reason}`,
@@ -222,9 +222,9 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     aiConnectionAnswers: "Die KI-Verbindung antwortet und verlangt eine Anmeldung.",
     gatewayAnswers:
       "Deine Geräte erreichen palaias Zugangsdaten hier und müssen sich anmelden.",
-    gatewayNotAnswering: (url: string, status: string) =>
+    gatewayNotAnswering: (url: string, status: string, port: string) =>
       `${url} hat mit HTTP ${status} geantwortet statt palaia. Richte den Tunnel auf ` +
-      "palaias Cloud-Eingang (Port 8422 auf dem Server).",
+      `palaias Cloud-Eingang (Port ${port} auf dem Server).`,
     staysPrivate: (what: string) => `${sentence(what)} bleibt privat.`,
     redirected: (url: string, location: string) =>
       `${url} leitet auf ${location} weiter, statt zu antworten. Die Adresse führt also ` +
@@ -243,17 +243,17 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "dieselbe öffentliche Adresse.",
     noSignInRequest: (url: string, status: string) =>
       `${url} hat mit HTTP ${status} geantwortet, statt die KI-App um eine Anmeldung zu bitten.`,
-    exposed: (what: string) =>
+    exposed: (what: string, port: string, hubPort: string) =>
       `${sentence(what)} antwortet unter dieser öffentlichen Adresse. Richte den Tunnel auf ` +
-      "palaias Cloud-Eingang (Port 8422 auf dem Server), nicht auf das Dashboard (Port 8420).",
+      `palaias Cloud-Eingang (Port ${port} auf dem Server), nicht auf das Dashboard (Port ${hubPort}).`,
     answerStatus: (status: string) => `HTTP ${status}`,
     answerRedirect: (status: string, location: string) =>
       `HTTP ${status} (eine Weiterleitung auf ${location})`,
     answerSignIn: (status: string) => `HTTP ${status} (eine Anmeldeaufforderung)`,
-    notRefused: (url: string, answer: string, what: string) =>
+    notRefused: (url: string, answer: string, what: string, port: string) =>
       `${url} hat mit ${answer} geantwortet, statt abzulehnen. palaia kann also nicht ` +
       `bestätigen, dass ${what} privat bleibt. Richte den Tunnel auf palaias Cloud-Eingang ` +
-      "(Port 8422 auf dem Server). Der lehnt das ab.",
+      `(Port ${port} auf dem Server). Der lehnt das ab.`,
     unconfirmed: (what: string, reason: string) =>
       `palaia kann nicht bestätigen, dass ${what} privat bleibt: ${reason}`,
     noAnswer: (url: string, seconds: string) =>
@@ -349,9 +349,9 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     signinFound: (issuer: string) => `Datos de inicio de sesión encontrados para ${issuer}.`,
     aiConnectionAnswers: "La conexión de IA responde y pide iniciar sesión.",
     gatewayAnswers: "Tus dispositivos llegan aquí a las credenciales de palaia y deben iniciar sesión.",
-    gatewayNotAnswering: (url: string, status: string) =>
+    gatewayNotAnswering: (url: string, status: string, port: string) =>
       `${url} respondió con HTTP ${status} en lugar de palaia. Apunta el túnel a la entrada de ` +
-      "nube de palaia (puerto 8422 en el servidor).",
+      `nube de palaia (puerto ${port} en el servidor).`,
     staysPrivate: (what: string) => `${sentence(what)} sigue siendo de acceso privado.`,
     redirected: (url: string, location: string) =>
       `${url} redirige a ${location} en lugar de responder, así que la dirección no lleva a ` +
@@ -371,17 +371,17 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "Usa la misma dirección pública para ambas.",
     noSignInRequest: (url: string, status: string) =>
       `${url} respondió con HTTP ${status} en lugar de pedir a la app de IA que inicie sesión.`,
-    exposed: (what: string) =>
+    exposed: (what: string, port: string, hubPort: string) =>
       `${sentence(what)} responde en esta dirección pública. Apunta el túnel a la entrada de ` +
-      "nube de palaia (puerto 8422 en el servidor), no al panel (puerto 8420).",
+      `nube de palaia (puerto ${port} en el servidor), no al panel (puerto ${hubPort}).`,
     answerStatus: (status: string) => `HTTP ${status}`,
     answerRedirect: (status: string, location: string) =>
       `HTTP ${status} (una redirección a ${location})`,
     answerSignIn: (status: string) => `HTTP ${status} (una petición de inicio de sesión)`,
-    notRefused: (url: string, answer: string, what: string) =>
+    notRefused: (url: string, answer: string, what: string, port: string) =>
       `${url} respondió con ${answer} en lugar de rechazar, así que palaia no puede confirmar ` +
       `que ${what} sigue siendo de acceso privado. Apunta el túnel a la entrada de nube de palaia ` +
-      "(puerto 8422 en el servidor), que lo rechaza.",
+      `(puerto ${port} en el servidor), que lo rechaza.`,
     unconfirmed: (what: string, reason: string) =>
       `palaia no puede confirmar que ${what} sigue siendo de acceso privado: ${reason}`,
     noAnswer: (url: string, seconds: string) =>
@@ -479,9 +479,9 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     aiConnectionAnswers: "La connexion d'IA répond et demande une connexion.",
     gatewayAnswers:
       "Tes appareils joignent ici les identifiants de palaia et doivent se connecter.",
-    gatewayNotAnswering: (url: string, status: string) =>
+    gatewayNotAnswering: (url: string, status: string, port: string) =>
       `${url} a répondu par HTTP ${status} au lieu de palaia. Dirige le tunnel vers l'entrée ` +
-      "cloud de palaia (port 8422 sur le serveur).",
+      `cloud de palaia (port ${port} sur le serveur).`,
     staysPrivate: (what: string) => `${sentence(what)} reste en accès privé.`,
     redirected: (url: string, location: string) =>
       `${url} redirige vers ${location} au lieu de répondre, donc l'adresse ne mène pas à ` +
@@ -500,16 +500,16 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "Utilise la même adresse publique pour les deux.",
     noSignInRequest: (url: string, status: string) =>
       `${url} a répondu par HTTP ${status} au lieu de demander à l'app d'IA de se connecter.`,
-    exposed: (what: string) =>
+    exposed: (what: string, port: string, hubPort: string) =>
       `${sentence(what)} répond à cette adresse publique. Dirige le tunnel vers l'entrée cloud ` +
-      "de palaia (port 8422 sur le serveur), pas vers le tableau de bord (port 8420).",
+      `de palaia (port ${port} sur le serveur), pas vers le tableau de bord (port ${hubPort}).`,
     answerStatus: (status: string) => `HTTP ${status}`,
     answerRedirect: (status: string, location: string) =>
       `HTTP ${status} (une redirection vers ${location})`,
     answerSignIn: (status: string) => `HTTP ${status} (une demande de connexion)`,
-    notRefused: (url: string, answer: string, what: string) =>
+    notRefused: (url: string, answer: string, what: string, port: string) =>
       `${url} a répondu par ${answer} au lieu de refuser, donc palaia ne peut pas confirmer ` +
-      `que ${what} reste en accès privé. Dirige le tunnel vers l'entrée cloud de palaia (port 8422 sur ` +
+      `que ${what} reste en accès privé. Dirige le tunnel vers l'entrée cloud de palaia (port ${port} sur ` +
       "le serveur), qui le refuse.",
     unconfirmed: (what: string, reason: string) =>
       `palaia ne peut pas confirmer que ${what} reste en accès privé : ${reason}`,
@@ -606,9 +606,9 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     signinFound: (issuer: string) => `Dati di accesso trovati per ${issuer}.`,
     aiConnectionAnswers: "La connessione AI risponde e chiede di accedere.",
     gatewayAnswers: "I tuoi dispositivi raggiungono qui le credenziali di palaia e devono accedere.",
-    gatewayNotAnswering: (url: string, status: string) =>
+    gatewayNotAnswering: (url: string, status: string, port: string) =>
       `${url} ha risposto con HTTP ${status} invece di palaia. Punta il tunnel all'ingresso ` +
-      "cloud di palaia (porta 8422 sul server).",
+      `cloud di palaia (porta ${port} sul server).`,
     staysPrivate: (what: string) => `${sentence(what)} resta privata.`,
     redirected: (url: string, location: string) =>
       `${url} reindirizza a ${location} invece di rispondere, quindi l'indirizzo non porta ` +
@@ -627,16 +627,16 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "stesso indirizzo pubblico per entrambi.",
     noSignInRequest: (url: string, status: string) =>
       `${url} ha risposto con HTTP ${status} invece di chiedere all'app di AI di accedere.`,
-    exposed: (what: string) =>
+    exposed: (what: string, port: string, hubPort: string) =>
       `${sentence(what)} risponde a questo indirizzo pubblico. Punta il tunnel all'ingresso ` +
-      "cloud di palaia (porta 8422 sul server), non alla dashboard (porta 8420).",
+      `cloud di palaia (porta ${port} sul server), non alla dashboard (porta ${hubPort}).`,
     answerStatus: (status: string) => `HTTP ${status}`,
     answerRedirect: (status: string, location: string) =>
       `HTTP ${status} (un reindirizzamento a ${location})`,
     answerSignIn: (status: string) => `HTTP ${status} (una richiesta di accesso)`,
-    notRefused: (url: string, answer: string, what: string) =>
+    notRefused: (url: string, answer: string, what: string, port: string) =>
       `${url} ha risposto con ${answer} invece di rifiutare, quindi palaia non può confermare ` +
-      `che ${what} resti privata. Punta il tunnel all'ingresso cloud di palaia (porta 8422 sul ` +
+      `che ${what} resti privata. Punta il tunnel all'ingresso cloud di palaia (porta ${port} sul ` +
       "server), che lo rifiuta.",
     unconfirmed: (what: string, reason: string) =>
       `palaia non può confermare che ${what} resti privata: ${reason}`,

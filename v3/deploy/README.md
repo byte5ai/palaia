@@ -78,10 +78,13 @@ read it, then `bash install.sh` (issue #400):
 curl -fsSL https://get.palaia.ai/docker | bash
 ```
 
-For a second palaia on the same computer, give it a name, a volume and two
+For a second palaia on the same computer, give it a name, a volume and three
 free ports of its own, for example
-`curl -fsSL https://get.palaia.ai/docker | PALAIA_CONTAINER_NAME=palaia2 PALAIA_VOLUME=palaia2_home PALAIA_INSTALL_PORT=8430 PALAIA_CLOUD_PORT=8432 bash`
-with Docker Desktop. There the script checks both ports before it starts anything.
+`curl -fsSL https://get.palaia.ai/docker | PALAIA_CONTAINER_NAME=palaia2 PALAIA_VOLUME=palaia2_home PALAIA_INSTALL_PORT=8430 PALAIA_HUB_PORT=8431 PALAIA_CLOUD_PORT=8432 bash`.
+`PALAIA_HUB_PORT` is the hub's internal port. It matters on Linux, where
+palaia uses the computer's own network. With Docker Desktop it stays inside
+the container, and the script checks the other two ports before it starts
+anything.
 
 ## Cloud-init (rented servers)
 

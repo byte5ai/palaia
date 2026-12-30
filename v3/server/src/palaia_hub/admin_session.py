@@ -74,7 +74,6 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
-from secrets import compare_digest
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Request
@@ -83,7 +82,7 @@ from starlette.responses import Response
 
 from .i18n import Text, define_messages
 from .oauth.keys import OAUTH_DIR_NAME
-from .oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+from .oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, csrf_matches
 from .oauth.store import DATABASE_FILE
 from .security.cookies import request_cookies
 
@@ -428,16 +427,14 @@ class AdminSessionMiddleware:
 
 
 def _csrf_ok(scope: Scope, cookies: dict[str, str]) -> bool:
-    """Double-submit check: the header must equal the cookie, both non-empty."""
+    """Double-submit check: the header must hold the cookie's token."""
     header = ""
     for name, value in scope.get("headers", []):
         if name.decode("latin-1").lower() == CSRF_HEADER:
             header = value.decode("latin-1")
             break
     cookie = cookies.get(CSRF_COOKIE, "")
-    if not header or not cookie:
-        return False
-    return compare_digest(header, cookie)
+    return csrf_matches(header, cookie)
 
 
 def session_owner(scope: Mapping[str, Any]) -> str | None:

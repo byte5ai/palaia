@@ -86,6 +86,16 @@ def test_a_docker_desktop_start_without_the_cloud_port_is_told(
         assert "-v palaia_home:/data" in start
 
 
+@pytest.mark.parametrize(("env", "port"), [(None, 8422), ("8432", 8432)])
+def test_setup_names_the_port_a_tunnel_points_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: str | None, port: int
+) -> None:
+    monkeypatch.delenv("PALAIA_CLOUD_HOST_PORT", raising=False)
+    if env is not None:
+        monkeypatch.setenv("PALAIA_CLOUD_HOST_PORT", env)
+    assert _client(tmp_path).get("/api/setup").json()["cloud_port"] == port
+
+
 def test_a_hub_installed_before_setup_json_existed_counts_as_set_up(tmp_path: Path) -> None:
     """Updating must never send an existing owner back into the wizard."""
     _vault(tmp_path)

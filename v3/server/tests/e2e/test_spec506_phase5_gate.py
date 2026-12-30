@@ -128,7 +128,7 @@ def _admin_client(base_url: str) -> httpx.Client:
     a real dashboard tab does after the owner signs in."""
     client = httpx.Client(base_url=base_url, timeout=10.0)
     _csrf_and_sign_in(client, base_url)
-    client.headers["X-Palaia-CSRF"] = client.cookies["palaia_oauth_csrf"]
+    client.headers["X-Palaia-CSRF"] = client.cookies["palaia_http_csrf"]
     return client
 
 
@@ -201,7 +201,7 @@ def _approve_consent(client: httpx.Client, base_url: str, page: httpx.Response) 
             r'<input type="hidden" name="([^"]+)" value="([^"]*)">', page.text
         )
     }
-    fields["csrf_token"] = client.cookies["palaia_oauth_csrf"]
+    fields["csrf_token"] = client.cookies["palaia_http_csrf"]
     fields["decision"] = "allow"
     return client.post(f"{base_url}/oauth/authorize", data=fields)
 
@@ -220,7 +220,7 @@ def _csrf_and_sign_in(client: httpx.Client, base_url: str) -> None:
         },
     )
     assert signed_in.status_code == 303, signed_in.text
-    assert "palaia_oauth_session" in client.cookies
+    assert "palaia_http_session" in client.cookies
 
 
 def _challenge_for(verifier: str) -> str:

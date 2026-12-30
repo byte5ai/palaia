@@ -42,6 +42,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from ..i18n import current_locale, define_messages
+from ..security.cookie_names import is_https
 from ..security.headers import OAUTH_PAGE_CSP, oauth_page_csp
 from .errors import OAuthError
 from .login import (
@@ -49,9 +50,13 @@ from .login import (
     CSRF_FIELD,
     CSRF_HEADER,
     IDP_NONCE_COOKIE,
+    KNOWN_BROWSER_COOKIE,
+    KNOWN_BROWSER_TTL_SECONDS,
     LOGIN_CSRF_COOKIE,
     LOGIN_CSRF_TTL_SECONDS,
     SESSION_COOKIE,
+    csrf_matches,
+    known_browser_cookie,
     login_csrf_token,
     new_csrf_token,
 )
@@ -494,8 +499,7 @@ def request_is_https(request: Request) -> bool:
     sign-in into a loop. Behind the packaged nginx (and any TLS-terminating
     tunnel or proxy) the scheme arrives as ``X-Forwarded-Proto``.
     """
-    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
-    return forwarded == "https" or request.url.scheme == "https"
+    return is_https(request.scope)
 
 
 def _set_cookie(
@@ -804,7 +808,11 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             username = str(form.get("username", "") or "")
             password = str(form.get("password", "") or "")
             try:
-                session, expires_at = await asyncio.to_thread(server.sign_in, username, password)
+                browser = request.cookies.get(KNOWN_BROWSER_COOKIE, "")
+                session, expires_at = await asyncio.to_thread(
+                    server.sign_in, username, password, browser=browser
+                )
+                known = await asyncio.to_thread(known_browser_cookie, server.store, browser)
             except OAuthError as exc:
                 return _login_failure(
                     next_url,
@@ -815,12 +823,22 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             target = next_url if _is_safe_next(next_url) else "/"
             # The form's own cookie stays, so a sign-in form still open in
             # another tab keeps working (issue #1444).
-            return _start_session(
+            secure = request_is_https(request)
+            response = _start_session(
                 target,
                 session=session,
                 max_age=max(0, expires_at - server.now()),
-                secure=request_is_https(request),
+                secure=secure,
             )
+            if known is not None:
+                _set_cookie(
+                    response,
+                    KNOWN_BROWSER_COOKIE,
+                    known,
+                    secure=secure,
+                    max_age=KNOWN_BROWSER_TTL_SECONDS,
+                )
+            return response
 
     # ------------------------------------------------------------- idp (204)
 
@@ -895,7 +913,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         submitted = request.headers.get(CSRF_HEADER, "")
         if not submitted and "form" in request.headers.get("content-type", ""):
             submitted = str(dict(await request.form()).get(CSRF_FIELD, "") or "")
-        if not cookie_csrf or not submitted or not compare_digest(submitted, cookie_csrf):
+        if not csrf_matches(submitted, cookie_csrf):
             return JSONResponse(
                 {"detail": _T("sign_out_unconfirmed")},
                 status_code=403,

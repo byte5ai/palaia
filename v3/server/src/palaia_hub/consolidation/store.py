@@ -8,6 +8,9 @@
 - **undo_steps** — how far an undo that was not finished got with each note
   (:class:`UndoStep`), so the next start finishes it. A table of its own: an
   earlier version, which does not know it, still reads the journal.
+- **links_before** — which notes the links of a note led to before a change,
+  so an undo can point them to where those are now. A table of its own for
+  the same reason.
 - **run_left** — the groups one run left as they were, with the reason: a
   part of the journal, for the person who reads it.
 - **left** — groups the model left alone or whose plan failed a check, by
@@ -82,6 +85,13 @@ CREATE TABLE IF NOT EXISTS undo_steps (
     path TEXT NOT NULL,
     checksum TEXT NOT NULL,
     done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, idx, permalink)
+);
+CREATE TABLE IF NOT EXISTS links_before (
+    run_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    permalink TEXT NOT NULL,
+    links TEXT NOT NULL,
     PRIMARY KEY (run_id, idx, permalink)
 );
 CREATE TABLE IF NOT EXISTS run_left (
@@ -329,8 +339,23 @@ class ConsolidationStore:
 
     # --------------------------------------------------------------- changes
 
-    def add_change(self, vault: str, change: ChangeRecord) -> None:
+    def add_change(
+        self,
+        vault: str,
+        change: ChangeRecord,
+        *,
+        links: Mapping[str, Mapping[str, str]] | None = None,
+    ) -> None:
+        """Journal a change. ``links``: per note it touches, where its links
+        led before (:meth:`~palaia_hub.vault.VaultEngine.links_by_path`)."""
         with self._lock:
+            self._conn.executemany(
+                "INSERT INTO links_before (run_id, idx, permalink, links) VALUES (?, ?, ?, ?)",
+                [
+                    (change.run_id, change.index, permalink, json.dumps(dict(found)))
+                    for permalink, found in (links or {}).items()
+                ],
+            )
             self._conn.execute(
                 "INSERT INTO changes (run_id, idx, data, undone_at, pending, summary_text) "
                 "VALUES (?, ?, ?, NULL, ?, ?)",
@@ -418,6 +443,16 @@ class ConsolidationStore:
                 (run_id, index, permalink, step.path, step.checksum, int(step.done)),
             )
             self._conn.commit()
+
+    def links_before(self, run_id: str, index: int, permalink: str) -> dict[str, str] | None:
+        """Where the links of a note led before a change, ``None`` when an
+        earlier palaia journaled the change without that."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT links FROM links_before WHERE run_id = ? AND idx = ? AND permalink = ?",
+                (run_id, index, permalink),
+            ).fetchone()
+        return None if row is None else json.loads(row["links"])
 
     def undo_steps(self, run_id: str, index: int) -> dict[str, UndoStep]:
         """``{permalink: step}`` of an unfinished undo of the change."""

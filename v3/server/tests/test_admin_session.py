@@ -488,7 +488,7 @@ def test_open_mode_public_bind_sign_in_and_one_admin_call(tmp_path: Path) -> Non
 
             # And the sign-in flow left the dashboard the CSRF token it needs
             # — readable by script on purpose (deliverable #3).
-            csrf = client.cookies[CSRF_COOKIE]
+            csrf = client.cookies["palaia_http_csrf"]
             assert csrf
             assert client.get("/api/vaults").status_code == 200
             created = client.post("/api/vaults", json={"key": "work"}, headers={CSRF_HEADER: csrf})

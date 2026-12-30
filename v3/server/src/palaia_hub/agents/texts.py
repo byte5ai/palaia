@@ -158,6 +158,9 @@ _EN = {
     "msg_no_agent": (
         "The agent {name} does not exist any more. Choose another recipient in the rule."
     ),
+    "being_deleted": "{name} is being deleted right now, so it starts no run.",
+    "msg_stopped": "The agent {name} was stopped before it answered this message.",
+    "chat_stopped": "{name} was stopped before it could answer. Please send your message again.",
     "msg_off": "The agent {name} is off. Switch it on under Agents.",
     "chat_off": "{name} is switched off right now.",
     "msg_full": "The agent {name} has too many runs waiting.",
@@ -338,6 +341,12 @@ _DE = {
     "msg_no_agent": (
         "Den Agenten {name} gibt es nicht mehr. Wähl in der Regel einen anderen Empfänger."
     ),
+    "being_deleted": "{name} wird gerade gelöscht und startet deshalb keinen Lauf.",
+    "msg_stopped": "Der Agent {name} wurde angehalten, bevor er diese Nachricht beantwortet hat.",
+    "chat_stopped": (
+        "{name} wurde angehalten und konnte nicht antworten. "
+        "Bitte schick deine Nachricht noch einmal."
+    ),
     "msg_off": "Der Agent {name} ist aus. Schalte ihn unter Agenten ein.",
     "chat_off": "{name} ist gerade ausgeschaltet.",
     "msg_full": "Beim Agenten {name} warten schon zu viele Läufe.",
@@ -511,6 +520,9 @@ _ES = {
     ),
     "chat_name_one": "Varios agentes comparten este chat. Nombra a uno en tu mensaje: {names}",
     "msg_no_agent": "El agente {name} ya no existe. Elige otro destinatario en la regla.",
+    "being_deleted": "{name} se está eliminando ahora mismo, así que no inicia ninguna ejecución.",
+    "msg_stopped": "El agente {name} se detuvo antes de responder a este mensaje.",
+    "chat_stopped": "{name} se detuvo antes de poder responder. Envía tu mensaje otra vez.",
     "msg_off": "El agente {name} está desactivado. Actívalo en Agentes.",
     "chat_off": "{name} está desactivado ahora mismo.",
     "msg_full": "El agente {name} tiene demasiadas ejecuciones en espera.",
@@ -683,6 +695,11 @@ _FR = {
     ),
     "chat_name_one": "Plusieurs agents partagent ce chat. Nommes-en un dans ton message : {names}",
     "msg_no_agent": "L'agent {name} n'existe plus. Choisis un autre destinataire dans la règle.",
+    "being_deleted": "{name} est en cours de suppression et ne lance donc aucune exécution.",
+    "msg_stopped": "L'agent {name} a été arrêté avant de répondre à ce message.",
+    "chat_stopped": (
+        "{name} a été arrêté avant de pouvoir répondre. Renvoie ton message, s'il te plaît."
+    ),
     "msg_off": "L'agent {name} est désactivé. Active-le sous Agents.",
     "chat_off": "{name} est désactivé en ce moment.",
     "msg_full": "L'agent {name} a trop d'exécutions en attente.",
@@ -855,6 +872,11 @@ _IT = {
     ),
     "chat_name_one": "Più agenti condividono questa chat. Nominane uno nel tuo messaggio: {names}",
     "msg_no_agent": "L'agente {name} non esiste più. Scegli un altro destinatario nella regola.",
+    "being_deleted": "{name} viene eliminato proprio ora, quindi non avvia nessuna esecuzione.",
+    "msg_stopped": "L'agente {name} è stato fermato prima di rispondere a questo messaggio.",
+    "chat_stopped": (
+        "{name} è stato fermato prima di poter rispondere. Invia di nuovo il messaggio."
+    ),
     "msg_off": "L'agente {name} è spento. Accendilo in Agenti.",
     "chat_off": "{name} è spento in questo momento.",
     "msg_full": "L'agente {name} ha troppe esecuzioni in attesa.",

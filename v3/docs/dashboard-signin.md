@@ -81,8 +81,16 @@ carry the double-submit token the sign-in flow set, in the
 - the sign-in form has a token of its own, `palaia_oauth_login_csrf`. All open
   sign-in pages of a browser share it and it lasts a year, so a page left open
   after an automatic sign-out still works;
+- `palaia_oauth_browser` marks a browser that signed in before. Wrong passwords
+  are counted for it alone, so nobody else can lock the owner out of it. It
+  signs nobody in, and a new password ends it;
 - the session cookie next to it stays `HttpOnly`, `SameSite=Lax`,
-  `Secure` whenever the issuer is https;
+  `Secure` whenever the request came over https;
+- over http these cookies are called `palaia_http_*` in the browser
+  (`palaia_hub.security.cookie_names`). A browser keeps one cookie jar per host
+  name and lets no http page replace a `Secure` cookie, so a palaia opened both
+  ways needs one set for each. The dashboard sends the token of both in
+  `X-Palaia-CSRF`, separated by a comma, and one of them has to match;
 - the header and the cookie must match (constant-time compare), and both
   must be present — a session with no token cannot be waved through;
 - `GET`/`HEAD`/`OPTIONS` need no token: they change nothing, and

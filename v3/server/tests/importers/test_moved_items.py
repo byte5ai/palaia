@@ -102,9 +102,9 @@ async def test_two_notes_that_say_the_same_both_come_in(service: ImportService) 
     ]
 
 
-def _enex(created: str = "", tag: str = "") -> str:
+def _enex(created: str = "", *tags: str) -> str:
     created = f"<created>{created}</created>" if created else ""
-    tag = f"<tag>{tag}</tag>" if tag else ""
+    tag = "".join(f"<tag>{tag}</tag>" for tag in tags if tag)
     return (
         '<?xml version="1.0" encoding="UTF-8"?><en-export><note><title>Meeting</title>'
         "<content><![CDATA[<en-note><div>Same text.</div></en-note>]]></content>"
@@ -142,6 +142,30 @@ async def test_time_and_tags_tell_notes_that_say_the_same_apart(
         # Named in the report, with the note it may be.
         assert item.detail.startswith("possible duplicate: 'imported/evernote/")
         assert reason_kind(item.detail) == "duplicate"
+
+
+@pytest.mark.parametrize(
+    ("created", "tags", "outcome"),
+    [
+        (JANUARY, ["trip", "work", "mine"], "already-imported"),
+        (JANUARY, ["trip"], "already-imported"),
+        (JANUARY, ["mine"], "created"),
+        # Nothing but the tags, which say neither: named, not written twice.
+        ("", ["trip", "work", "mine"], "skipped"),
+    ],
+)
+async def test_a_note_tagged_in_palaia_since_is_not_imported_again(
+    service: ImportService, created: str, tags: list[str], outcome: str
+) -> None:
+    text = _enex(created, "trip", "work")
+    first = await _run(service, "evernote", {"2024.enex": text}, day=None)
+    engine = await service._engine_for("work")
+    note = await engine.read_note(first.items[0].permalink or "")
+    await engine.edit_note(
+        first.items[0].permalink or "", frontmatter={"tags": tags}, expected_checksum=note.checksum
+    )
+    report = await _run(service, "evernote", {"2025.enex": text}, day=None)
+    assert [item.outcome for item in report.items] == [outcome]
 
 
 async def test_the_time_of_a_file_only_ever_confirms(service: ImportService) -> None:
