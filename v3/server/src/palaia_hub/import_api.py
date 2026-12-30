@@ -29,6 +29,9 @@ registry, :func:`palaia_hub.app.create_app`):
 * ``POST /api/vaults/{vault}/import/live`` — a new job that reads such a
   server instead of a file: ``{source, server}``. Its preview reads the
   whole service first (``staged`` turns true), then maps it.
+* ``PUT /api/import/jobs/{id}/access-key`` — another access key for a job
+  whose service refused the one it had (issue #1340): ``{access_key}``. The
+  next preview goes on where the last one stopped.
 * ``GET /api/vaults/{vault}/import/jobs`` — the memory's jobs, newest first.
 * ``PUT /api/import/jobs/{id}/upload?offset=N`` — one chunk of the file
   (``application/octet-stream``, at most 8 MB). A chunk that does not start
@@ -155,6 +158,12 @@ class LiveImportIn(BaseModel):
     access_key: SecretStr = Field(default=SecretStr(""), max_length=10_000)
 
 
+class AccessKeyIn(BaseModel):
+    """Another access key for an import that still reads its service."""
+
+    access_key: SecretStr = Field(max_length=10_000)
+
+
 class ImportSourcesOut(BaseModel):
     """What the import screen offers: every source by name and label, the
     largest import in bytes (the free disk space is checked on top) and the
@@ -197,6 +206,8 @@ class ImportJobOut(BaseModel):
     #: since the epoch (``None``: none was sent).
     upload_last_modified: int | None = None
     staged: bool
+    #: It reads its service with an access key (never returned).
+    keyed: bool = False
     #: Every file of the upload is staged, so its source may still change.
     staged_all: bool = False
     staged_files: int
@@ -398,6 +409,14 @@ def build_import_router(
         except live_errors as exc:
             raise http_error(exc) from exc
         return ImportJobOut.of(job)
+
+    @router.put("/api/import/jobs/{job_id}/access-key", response_model=ImportJobOut)
+    async def set_access_key(job_id: str, body: AccessKeyIn) -> ImportJobOut:
+        try:
+            key = body.access_key.get_secret_value().strip()
+            return ImportJobOut.of(await jobs.set_access_key(job_id, key))
+        except live_errors as exc:
+            raise http_error(exc) from exc
 
     @router.get("/api/vaults/{vault_key}/import/jobs", response_model=list[ImportJobOut])
     async def list_jobs(vault_key: str) -> list[ImportJobOut]:

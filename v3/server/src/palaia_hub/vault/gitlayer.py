@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import frontmatter as fm
 from .errors import GitError
 from .models import TRAILER_PREFIX, Attribution, CommitInfo
 
@@ -49,6 +50,9 @@ _RECORD = "\x1e"
 #: characters of git's basic regular expressions).
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 _LOG_FORMAT = _UNIT.join(["%H", "%an", "%ae", "%aI", "%s", "%b"]) + _RECORD
+#: The same with the record mark in front and a last field for what
+#: ``--name-status`` adds after the message.
+_PATH_LOG_FORMAT = _RECORD + _UNIT.join(["%H", "%an", "%ae", "%aI", "%s", "%b", ""])
 
 _COMMITTER_NAME = "palaia"
 _COMMITTER_EMAIL = "hub@palaia.local"
@@ -335,14 +339,151 @@ class GitRepo:
         return result.stdout.strip()
 
     def log(self, path: str | None = None, *, limit: int = 50) -> list[CommitInfo]:
-        """Return the history of the vault, or of one path (following moves)."""
-        args = ["log", f"--max-count={limit}", f"--format={_LOG_FORMAT}"]
+        """Return the history of the vault, or of the note at one path.
+
+        A note's history follows its moves by its identity, not with git's
+        ``--follow``: that takes any file similar enough for the origin of a
+        new one, so a note made from the same template brought the history of
+        another note along (issue #1369).
+        """
         if path is not None:
-            args.extend(["--follow", "--", path])
+            return self._note_log(path, limit)
+        args = ["log", f"--max-count={limit}", f"--format={_LOG_FORMAT}"]
         result = self._run(args, check=False, read_only=True)
         if result.returncode != 0:
             return []
         return _parse_log(result.stdout)
+
+    def _note_log(self, path: str, limit: int) -> list[CommitInfo]:
+        commits: list[CommitInfo] = []
+        start = "HEAD"
+        while len(commits) < limit:
+            entries = self._path_log(path, start, limit - len(commits))
+            moved_from: str | None = None
+            for position, (commit, added) in enumerate(entries):
+                commits.append(commit)
+                if not added or len(commits) >= limit:
+                    continue
+                # The note came to this path here: moved from another one,
+                # brought back after it was deleted, or new.
+                moved_from = self._moved_from(path, commit.sha)
+                if moved_from is not None:
+                    path, start = moved_from, f"{commit.sha}^"
+                    break
+                if position + 1 < len(entries) and not self._came_back(path, commit.sha):
+                    return commits
+            if moved_from is None:
+                break
+        return commits
+
+    def _path_log(self, path: str, start: str, limit: int) -> list[tuple[CommitInfo, bool]]:
+        """The commits up to ``start`` that changed ``path``, newest first,
+        each with whether it added the file."""
+        result = self._run(
+            [
+                "log",
+                f"--max-count={limit}",
+                "--no-renames",
+                "--name-status",
+                f"--format={_PATH_LOG_FORMAT}",
+                start,
+                "--",
+                path,
+            ],
+            check=False,
+            read_only=True,
+        )
+        if result.returncode != 0:
+            return []
+        entries: list[tuple[CommitInfo, bool]] = []
+        for record in result.stdout.split(_RECORD):
+            head, _, changed = record.rpartition(_UNIT)
+            for commit in _parse_log(head):
+                entries.append((commit, changed.lstrip().startswith("A\t")))
+        return entries
+
+    def _moved_from(self, path: str, sha: str) -> str | None:
+        """The path the note that ``sha`` added at ``path`` had before.
+
+        A move removes one file and adds another in the same commit, also one
+        made outside palaia, which the next sweep commits as a whole. Which of
+        the removed files it was is told by the note itself.
+        """
+        result = self._run(
+            [
+                "diff-tree",
+                "-r",
+                "--no-commit-id",
+                "--no-renames",
+                "--diff-filter=D",
+                "--raw",
+                "--no-abbrev",
+                "-z",
+                sha,
+            ],
+            check=False,
+            read_only=True,
+        )
+        if result.returncode != 0:
+            return None
+        fields = result.stdout.split("\0")
+        removed = [
+            (gone, info.split()[2])
+            for info, gone in zip(fields[::2], fields[1::2], strict=False)
+            if gone.endswith(".md")
+        ]
+        if not removed:
+            return None
+        # A file that kept its name is the likelier one among equals.
+        name = path.rsplit("/", 1)[-1]
+        removed.sort(key=lambda item: item[0].rsplit("/", 1)[-1] != name)
+        blobs = self._contents([f"{sha}:{path}", *(blob for _, blob in removed)])
+        current = blobs[0]
+        if current is None:
+            return None
+        for (gone, _), before in zip(removed, blobs[1:], strict=True):
+            if before is not None and _same_note(before, current):
+                return gone
+        return None
+
+    def _came_back(self, path: str, sha: str) -> bool:
+        """Whether the note ``sha`` added at ``path`` is the one that was
+        there before, and not another one under the same file name."""
+        last = self._run(
+            ["rev-list", "--max-count=1", "--diff-filter=d", f"{sha}^", "--", path],
+            check=False,
+            read_only=True,
+        ).stdout.strip()
+        if not last:
+            return False
+        before, current = self._contents([f"{last}:{path}", f"{sha}:{path}"])
+        if before is None or current is None:
+            return False
+        # Without a permalink, the path is what identifies a note.
+        return _same_note(before, current) or not (_permalink(before) or _permalink(current))
+
+    def _contents(self, objects: Sequence[str]) -> list[bytes | None]:
+        """The bytes of each object, in one git call. ``None``: not there."""
+        result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "-C", str(self.root), "cat-file", "--batch"],
+            input="".join(f"{name}\n" for name in objects).encode("utf-8"),
+            capture_output=True,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
+            check=False,
+        )
+        found: list[bytes | None] = []
+        output, position = result.stdout, 0
+        for _ in objects:
+            end = output.find(b"\n", position)
+            header = output[position:end].split() if end >= 0 else []
+            if len(header) != 3 or header[1] != b"blob":
+                found.append(None)
+                position = end + 1 if end >= 0 else len(output)
+                continue
+            size = int(header[2])
+            found.append(output[end + 1 : end + 1 + size])
+            position = end + 1 + size + 1
+        return found
 
     def path_in_history(self, path: str) -> bool:
         """True when any commit reachable from HEAD ever touched ``path``.
@@ -451,6 +592,26 @@ class GitRepo:
             if entry.is_file():
                 total += entry.stat().st_size
         return total
+
+
+def _same_note(before: bytes, after: bytes) -> bool:
+    """Whether two versions of a file are the same note: the permalink stays
+    through every move and edit, and a rename keeps the old one as an alias
+    (format spec §3.1, §4.2). A note without one yet has only its text."""
+    if before == after:
+        return True
+    permalink = _permalink(before)
+    if not permalink:
+        return False
+    if permalink == _permalink(after):
+        return True
+    fields = fm.parse(after.decode("utf-8", errors="replace")).frontmatter
+    return permalink in fm.string_list(fields.get("aliases"))
+
+
+def _permalink(data: bytes) -> str | None:
+    fields = fm.parse(data.decode("utf-8", errors="replace")).frontmatter
+    return fm.string_value(fields, "permalink")[0] or None
 
 
 def _dir_size(path: Path) -> int:

@@ -170,6 +170,10 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "and signs in to it in the browser, and reading it can outlast a tool call. The "
         "migration guide sends the user to Memories > Import for it."
     ),
+    ("PUT", "/api/import/jobs/{job_id}/access-key"): (
+        "Replaces the access key of an import that reads a service (issue #1340): a secret, "
+        "which stays out of MCP, so only the owner types it."
+    ),
     ("DELETE", "/api/import/jobs/{job_id}"): (
         "Cancels an import job the dashboard prepared but did not start; "
         "palaia_memory_import starts the job its own preview prepared, and one the user "

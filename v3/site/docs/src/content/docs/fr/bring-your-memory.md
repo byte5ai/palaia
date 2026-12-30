@@ -5,8 +5,8 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "a02b800757"
-  four-ways-in: "188667febc"
+  what-you-can-count-on: "7a2437a1c5"
+  four-ways-in: "c95f0c73ec"
   every-source: "82fd4c14db"
 ---
 
@@ -61,6 +61,8 @@ n'as donc pas besoin de connaître les détails ci-dessous.
   outil. Quand l'outil donne à chaque élément son propre identifiant (une
   page Notion, une mémoire Mem0, une entrée de palaia v2), palaia le
   reconnaît même après que tu l'as renommé ou déplacé, et les liens vers lui mènent à la note qu'il a déjà.
+  Une note sans identifiant (un fichier Markdown, une note Evernote) est
+  reconnue après un déplacement tant que son titre et son texte sont les mêmes.
   Un élément dont le texte a changé n'est jamais importé une deuxième fois :
   l'aperçu indique la note à mettre à jour à la main (pour un élément arrivé
   avec un palaia plus ancien, ou dont l'entrée sous **À ranger** a déjà été
@@ -107,6 +109,9 @@ Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
   Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory et Zep demandent à la
   place une clé d'accès, que tu crées dans l'outil et saisis à côté de son
   adresse. Si palaia ne peut pas tout lire, il n'importe rien et dit pourquoi.
+  Si la clé ou ta connexion expire en cours de route, saisis une nouvelle clé
+  ou reconnecte-toi dans la journée qui suit : palaia reprend là où il s'est
+  arrêté.
   Tant que palaia lit encore, tu peux annuler : ce qui a été lu jusque-là et la
   clé d'accès sont supprimés. Ton hub
   doit pouvoir atteindre l'adresse ; un outil qui ne tourne que sur ton

@@ -170,6 +170,9 @@ export const importMessages = defineMessages("importMemories", {
     lastTried: (when: string) => `Last tried: ${when}`,
     interrupted: "palaia was interrupted. Nothing was imported.",
     readAgain: "Read again",
+    newKeyLabel: "New access key",
+    newKeyHint:
+      "Enter one for the same account if the old one no longer works. palaia goes on where it stopped.",
     tryAgain: "Try again",
     newNotes: (n: string, one: boolean) => (one ? "1 new note" : `${n} new notes`),
     nothingNew: "Nothing new",
@@ -301,6 +304,9 @@ export const importMessages = defineMessages("importMemories", {
     lastTried: (when: string) => `Letzter Versuch: ${when}`,
     interrupted: "palaia wurde unterbrochen. Es wurde nichts importiert.",
     readAgain: "Noch einmal lesen",
+    newKeyLabel: "Neuer Zugangsschlüssel",
+    newKeyHint:
+      "Gib einen für dasselbe Konto ein, wenn der alte nicht mehr gilt. palaia macht dort weiter, wo es aufgehört hat.",
     tryAgain: "Noch einmal versuchen",
     newNotes: (n: string, one: boolean) => (one ? "1 neue Notiz" : `${n} neue Notizen`),
     nothingNew: "Nichts Neues",
@@ -432,6 +438,9 @@ export const importMessages = defineMessages("importMemories", {
     lastTried: (when: string) => `Último intento: ${when}`,
     interrupted: "palaia se interrumpió. No se importó nada.",
     readAgain: "Leer de nuevo",
+    newKeyLabel: "Nueva clave de acceso",
+    newKeyHint:
+      "Introduce una de la misma cuenta si la anterior ya no sirve. palaia continúa donde se quedó.",
     tryAgain: "Intentar de nuevo",
     newNotes: (n: string, one: boolean) => (one ? "1 nota nueva" : `${n} notas nuevas`),
     nothingNew: "Nada nuevo",
@@ -563,6 +572,9 @@ export const importMessages = defineMessages("importMemories", {
     lastTried: (when: string) => `Dernier essai : ${when}`,
     interrupted: "palaia a été interrompu. Rien n'a été importé.",
     readAgain: "Relire",
+    newKeyLabel: "Nouvelle clé d'accès",
+    newKeyHint:
+      "Saisis-en une du même compte si l'ancienne ne marche plus. palaia reprend là où il s'est arrêté.",
     tryAgain: "Réessayer",
     newNotes: (n: string, one: boolean) => (one ? "1 nouvelle note" : `${n} nouvelles notes`),
     nothingNew: "Rien de nouveau",
@@ -694,6 +706,9 @@ export const importMessages = defineMessages("importMemories", {
     lastTried: (when: string) => `Ultimo tentativo: ${when}`,
     interrupted: "palaia è stato interrotto. Non è stato importato nulla.",
     readAgain: "Leggi di nuovo",
+    newKeyLabel: "Nuova chiave di accesso",
+    newKeyHint:
+      "Inseriscine una dello stesso account se quella vecchia non funziona più. palaia riprende da dove si è fermato.",
     tryAgain: "Riprova",
     newNotes: (n: string, one: boolean) => (one ? "1 nota nuova" : `${n} note nuove`),
     nothingNew: "Niente di nuovo",

@@ -212,6 +212,8 @@ export interface ImportJob {
   /** The file's `File.lastModified` the job was created with (issue 957). */
   upload_last_modified: number | null;
   staged: boolean;
+  /** A service is read with an access key (which never comes back). */
+  keyed?: boolean;
   /** Every file of the upload is staged, so its source may still change. */
   staged_all: boolean;
   staged_files: number;
@@ -294,6 +296,12 @@ export interface NoteSummary {
   capture_id: string;
 }
 
+/** A note of a list. Two files can carry the same permalink (a copy made in
+ * an editor), so the path is what tells them apart. */
+export interface ListedNote extends NoteSummary {
+  path: string;
+}
+
 export interface NoteRecord extends NoteSummary {
   body: string;
   created: string;
@@ -304,6 +312,9 @@ export interface SearchHit {
   title: string;
   snippet: string;
   score: number;
+  path: string;
+  /** How it was found: by its words, by its meaning, or by both. */
+  matched: ("text" | "meaning")[];
 }
 
 export interface CommitSummary {
@@ -2694,16 +2705,22 @@ export const api = {
    * repeat its name. */
   resetVault: (vaultKey: string, confirm: string) =>
     postJson<VaultSummary>(`/api/vaults/${seg(vaultKey)}/reset`, { confirm }),
+  /** Each note by its permalink or, to mean exactly one file, by its path.
+   * `not_deleted`: their files could not be deleted. */
   deleteNotes: (vaultKey: string, permalinks: string[]) =>
-    postJson<{ deleted: number }>(`/api/vaults/${seg(vaultKey)}/notes/delete`, { permalinks }),
-  /** `not_moved`: the folder already has a file of that name. */
+    postJson<{ deleted: number; not_deleted: string[] }>(
+      `/api/vaults/${seg(vaultKey)}/notes/delete`,
+      { permalinks },
+    ),
+  /** `not_moved`: the folder already has a file of that name, or theirs is
+   * gone or cannot be moved. */
   moveNotes: (vaultKey: string, permalinks: string[], folder: string) =>
     postJson<{ moved: number; not_moved: string[] }>(`/api/vaults/${seg(vaultKey)}/notes/move`, {
       permalinks,
       folder,
     }),
   listNotes: (vaultKey: string, folder = "") =>
-    getJson<NoteSummary[]>(
+    getJson<ListedNote[]>(
       `/api/vaults/${seg(vaultKey)}/notes${queryString({ folder })}`,
     ),
   readNote: (vaultKey: string, permalink: string) =>
@@ -2769,6 +2786,10 @@ export const api = {
     body: { source: string } & LiveFrom,
   ) =>
     postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/live`, body),
+  /** Issue 1340: another access key for an import that still reads its
+   * service; its next preview goes on where the last one stopped. */
+  replaceImportKey: (jobId: string, access_key: string) =>
+    putJson<ImportJob>(`/api/import/jobs/${seg(jobId)}/access-key`, { access_key }),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */
   uploadImportChunk: (jobId: string, offset: number, chunk: Blob) =>

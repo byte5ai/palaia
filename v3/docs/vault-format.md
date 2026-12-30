@@ -341,6 +341,9 @@ embed         = "!" wikilink ;            (* ![[Note]], ![[Note#^rate]], ![[Note
   embed with the current source content. On disk the reference stays a
   reference — no propagation machinery, no stale copies. Obsidian renders the
   same embeds natively, so humans see the live value too.
+- An embed of an attachment (`![[foto.png]]`) renders as `[image: foto.png]`,
+  or `audio`, `video`, `file` for the other kinds, without a warning. The
+  doctor reports a `dangling-link` when no file of the vault has that name.
 - Failure semantics (conformance-tested): missing target → the literal marker
   `⟦missing: <target>⟧` in resolved output plus warning `embed-missing`;
   cycle → resolution stops at the repeated node with `⟦cycle: <chain>⟧` plus

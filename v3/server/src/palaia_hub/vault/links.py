@@ -22,6 +22,9 @@ from dataclasses import dataclass
 
 _LINK_RE = re.compile(r"(?P<embed>!)?\[\[(?P<inner>[^\[\]\n]*)\]\]")
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<fence>`{3,}|~{3,})")
+_PATH_TARGET_RE = re.compile(
+    r"(?P<before>(?:memory://)?/?)(?P<path>.*?)(?P<after>(?:\.md)?\\?)", re.IGNORECASE | re.DOTALL
+)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 
 
@@ -103,6 +106,44 @@ def iter_links(text: str) -> Iterator[WikiLink]:
                 end=offset + match.end(),
                 escaped=escaped,
             )
+
+
+#: What a link to a file that is no note shows, by the file's ending: the
+#: files Obsidian shows in place.
+_ATTACHMENT_KINDS = {
+    **dict.fromkeys(
+        ("png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "bmp", "heic", "tif", "tiff"),
+        "image",
+    ),
+    **dict.fromkeys(("mp3", "wav", "m4a", "ogg", "oga", "opus", "flac", "3gp"), "audio"),
+    **dict.fromkeys(("mp4", "mov", "mkv", "webm", "ogv"), "video"),
+    **dict.fromkeys(("pdf", "canvas", "base"), "file"),
+}
+
+
+def attachment_kind(target: str) -> str | None:
+    """``image``, ``audio``, ``video`` or ``file`` for a link target that
+    names an attachment, ``None`` for one that names a note."""
+    _, dot, ending = target.strip().rpartition(".")
+    return _ATTACHMENT_KINDS.get(ending.lower()) if dot else None
+
+
+def path_forms(path: str) -> Iterator[str]:
+    """How a link can name the note at ``path`` by its path, lowercased and
+    without the suffix: ``a/b/c.md`` as ``a/b/c``, ``b/c`` and ``c``."""
+    parts = path.removesuffix(".md").lower().split("/")
+    for start in range(len(parts)):
+        yield "/".join(parts[start:])
+
+
+def split_path_target(target: str) -> tuple[str, str, str]:
+    """A link target as ``(before, path, after)``: what surrounds the path in
+    the author's spelling is a scheme or slash, and ``.md`` or the backslash
+    that a link inside a table has before its ``|``."""
+    match = _PATH_TARGET_RE.fullmatch(target)
+    if match is None:  # pragma: no cover - every part may be empty
+        return "", target, ""
+    return match.group("before"), match.group("path"), match.group("after")
 
 
 def rewrite_targets(text: str, resolve: Callable[[str], str | None]) -> tuple[str, int]:

@@ -5,7 +5,7 @@ Format spec §5.3: shared values are referenced, never copied. On disk
 whatever that block says *now*. There is no propagation machinery and no
 stale-copy problem, because nothing is ever copied.
 
-The three failure modes are content, not exceptions (§5.3, warn-first):
+What cannot be put in place is content, not exceptions (§5.3, warn-first):
 
 * missing target → ``⟦missing: <target>⟧`` plus an ``embed-missing`` warning
 * cycle → ``⟦cycle: A → B → A⟧`` plus an ``embed-cycle`` warning, resolution
@@ -15,6 +15,10 @@ The three failure modes are content, not exceptions (§5.3, warn-first):
   page in place, and imported Roam pages carry such embeds); a note
   embedding itself whole, or a block whose line embeds that same block, is
   a cycle.
+* attachment → ``[image: foto.png]`` (or ``audio``, ``video``, ``file``) and no
+  warning: a picture has no text to put in its place. Whether the file is in
+  the vault is the doctor's to say (``dangling-link``), which a ``read``
+  answers with as well.
 * too deep → ``⟦depth: <target>⟧``; the entry note's own embed is hop 1, hops
   1-8 resolve, hop 9 is capped. No warning code is defined for the cap
   (§9.1's closed list), so none is emitted.
@@ -36,7 +40,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from palaia_hub.vault.links import iter_links
+from palaia_hub.vault.links import attachment_kind, iter_links
 
 #: Hops that resolve. The entry note's own embed is hop 1 (§5.3), so a
 #: 10-note linear chain is the minimal structure that reaches the cap.
@@ -62,6 +66,11 @@ _HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})[ \t]+(?P<text>.*?)[ \t]*$")
 def missing_marker(target: str) -> str:
     """``⟦missing: <target>⟧`` — the literal a dangling reference renders as."""
     return f"{_MARKER_OPEN}missing: {target}{_MARKER_CLOSE}"
+
+
+def attachment_marker(kind: str, target: str) -> str:
+    """``[image: foto.png]`` — a file that is no note, named by its file name."""
+    return f"[{kind}: {target.strip().rpartition('/')[2]}]"
 
 
 def cycle_marker(chain: Sequence[str]) -> str:
@@ -264,6 +273,10 @@ def _expand(
             replacements.append((link.start, link.end, depth_marker(link.target)))
             continue
         target = source.resolve(link.target)
+        kind = attachment_kind(link.target) if target is None else None
+        if kind is not None:
+            replacements.append((link.start, link.end, attachment_marker(kind, link.target)))
+            continue
         if target is None:
             warnings.append(
                 ResolutionWarning(
@@ -336,6 +349,7 @@ __all__ = [
     "ResolutionWarning",
     "ResolvedText",
     "SourceNote",
+    "attachment_marker",
     "block_content",
     "cycle_marker",
     "depth_marker",

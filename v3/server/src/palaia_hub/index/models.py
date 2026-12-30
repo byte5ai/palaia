@@ -10,6 +10,7 @@ one observation line that matched instead of at a 300-line note.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Literal
@@ -24,6 +25,11 @@ HitKind = Literal["note", "observation", "relation"]
 
 #: Embedding lifecycle of one chunk.
 ChunkState = Literal["pending", "ready", "failed"]
+
+
+#: A word as the ``unicode61`` tokenizer sees it: a run of alphanumerics,
+#: underscore excluded (unicode61 treats it as a separator).
+WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def text_hash8(text: str) -> str:

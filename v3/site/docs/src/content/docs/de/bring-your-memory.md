@@ -5,8 +5,8 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "a02b800757"
-  four-ways-in: "188667febc"
+  what-you-can-count-on: "7a2437a1c5"
+  four-ways-in: "c95f0c73ec"
   every-source: "82fd4c14db"
 ---
 
@@ -59,7 +59,9 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   Tool etwas ergänzt hast. Wo das Tool jedem Eintrag eine eigene ID gibt
   (eine Notion-Seite, eine Mem0-Erinnerung, ein Eintrag aus palaia v2),
   erkennt palaia ihn auch, wenn du ihn umbenannt oder verschoben hast, und
-  Links darauf führen zu der Notiz, die es schon hat. Ein Eintrag, dessen
+  Links darauf führen zu der Notiz, die es schon hat. Eine Notiz ohne
+  eigene ID (eine Markdown-Datei, eine Evernote-Notiz) erkennt es nach einem
+  Umzug wieder, solange Titel und Text gleich sind. Ein Eintrag, dessen
   Text sich geändert hat, wird nie ein zweites Mal importiert: Die Vorschau
   nennt die Notiz, die du von Hand aktualisieren solltest (bei einem Eintrag, der mit einem früheren
   palaia hereinkam oder dessen Eintrag unter **Einzusortieren** schon
@@ -107,7 +109,9 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   genauso herein. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory und
   Zep brauchen statt einer Anmeldung einen Zugangsschlüssel, den du im Tool
   erstellst und neben der Adresse eingibst. Kann palaia nicht alles lesen,
-  importiert es nichts und sagt, warum. Solange palaia noch liest, kannst du
+  importiert es nichts und sagt, warum. Läuft der Schlüssel oder deine
+  Anmeldung unterwegs ab, gib innerhalb eines Tages einen neuen Schlüssel ein
+  oder melde dich neu an: palaia macht dort weiter, wo es aufgehört hat. Solange palaia noch liest, kannst du
   abbrechen: Was bis dahin gelesen ist und der Zugangsschlüssel werden
   entfernt. Dein Hub muss die Adresse erreichen;
   ein Tool, das nur auf deinem Rechner läuft, kommt auf einem der anderen

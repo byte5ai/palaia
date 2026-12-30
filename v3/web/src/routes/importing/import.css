@@ -38,6 +38,7 @@
 .import-stage__meta { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; max-width: 560px; min-height: var(--type-secondary-lh); }
 .import-stage__now { width: 100%; max-width: 560px; padding-top: var(--space-4); border-top: 1px solid var(--border);
   text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-stage__field { width: 100%; max-width: 560px; text-align: left; }
 .import-stage__actions { justify-content: center; margin-top: var(--space-1); }
 .import-flow { display: flex; align-items: center; gap: var(--space-4); }
 .import-flow__palaia { background: var(--surface); border: 1px solid var(--border); }

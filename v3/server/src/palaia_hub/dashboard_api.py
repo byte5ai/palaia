@@ -586,8 +586,22 @@ class ReviewDecisionRequest(BaseModel):
     decision: Literal["approved", "rejected"]
 
 
+class ListedNoteOut(NoteSummary):
+    """A note on the notes page. Two files can carry the same permalink (a
+    copy made in an editor), so the path is what tells the rows apart."""
+
+    path: str
+
+
+class FoundNoteOut(SearchHit):
+    """A search hit on the notes page, with the path of its file."""
+
+    path: str
+
+
 class NotesRequest(BaseModel):
-    """The notes an action on the notes page is for."""
+    """The notes an action on the notes page is for, each by its permalink
+    or, to mean exactly one file, by its path."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -601,11 +615,14 @@ class MoveNotesRequest(NotesRequest):
 
 class NotesDeletedOut(BaseModel):
     deleted: int
+    #: The notes whose files palaia could not delete.
+    not_deleted: list[str] = Field(default_factory=list)
 
 
 class NotesMovedOut(BaseModel):
     moved: int
-    #: The notes left where they are: a file of that name is in the folder.
+    #: The notes left where they are: a file of that name is in the folder,
+    #: or theirs is gone or cannot be moved.
     not_moved: list[str] = Field(default_factory=list)
 
 
@@ -1140,21 +1157,32 @@ def build_dashboard_router(
 
     async def _reset(vault_key: str) -> None:
         released = await _release(vault_key)
-        failure: OSError | None = None
+        failure: Exception | None = None
         try:
             await registry.reset(vault_key)
             if consolidation is not None:
                 consolidation.forget(vault_key)
-        except OSError as exc:
+        except Exception as exc:  # noqa: BLE001 - whatever failed, the services come back
+            logger.warning("could not empty vault %s", vault_key, exc_info=True)
             failure = exc
-        await _reattach(vault_key, released)
+        finally:
+            try:
+                await _reattach(vault_key, released)
+            except Exception as exc:  # noqa: BLE001 - reported with the reset
+                logger.exception("vault %s does not open after a reset", vault_key)
+                failure = failure or exc
         if failure is not None:
             raise HTTPException(
                 status_code=500, detail=_T("reset_failed", vault_key=vault_key, reason=failure)
             ) from failure
 
+    #: What a failed reset took off a memory that did not open again.
+    detached: dict[str, _Released] = {}
+
     async def _release(vault_key: str) -> _Released:
-        """Take a vault off everything that uses its files."""
+        """Take a vault off everything that uses its files. Counts what an
+        earlier attempt took and could not give back."""
+        left = detached.pop(vault_key, None)
         mount = (
             next((v for v in dynamic_gateway.config.vaults if v.key == vault_key), None)
             if dynamic_gateway is not None
@@ -1172,12 +1200,21 @@ def build_dashboard_router(
         index = indexes.pop(vault_key, None) if indexes is not None else None
         if index is not None:
             await index.close()
-        return _Released(
+        released = _Released(
             mount=mount,
             profile_paths=profile_paths,
             index=index is not None,
             watcher=watcher is not None,
             curated=curated,
+        )
+        if left is None:
+            return released
+        return _Released(
+            mount=released.mount or left.mount,
+            profile_paths=released.profile_paths or left.profile_paths,
+            index=released.index or left.index,
+            watcher=released.watcher or left.watcher,
+            curated=released.curated or left.curated,
         )
 
     async def _close(vault_key: str) -> CloseVaultOut:
@@ -1205,29 +1242,43 @@ def build_dashboard_router(
         order :func:`create_vault` attaches them. Each step is logged and
         skipped on failure, so one broken service never keeps the others
         from coming back."""
-        engine = await registry.get(vault_key)
+        try:
+            engine = await registry.get(vault_key)
+        except BaseException:
+            detached[vault_key] = released
+            raise
         reopened: VaultIndex | None = None
         try:
             if released.index and indexes is not None:
-                reopened = memories.index(engine)
-                await reopened.open()
-                reopened.start_findings_scan()
-                indexes[vault_key] = reopened
+                index = memories.index(engine)
+                await index.open()
+                index.start_findings_scan()
+                reopened = indexes[vault_key] = index
+        except Exception:
+            logger.exception("could not open the search index of vault %s again", vault_key)
+        try:
             if released.watcher and watchers is not None:
                 restarted = VaultWatcher(engine)
                 await restarted.start()
                 watchers[vault_key] = restarted
-            mount = released.mount
-            if mount is not None and dynamic_gateway is not None:
-                if released.curated and curator is not None:
-                    await curator.add_vault(engine, mount)
-                await dynamic_gateway.add_vault(
-                    mount,
-                    memories.service(engine, reopened),
-                    profile_paths=released.profile_paths,
-                )
         except Exception:
-            logger.exception("could not attach every service of vault %s again", vault_key)
+            logger.exception("could not watch the files of vault %s again", vault_key)
+        mount = released.mount
+        if mount is None or dynamic_gateway is None:
+            return
+        try:
+            if released.curated and curator is not None:
+                await curator.add_vault(engine, mount)
+        except Exception:
+            logger.exception("could not start the curator of vault %s again", vault_key)
+        try:
+            await dynamic_gateway.add_vault(
+                mount,
+                memories.service(engine, reopened),
+                profile_paths=released.profile_paths,
+            )
+        except Exception:
+            logger.exception("could not connect vault %s to the AI apps again", vault_key)
 
     @router.get("/api/vaults", response_model=list[VaultOut])
     async def list_vaults() -> list[VaultOut]:
@@ -1269,19 +1320,24 @@ def build_dashboard_router(
             change.actor = await _last_author(await registry.get(change.vault), change.permalink)
         return newest
 
-    @router.get("/api/vaults/{vault_key}/notes", response_model=list[NoteSummary])
-    async def list_notes(vault_key: str, folder: str = "") -> list[NoteSummary]:
+    @router.get("/api/vaults/{vault_key}/notes", response_model=list[ListedNoteOut])
+    async def list_notes(vault_key: str, folder: str = "") -> list[ListedNoteOut]:
         engine = await _get_engine(registry, vault_key)
-        return await EngineVaultService(engine).list_notes(folder=folder)
+        return [
+            ListedNoteOut(**summary.model_dump(), path=path)
+            for path, summary in EngineVaultService(engine).listed(folder=folder)
+        ]
 
     @router.post("/api/vaults/{vault_key}/notes/delete", response_model=NotesDeletedOut)
     async def delete_notes(vault_key: str, body: NotesRequest) -> NotesDeletedOut:
         engine = await _get_engine(registry, vault_key)
         try:
-            deleted = await engine.delete_notes(body.permalinks, attribution=HUMAN)
+            deleted, failed = await engine.delete_notes(body.permalinks, attribution=HUMAN)
         except VaultError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return NotesDeletedOut(deleted=len(deleted))
+        return NotesDeletedOut(
+            deleted=len(deleted), not_deleted=[reference for reference, _ in failed]
+        )
 
     @router.post("/api/vaults/{vault_key}/notes/move", response_model=NotesMovedOut)
     async def move_notes(vault_key: str, body: MoveNotesRequest) -> NotesMovedOut:
@@ -1292,20 +1348,23 @@ def build_dashboard_router(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         # A folder that cannot be used fails for every note, for one reason.
         invalid = next((exc for _, exc in failed if isinstance(exc, InvalidPathError)), None)
-        if invalid is not None:
+        if invalid is not None and not moved:
             raise HTTPException(status_code=400, detail=str(invalid)) from invalid
         return NotesMovedOut(moved=len(moved), not_moved=[reference for reference, _ in failed])
 
-    @router.get("/api/vaults/{vault_key}/search", response_model=list[SearchHit])
-    async def search_notes(vault_key: str, q: str = "", limit: int = 10) -> list[SearchHit]:
+    @router.get("/api/vaults/{vault_key}/search", response_model=list[FoundNoteOut])
+    async def search_notes(vault_key: str, q: str = "", limit: int = 10) -> list[FoundNoteOut]:
         engine = await _get_engine(registry, vault_key)
         if not q.strip():
             return []
         index = indexes.get(vault_key) if indexes is not None else None
         # The dashboard's REST shape stays a plain list of hits; the hits
         # themselves now carry their per-hit provenance (issue #294).
-        response = await EngineVaultService(engine, index).search(q, limit=limit)
-        return response.hits
+        response, paths = await EngineVaultService(engine, index).located_search(q, limit=limit)
+        return [
+            FoundNoteOut(**hit.model_dump(), path=path)
+            for hit, path in zip(response.hits, paths, strict=True)
+        ]
 
     @router.get("/api/vaults/{vault_key}/index_status", response_model=IndexStatusOut)
     async def index_status(vault_key: str) -> IndexStatusOut:
