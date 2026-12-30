@@ -465,6 +465,7 @@ async def test_a_dashboard_page_is_an_allowed_continuation(harness: Harness, nex
     assert response.headers["location"] == next_url
 
 
+@pytest.mark.anyio
 @pytest.mark.parametrize("with_owner", [True, False])
 async def test_a_locked_name_is_told_to_wait_and_every_name_alike(
     tmp_path: Path, with_owner: bool
