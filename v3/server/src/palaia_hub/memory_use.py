@@ -1,4 +1,5 @@
-"""How much memory the server and the add-ons use, and a warning in time (issue #1350).
+"""How much memory and disk space the server has left, and a warning in time
+(issues #1350, #1397).
 
 Every container add-on runs under a memory limit without swap. When it is
 used up, the kernel ends a process inside while the add-on itself goes on
@@ -9,6 +10,8 @@ from the supervisor. It keeps the latest reading for the dashboard and the
 tools, and posts a notification when
 
 - the server has had hardly any free memory for :data:`HOLD_SECONDS`,
+- a disk palaia writes to has had hardly any free space for as long: once it
+  is full, no note can be saved and no update installed,
 - an add-on has been close to its limit for as long, or
 - the kernel ended a process of an add-on because its memory was used up.
 
@@ -22,13 +25,14 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
 
+from .disk_space import low_below, read_disks
 from .i18n import Text, define_messages
 from .market.addon_memory import AddonMemoryOut
 from .market.installed_store import InstalledAddonStore
@@ -43,6 +47,7 @@ from .supervisor.service import MemoryReport
 logger = logging.getLogger("palaia_hub.memory_use")
 
 MIB = 1024 * 1024
+GIB = 1024 * MIB
 #: Seconds between two readings.
 READ_SECONDS = 30.0
 #: A page that asks sooner than this gets the last reading.
@@ -64,6 +69,8 @@ SERVER_LOW_LEAST = 256 * MIB
 SERVER_LOW_MOST = 1024 * MIB
 #: ... and clear again from this many times that on.
 SERVER_CLEAR = 1.5
+#: A disk with little room is clear again from this many times its bound on.
+DISK_CLEAR = 1.2
 
 _T = define_messages(
     "memory_use",
@@ -78,6 +85,12 @@ _T = define_messages(
                 "{free} of {total} MB are free. Of the add-ons, {name} uses the most: {used} MB. "
                 "If nothing is left, programs on the server stop. Remove add-ons you don't "
                 "need, or give the server more memory."
+            ),
+            "disk_title": "The server has hardly any free disk space",
+            "disk_body": (
+                "{free} MB of {total} GB are free. If nothing is left, palaia can't save notes "
+                "or install updates. Delete files on the server that you don't need, or give it"
+                " a larger disk."
             ),
             "addon_title": "{name} is almost out of memory",
             "addon_body": (
@@ -102,6 +115,12 @@ _T = define_messages(
                 "{used} MB. Ist nichts mehr frei, werden Programme auf dem Server beendet. "
                 "Entferne Add-ons, die du nicht brauchst, oder gib dem Server mehr Speicher."
             ),
+            "disk_title": "Auf der Festplatte des Servers ist kaum noch Platz",
+            "disk_body": (
+                "{free} MB von {total} GB sind frei. Ist nichts mehr frei, kann palaia keine "
+                "Notizen speichern und keine Updates installieren. Lösche auf dem Server "
+                "Dateien, die du nicht brauchst, oder gib ihm eine größere Festplatte."
+            ),
             "addon_title": "{name} hat kaum noch Speicher",
             "addon_body": (
                 "Es belegt {used} von {limit} MB, die es nutzen darf. Sind sie voll, beendet "
@@ -124,6 +143,12 @@ _T = define_messages(
                 "Quedan libres {free} de {total} MB. El complemento que más usa es {name}: "
                 "{used} MB. Si se agotan, se cierran programas del servidor. Quita los "
                 "complementos que no necesites o dale más memoria al servidor."
+            ),
+            "disk_title": "Al servidor casi no le queda espacio en disco",
+            "disk_body": (
+                "Quedan libres {free} MB de {total} GB. Si se agotan, palaia no puede guardar "
+                "notas ni instalar actualizaciones. Borra del servidor los archivos que no "
+                "necesites o dale un disco más grande."
             ),
             "addon_title": "A {name} casi no le queda memoria",
             "addon_body": (
@@ -149,6 +174,12 @@ _T = define_messages(
                 "s'arrêtent. Retire les modules dont tu n'as pas besoin ou donne plus de "
                 "mémoire au serveur."
             ),
+            "disk_title": "Le serveur n'a presque plus d'espace disque",
+            "disk_body": (
+                "{free} Mo sur {total} Go sont libres. S'il n'en reste plus, palaia ne peut "
+                "plus enregistrer de notes ni installer de mises à jour. Supprime du serveur "
+                "les fichiers dont tu n'as pas besoin ou donne-lui un disque plus grand."
+            ),
             "addon_title": "{name} n'a presque plus de mémoire",
             "addon_body": (
                 "Il utilise {used} des {limit} Mo auxquels il a droit. Quand ils sont pleins, "
@@ -171,6 +202,12 @@ _T = define_messages(
                 "Sono liberi {free} MB su {total}. Il componente che ne usa di più è {name}: "
                 "{used} MB. Se finiscono, alcuni programmi del server vengono chiusi. Rimuovi "
                 "i componenti che non ti servono o dai più memoria al server."
+            ),
+            "disk_title": "Il server non ha quasi più spazio su disco",
+            "disk_body": (
+                "Sono liberi {free} MB su {total} GB. Se finiscono, palaia non può più salvare "
+                "note né installare aggiornamenti. Elimina dal server i file che non ti servono"
+                " o dagli un disco più grande."
             ),
             "addon_title": "{name} non ha quasi più memoria",
             "addon_body": (
@@ -197,6 +234,17 @@ class ServerMemoryOut(BaseModel):
     low: bool
 
 
+class ServerDiskOut(BaseModel):
+    """The disk palaia writes to with the least room left."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total: int
+    free: int
+    #: Whether hardly any is left.
+    low: bool
+
+
 class AddonMemoryRow(AddonMemoryOut):
     upstream_key: str
     name: str
@@ -212,6 +260,8 @@ class MemoryUseOut(BaseModel):
     #: The running container add-ons, the largest first; ``None`` when the
     #: supervisor cannot say (it does not run, or is too old).
     addons: list[AddonMemoryRow] | None
+    #: ``None`` when no disk could be read.
+    disk: ServerDiskOut | None = None
 
 
 def read_meminfo(path: Path = Path("/proc/meminfo")) -> tuple[int, int] | None:
@@ -274,12 +324,14 @@ class MemoryWatch:
         runtime: MemoryRuntime,
         installed: InstalledAddonStore,
         notifications: NotificationStore | None,
+        disks: Callable[[], Iterable[Path]] = tuple,
         meminfo: Callable[[], tuple[int, int] | None] = read_meminfo,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._runtime = runtime
         self._installed = installed
         self._notifications = notifications
+        self._disks = disks
         self._meminfo = meminfo
         self._clock = clock
         self._lock = asyncio.Lock()
@@ -293,6 +345,7 @@ class MemoryWatch:
         #: another one, that is no news any more.
         self._ran_out: dict[str, tuple[float, int | None]] = {}
         self._server_alert = _Alert()
+        self._disk_alert = _Alert()
         self._high_alerts: dict[str, _Alert] = {}
         self._out_alerts: dict[str, _Alert] = {}
 
@@ -329,6 +382,16 @@ class MemoryWatch:
             logger.debug("no memory report of the add-ons: %s", exc)
             return None
 
+    def _read_disk(self) -> ServerDiskOut | None:
+        """The disk that is closest to too little room."""
+        found = read_disks(self._disks())
+        if not found:
+            return None
+        disk = min(found, key=lambda one: one.free / max(low_below(one.total), 1))
+        was = self._latest.disk is not None and self._latest.disk.low
+        bound = low_below(disk.total) * (DISK_CLEAR if was else 1)
+        return ServerDiskOut(total=disk.total, free=disk.free, low=disk.free < bound)
+
     async def _read(self, now: float) -> None:
         meminfo = self._meminfo()
         server = None
@@ -364,8 +427,11 @@ class MemoryWatch:
                 if key in by_key:
                     self._warn_ran_out(now, by_key[key].upstream_key, by_key[key].name)
             self._warn_addons(now, rows)
-        self._latest = MemoryUseOut(server=server, addons=rows)
+        disk = self._read_disk()
+        self._latest = MemoryUseOut(server=server, addons=rows, disk=disk)
         self._read_at = now
+        if disk is not None:
+            self._warn_disk(now, disk)
         if server is not None:
             self._warn_server(now, server, rows or [])
 
@@ -410,6 +476,14 @@ class MemoryWatch:
         )
         self._post(_T.later("server_title"), body, "/")
 
+    def _warn_disk(self, now: float, disk: ServerDiskOut) -> None:
+        if self._disk_alert.update(now, bad=disk.low, clear=not disk.low):
+            self._post(
+                _T.later("disk_title"),
+                _T.later("disk_body", free=_mb(disk.free), total=str(round(disk.total / GIB))),
+                "/",
+            )
+
     # ---------------------------------------------------------- lifecycle
 
     async def start(self) -> None:
@@ -438,7 +512,8 @@ def build_memory_use_router(watch: MemoryWatch) -> APIRouter:
 
     @router.get("/api/memory-use", response_model=MemoryUseOut)
     async def memory_use() -> MemoryUseOut:
-        """How much memory the server and each running add-on use."""
+        """How much memory the server and each running add-on use, and how
+        much disk space is left."""
         return await watch.current()
 
     return router
@@ -448,6 +523,7 @@ __all__ = [
     "AddonMemoryRow",
     "MemoryUseOut",
     "MemoryWatch",
+    "ServerDiskOut",
     "ServerMemoryOut",
     "build_memory_use_router",
     "read_meminfo",

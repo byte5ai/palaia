@@ -1269,8 +1269,8 @@ function InstalledRow({
           needsSignIn(addon.sign_in) ? (
             <SignInState signIn={addon.sign_in ?? null} />
           ) : (
-            <StatusPill tone={addon.up ? "ok" : "error"}>
-              {addon.up ? t.running : t.notRunning}
+            <StatusPill tone={addon.up ? "ok" : addon.starting ? "info" : "error"}>
+              {addon.up ? t.running : addon.starting ? t.starting : t.notRunning}
             </StatusPill>
           )
         }

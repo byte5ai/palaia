@@ -113,10 +113,12 @@ describe("client integration catalog", () => {
         expect(parsed.mcpServers.palaia.headers, id).toEqual({
           Authorization: `Bearer ${token}`,
         });
-        // The command tab is the same object, minus the file's outer shape.
-        expect(client.command(origin, profile, token), id).toContain(
-          `"headers": {"Authorization": "Bearer ${token}"}`,
-        );
+        // The text to copy is that object's entry: pasted inside
+        // `mcpServers`, as told, the file is valid JSON (issue 1394).
+        expect(
+          JSON.parse(`{"mcpServers": {${client.command(origin, profile, token)}}}`),
+          id,
+        ).toEqual(parsed);
       }
     });
 

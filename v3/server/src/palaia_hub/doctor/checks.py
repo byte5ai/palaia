@@ -15,7 +15,6 @@ command spelled out and left for the owner to run.
 from __future__ import annotations
 
 import os
-import shutil
 import stat
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -23,6 +22,7 @@ from urllib.parse import urlsplit
 
 from ..config import config_file_path, harden_config_file
 from ..curator.wiring import TOKEN_ENV
+from ..disk_space import low_below, read_disks
 from ..index import EmbedStatus, embed_progress
 from ..oauth import now_seconds
 from ..security.files import FILE_MODE
@@ -42,12 +42,6 @@ _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 #: Vault findings :meth:`VaultDoctor.repair` is proven to fix (SPEC-003 Q5).
 _SAFE_VAULT_REPAIRS = frozenset({"git-lock-stale", "orphan-temp-file"})
-
-#: Warn below either of these — an absolute floor for small disks and a
-#: share for large ones. A vault write is a git commit; a filesystem that
-#: fills up turns every write into a failure.
-LOW_DISK_BYTES = 1024**3
-LOW_DISK_FRACTION = 0.05
 
 
 def _contains_placeholder(value: str) -> bool:
@@ -599,38 +593,21 @@ class StorageCheck:
         findings.extend(self._permission_findings(context))
         return findings
 
-    def _filesystems(self, context: DoctorContext) -> list[Path]:
-        """One representative path per distinct filesystem, in a stable order.
-
-        Vaults may well live on another disk than the hub home — checking
-        only one of them would miss exactly the disk that fills up.
-        """
-        seen: dict[int, Path] = {}
-        candidates = [context.home, *(engine.root for engine in context.vaults.values())]
-        for path in candidates:
-            try:
-                device = path.stat().st_dev
-            except OSError:  # pragma: no cover - vanished under us
-                continue
-            seen.setdefault(device, path)
-        return list(seen.values())
-
     def _disk_findings(self, context: DoctorContext) -> list[Finding]:
         findings: list[Finding] = []
-        for path in self._filesystems(context):
-            try:
-                usage = shutil.disk_usage(path)
-            except OSError:  # pragma: no cover - platform dependent
-                continue
-            if usage.free >= LOW_DISK_BYTES and usage.free >= usage.total * LOW_DISK_FRACTION:
+        # Vaults may well live on another disk than the hub home — checking
+        # only one of them would miss exactly the disk that fills up.
+        roots = [context.home, *(engine.root for engine in context.vaults.values())]
+        for path, total, free in read_disks(roots):
+            if free >= low_below(total):
                 continue
             findings.append(
                 Finding(
                     code="disk-space-low",
                     severity="warning",
                     detail=(
-                        f"the disk holding {path} has {usage.free / 1e9:.1f} GB free of "
-                        f"{usage.total / 1e9:.1f} GB. Every note the hub saves is a git "
+                        f"the disk holding {path} has {free / 1e9:.1f} GB free of "
+                        f"{total / 1e9:.1f} GB. Every note the hub saves is a git "
                         f"commit, and those start failing when the disk fills."
                     ),
                     fix="Free space on that disk, or move the vault to a larger one.",
@@ -700,8 +677,6 @@ def default_checks() -> tuple[Check, ...]:
 
 
 __all__ = [
-    "LOW_DISK_BYTES",
-    "LOW_DISK_FRACTION",
     "ClientsCheck",
     "ConfigCheck",
     "SearchCheck",

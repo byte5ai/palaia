@@ -87,6 +87,11 @@ PINNED_IMAGE_PATTERN = re.compile(
     rf"^{_HOST}{_COMPONENT}(?:/{_COMPONENT})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}})?"
     r"@sha256:[0-9a-f]{64}$"
 )
+#: Where palaia's own add-ons are published. Only images from here are ever
+#: deleted (:meth:`~palaia_hub.supervisor.service.AddonSupervisor.remove_old_images`):
+#: another image may well be on the server for something else.
+OWN_ADDON_IMAGES = "ghcr.io/byte5ai/palaia-"
+
 #: An image reference without a digest, as the hub may ask to resolve.
 IMAGE_PATTERN = re.compile(
     rf"^{_HOST}{_COMPONENT}(?:/{_COMPONENT})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}})?"
@@ -236,6 +241,12 @@ def labels(key: str, *, spec: AddonSpec | None = None) -> dict[str, str]:
         if spec.memory_mb is not None:
             result[MEMORY_LABEL] = str(spec.memory_mb)
     return result
+
+
+def image_repository(reference: str) -> str:
+    """The repository of a tag or digest reference."""
+    head, slash, last = reference.partition("@")[0].rpartition("/")
+    return head + slash + last.partition(":")[0]
 
 
 def is_managed(obj_labels: dict[str, str] | None, key: str | None = None) -> bool:
@@ -662,6 +673,7 @@ def gateway_volume_create_body() -> dict[str, Any]:
 
 __all__ = [
     "ADDON_LABEL",
+    "OWN_ADDON_IMAGES",
     "GATEWAY_COMMAND",
     "GATEWAY_CONFIG_LABEL",
     "GATEWAY_LABEL",

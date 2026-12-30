@@ -1886,6 +1886,20 @@ describe("the Installed tab stays honest about its own state", () => {
     expect(screen.getByText("Not running")).toBeInTheDocument();
   });
 
+  it("shows an add-on whose container has just started as starting, not as an error", async () => {
+    // Issue 1355: right after an update the row said "Not running" in red.
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, up: false, starting: true, status: "It takes a moment." },
+    ]);
+
+    mount("/add-ons");
+
+    expect((await screen.findByText("Starting")).closest(".pill")).toHaveClass("pill--info");
+    expect(screen.getByTestId("addon-reason")).toHaveTextContent("It takes a moment.");
+    expect(screen.queryByText("Not running")).toBeNull();
+  });
+
   it("keeps a failed update's dialog open with the reason and a fresh consent", async () => {
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);

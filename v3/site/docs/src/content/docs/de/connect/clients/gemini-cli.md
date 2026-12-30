@@ -9,11 +9,10 @@ Dauer: etwa ein Befehl · 1 Min.
 
 ## Eine Zeile kopieren {#copy-one-line}
 
-Füg den Eintrag `palaia` in `~/.gemini/settings.json` ein, in den Abschnitt `mcpServers` (leg diesen Abschnitt an, wenn die Datei noch keinen hat), und starte Gemini CLI dann neu.
+Füg den Eintrag `palaia` in `~/.gemini/settings.json` ein, in den Abschnitt `mcpServers` (leg diesen Abschnitt an, wenn die Datei noch keinen hat). Trenne ihn mit einem Komma von anderen Einträgen dort. Starte Gemini CLI dann neu.
 
 ```text
-# add to ~/.gemini/settings.json under "mcpServers"
-{"palaia": {"httpUrl": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}}
+"palaia": {"httpUrl": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}
 ```
 
 Ersetze `<paste-your-token>` durch den Schlüssel, den das Dashboard anzeigt, wenn du auf seiner Seite **KI-Apps** auf **Zugangsschlüssel erstellen** klickst — er wird nur einmal gezeigt, also kopier ihn gleich. Jede Anfrage braucht ihn; ohne ihn weist der Hub das Tool ab. Ersetze `http://palaia.local:8420` durch die Adresse deines Hubs, also die, unter der du das Dashboard öffnest (nach einer Installation mit `get.palaia.ai` oft `http://palaia`). Oder kopier die Zeile von der Seite **KI-Apps**, dort ist beides schon eingetragen.

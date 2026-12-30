@@ -61,6 +61,9 @@ describe("onboarding page snippets", () => {
     const portMatch = compose.match(/#\s+-\s+"(\d+):(\d+)"/);
     expect(portMatch, "docker-compose.yml documents the Docker Desktop ports").not.toBeNull();
     expect(dockerRunDesktop).toContain(`-p ${portMatch![1]}:${portMatch![2]}`);
+    // The cloud entry, for a tunnel on this computer only (issue #1395).
+    expect(compose).toContain('#   - "127.0.0.1:8422:8422"');
+    expect(dockerRunDesktop).toContain("-p 127.0.0.1:8422:8422");
     expect(dockerRunDesktop).not.toContain("--network host");
   });
 
@@ -84,7 +87,7 @@ describe("onboarding page snippets", () => {
     // the add-on supervisor (ADR-008), in that order.
     const rest = (command: string) =>
       command
-        .replace(/--network host -e PALAIA_CLOUD_BIND=\S+|-p 8420:8420/g, "")
+        .replace(/--network host -e PALAIA_CLOUD_BIND=\S+|-p 8420:8420 -p 127\.0\.0\.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422/g, "")
         .split(/[\s\\]+/)
         .filter(Boolean);
     expect(rest(dockerRun)).toEqual(rest(dockerRunDesktop));

@@ -39,11 +39,12 @@ cloud entry on the machine's loopback address, where only a tunnel on the
 machine itself reaches it.
 
 With Docker Desktop (macOS, Windows), whose containers run inside a hidden
-virtual machine, publish the port instead. Each command is one line, so they paste the
+virtual machine, publish the ports instead: 8420, and the cloud entry (8422)
+for a tunnel on this computer only. Each command is one line, so they paste the
 same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -600,7 +601,7 @@ possible, e.g. the Pi image).
   the bridge network.
 - **Not possible on Docker Desktop** (macOS/Windows): it runs containers
   inside a VM, so even `--network host` doesn't put the container on your
-  actual network. Use its `-p 8420:8420` command and `http://localhost:8420/`.
+  actual network. Use its command under [Quick start](#quick-start) and `http://localhost:8420/`.
 - **Always-available fallback:** the entrypoint prints the reachable
   `http://<ip>:<port>/` URL to stdout/stderr on every start (`docker logs`),
   and the mDNS announcer logs which addresses it advertises, or that it
@@ -646,6 +647,14 @@ pretend otherwise. What it does ship:
   `v3/server/src/palaia_hub/update_service.py`. The dashboard's update
   banner has the same *Update now* (one shared flow,
   `v3/web/src/routes/settings/updateFlow.ts`).
+- **Old images** (issue #1397). Once an update of palaia runs, the installer
+  and the Pi's updater delete the images earlier updates left
+  (`remove_old_images` in `palaia-updater.py`). The image that ran before
+  stays for going back. Another one goes only when all its names are
+  `ghcr.io/byte5ai/palaia`, no container uses it, running or not, and it is
+  older than the one that runs now. The add-on supervisor does the same after
+  an add-on's update, for palaia's own add-ons only. Compose and app-store
+  installs keep their images: whoever runs those tools decides.
 - **Without the updater** (issue #822) the banner and Settings › Updates
   show plain words and the one command that installs the update on this
   kind of install, with a copy button

@@ -4,7 +4,7 @@ description: Fünf Minuten, ein Befehl, dann dein Browser — so installierst du
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "d7cd542379"
+  the-one-command: "67988bd140"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -56,7 +56,7 @@ Mit Docker Desktop unter macOS oder Windows — jeder Befehl ist eine Zeile, als
 Terminal, PowerShell oder die Eingabeaufforderung einfügen:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia -p 8420:8420 -p 127.0.0.1:8422:8422 -e PALAIA_CLOUD_HOST_PORT=8422 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
@@ -66,7 +66,9 @@ Container das Netzwerk des Rechners, sodass sein Name, `palaia.local`, deine
 anderen Geräte erreicht (siehe [unten](#finding-it-on-your-network-palaialocal)),
 und `PALAIA_CLOUD_BIND` hält den Eingang für Cloud-KI-Apps auf dem Rechner
 selbst. Docker Desktop führt Container in einer versteckten virtuellen
-Maschine aus, deshalb wird dort stattdessen der Port nach außen gereicht.
+Maschine aus, deshalb werden dort stattdessen die Ports nach außen gereicht: 8420
+für das Dashboard und 8422, der Eingang für Cloud-KI-Apps, nur für diesen
+Rechner.
 
 Die fünf zusätzlichen Flags beim Hub sperren ab, was ein Container-Prozess
 ohne root-Rechte sonst noch erreichen könnte — an der Installation ändert

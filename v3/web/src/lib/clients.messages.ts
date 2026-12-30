@@ -114,11 +114,11 @@ export const clientMessages = defineMessages("clients", {
       "Authenticate wählen und mich im Browser mit meinem palaia-Konto anmelden soll.",
     geminiSnippetWhere:
       "Füg den Eintrag `palaia` in `~/.gemini/settings.json` ein, in den Abschnitt " +
-      "`mcpServers` (leg diesen Abschnitt an, wenn die Datei noch keinen hat), und starte " +
-      "Gemini CLI dann neu.",
+      "`mcpServers` (leg diesen Abschnitt an, wenn die Datei noch keinen hat). Trenne ihn " +
+      "mit einem Komma von anderen Einträgen dort. Starte Gemini CLI dann neu.",
     lmStudioSnippetWhere:
       "Öffne in LM Studio `mcp.json` (Program › mcp.json) und füg den Eintrag `palaia` in den " +
-      "Abschnitt `mcpServers` ein.",
+      "Abschnitt `mcpServers` ein. Trenne ihn mit einem Komma von anderen Einträgen dort.",
     genericSnippetWhere:
       "Trag dort, wo deine App einen Server über seine Adresse hinzufügt, die erste Zeile als " +
       "Adresse ein und die zweite als Header, den sie bei jeder Anfrage mitschickt.",
@@ -237,11 +237,11 @@ export const clientMessages = defineMessages("clients", {
       "e inicie sesión con mi cuenta de palaia en el navegador.",
     geminiSnippetWhere:
       "Añade la entrada `palaia` a `~/.gemini/settings.json`, dentro de su sección " +
-      "`mcpServers` (añade esa sección si el archivo no la tiene), y luego vuelve a iniciar " +
-      "Gemini CLI.",
+      "`mcpServers` (añade esa sección si el archivo no la tiene). Sepárala con una coma de " +
+      "las demás entradas. Luego vuelve a iniciar Gemini CLI.",
     lmStudioSnippetWhere:
       "En LM Studio, abre `mcp.json` (Program › mcp.json) y añade la entrada `palaia` dentro " +
-      "de su sección `mcpServers`.",
+      "de su sección `mcpServers`. Sepárala con una coma de las demás entradas.",
     genericSnippetWhere:
       "Donde tu app añade un servidor por su dirección, pon la primera línea como dirección y " +
       "la segunda como una cabecera que envía con cada solicitud.",
@@ -361,10 +361,11 @@ export const clientMessages = defineMessages("clients", {
       "choisir Authenticate et de me connecter avec mon compte palaia dans le navigateur.",
     geminiSnippetWhere:
       "Ajoute l'entrée `palaia` dans `~/.gemini/settings.json`, à l'intérieur de sa section " +
-      "`mcpServers` (ajoute cette section si le fichier n'en a pas), puis redémarre Gemini CLI.",
+      "`mcpServers` (ajoute cette section si le fichier n'en a pas). Sépare-la des autres " +
+      "entrées par une virgule. Redémarre ensuite Gemini CLI.",
     lmStudioSnippetWhere:
       "Dans LM Studio, ouvre `mcp.json` (Program › mcp.json) et ajoute l'entrée `palaia` à " +
-      "l'intérieur de sa section `mcpServers`.",
+      "l'intérieur de sa section `mcpServers`. Sépare-la des autres entrées par une virgule.",
     genericSnippetWhere:
       "Là où ton app ajoute un serveur par son adresse, saisis la première ligne comme adresse " +
       "et la deuxième comme en-tête qu'elle envoie avec chaque requête.",
@@ -484,10 +485,11 @@ export const clientMessages = defineMessages("clients", {
       "Authenticate e accedere con il mio account palaia nel browser.",
     geminiSnippetWhere:
       "Aggiungi la voce `palaia` a `~/.gemini/settings.json`, dentro la sua sezione " +
-      "`mcpServers` (aggiungi quella sezione se il file non ce l'ha), poi riavvia Gemini CLI.",
+      "`mcpServers` (aggiungi quella sezione se il file non ce l'ha). Separala con una virgola " +
+      "dalle altre voci. Poi riavvia Gemini CLI.",
     lmStudioSnippetWhere:
       "In LM Studio apri `mcp.json` (Program › mcp.json) e aggiungi la voce `palaia` dentro la " +
-      "sua sezione `mcpServers`.",
+      "sua sezione `mcpServers`. Separala con una virgola dalle altre voci.",
     genericSnippetWhere:
       "Dove la tua app aggiunge un server tramite il suo indirizzo, inserisci la prima riga " +
       "come indirizzo e la seconda come header che invia con ogni richiesta.",

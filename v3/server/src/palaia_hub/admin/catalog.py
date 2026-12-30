@@ -425,6 +425,7 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                     "key": a.get("upstream_key"),
                     "name": a.get("name"),
                     "up": a.get("up"),
+                    "starting": a.get("starting"),
                     "update_available": a.get("update_available"),
                     "memory_use": a.get("memory"),
                 }
@@ -432,6 +433,8 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             ],
             # Bytes; `low` when the server has hardly any free memory left.
             "server_memory": memory_use.get("server"),
+            # Likewise, of the fullest disk palaia writes to.
+            "server_disk": memory_use.get("disk"),
             "backups": None
             if backups is None
             else [

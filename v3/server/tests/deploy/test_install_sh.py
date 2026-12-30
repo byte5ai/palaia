@@ -82,6 +82,9 @@ def test_linux_runs_on_the_host_network_with_the_cloud_entry_on_loopback(tmp_pat
 def test_docker_desktop_publishes_the_port_instead(tmp_path: Path, name: str) -> None:
     args, out = _run(tmp_path, name)
     assert args[args.index("-p") + 1] == "8420:8420"
+    # The cloud entry, for a tunnel on this computer only (#1395).
+    assert "127.0.0.1:8422:8422" in args
+    assert "PALAIA_CLOUD_HOST_PORT=8422" in args
     assert "--network" not in args
     assert not any(arg.startswith("PALAIA_CLOUD_BIND") for arg in args)
     assert "http://localhost:8420/" in out

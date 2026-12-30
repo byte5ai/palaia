@@ -1375,3 +1375,44 @@ def test_a_superseded_session_waiting_for_room_can_take_the_channel_back() -> No
         ],
         "superseded": False,
     }
+
+
+def test_listening_opens_one_sign_in_window_and_the_next_only_when_asked() -> None:
+    """#1393: nobody signed in, and the listening loop tried again by itself:
+    a new window every time the one before had ended."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const http = await import('node:http');"
+        "  const server = http.createServer((req, res) => {"
+        "    const origin = `http://127.0.0.1:${server.address().port}`;"
+        "    res.writeHead(req.url === '/register' ? 201 : 200,"
+        "      { 'content-type': 'application/json' });"
+        "    res.end(JSON.stringify({ client_id: 'c', registration_endpoint: `${origin}/register`,"
+        "      authorization_endpoint: `${origin}/authorize`,"
+        "      token_endpoint: `${origin}/token` }));"
+        "  });"
+        "  await new Promise((done) => server.listen(0, '127.0.0.1', done));"
+        "  const origin = `http://127.0.0.1:${server.address().port}`;"
+        "  let windows = 0;"
+        "  const hub = new m.Hub({ hubUrl: `${origin}/mcp/default`, token: null, oauth: true,"
+        "    issuer: origin, profile: 'default', credentialsFile: process.argv[2],"
+        "    signInTimeoutMs: 50, openUrl: () => { windows += 1; } });"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  const running = channel.run();"
+        "  const later = (ms) => new Promise((done) => setTimeout(done, ms));"
+        "  await later(2500);"
+        "  const alone = windows;"
+        "  channel.requestTakeover();"
+        "  await later(1000);"
+        "  console.log(JSON.stringify({ alone, asked: windows }));"
+        "  await channel.close(); await running; process.exit(0);"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri(), str(Path(os.devnull) / "none.json")],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {"alone": 1, "asked": 2}

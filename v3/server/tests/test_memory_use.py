@@ -1,12 +1,14 @@
-"""Issue #1350: what the memory watch reads, and when it warns."""
+"""Issues #1350 and #1397: what the memory watch reads, and when it warns."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from palaia_hub.disk_space import low_below, read_disks
 from palaia_hub.market.installed_store import InstalledAddonRecord, InstalledAddonStore
 from palaia_hub.market.supervisor_client import SupervisorUnavailable
 from palaia_hub.memory_use import MemoryWatch, read_meminfo, server_low_below
@@ -55,6 +57,7 @@ class World:
             runtime=self,
             installed=installed,
             notifications=self.notifications,
+            disks=lambda: [tmp_path],
             meminfo=lambda: (8 * GB, self.available),
             clock=lambda: self.now,
         )
@@ -79,6 +82,10 @@ class World:
         self.now += seconds
         await self.watch.current()
         return [n.title for n in reversed(self.notifications.list()) if n.id not in before]
+
+    def disk(self, monkeypatch: pytest.MonkeyPatch, total: int, free: float) -> None:
+        usage = SimpleNamespace(total=total, used=0, free=int(free))
+        monkeypatch.setattr("palaia_hub.disk_space.shutil.disk_usage", lambda _path: usage)
 
 
 @pytest.fixture
@@ -209,3 +216,30 @@ def test_meminfo_is_read_in_bytes(tmp_path: Path) -> None:
     file.write_text("MemTotal: 2000 kB\n")
     assert read_meminfo(file) is None
     assert read_meminfo(tmp_path / "none") is None
+
+
+async def test_a_full_disk_is_said_once(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#1397: before nothing can be saved, not after."""
+    world.disk(monkeypatch, 40 * GB, 5 * GB)
+    assert await world.after(0) == []
+    world.disk(monkeypatch, 40 * GB, 3 * GB)
+    await world.after(60)
+    use = await world.watch.current()
+    assert use.disk is not None
+    assert (use.disk.total, use.disk.free, use.disk.low) == (40 * GB, 3 * GB, True)
+    assert await world.after(60) == ["The server has hardly any free disk space"]
+    assert "3072 MB of 40 GB are free" in world.notifications.list()[0].body
+    assert await world.after(60) == []
+
+
+def test_little_disk_space_is_a_tenth_within_bounds() -> None:
+    assert low_below(4 * GB) == GB
+    assert low_below(16 * GB) == 2 * GB
+    assert low_below(40 * GB) == 4 * GB
+    assert low_below(2000 * GB) == 10 * GB
+
+
+def test_each_disk_is_read_once_and_a_missing_folder_is_left_out(tmp_path: Path) -> None:
+    disks = read_disks([tmp_path / "gone", tmp_path, tmp_path])
+    assert [disk.path for disk in disks] == [tmp_path]
+    assert 0 < disks[0].free <= disks[0].total

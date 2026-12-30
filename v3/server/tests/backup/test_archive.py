@@ -159,6 +159,34 @@ def test_a_sqlite_snapshot_includes_wal_resident_data_and_omits_the_wal_file(
     restored.close()
 
 
+def test_the_side_files_a_stopped_hub_left_do_not_fail_the_archive(tmp_path: Path) -> None:
+    """Issue #1378: with no hub holding the database, closing the snapshot's
+    connection makes SQLite delete the ``-wal``/``-shm`` files the walk has
+    already listed."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # A process that ended without closing its store: the files as they are
+    # while the connection is open, copied to where nobody has them open.
+    live = tmp_path / "live.db"
+    conn = sqlite3.connect(str(live))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE t (v TEXT)")
+    conn.execute("INSERT INTO t VALUES ('only-in-the-wal')")
+    conn.commit()
+    for suffix in ("", "-wal", "-shm"):
+        (home / f"stash.db{suffix}").write_bytes(Path(f"{live}{suffix}").read_bytes())
+    conn.close()
+
+    with build_archive(home) as tar:
+        assert tar.getnames() == ["stash.db"]
+        member = tar.extractfile("stash.db")
+        assert member is not None
+        (tmp_path / "restored.db").write_bytes(member.read())
+    restored = sqlite3.connect(str(tmp_path / "restored.db"))
+    assert restored.execute("SELECT v FROM t").fetchall() == [("only-in-the-wal",)]
+    restored.close()
+
+
 def test_the_secret_key_file_travels_alongside_the_secret_store(tmp_path: Path) -> None:
     """Not a SQLite file at all — a raw Fernet key
     (`upstream/secrets.py::SECRETS_KEY_NAME`) — so it must go through the
