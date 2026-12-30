@@ -236,8 +236,10 @@ describe("signing in to an outside server (SPEC-706)", () => {
     });
     expect(dialog).toBeInTheDocument();
 
-    fireEvent.focus(window);
-    expect(await screen.findByText("Signed in to Notes. Its tools work now.")).toBeInTheDocument();
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(screen.getByText("Signed in to Notes. Its tools work now.")).toBeInTheDocument();
+    });
   });
 
   async function startPublic() {
@@ -322,8 +324,11 @@ describe("signing in to an outside server (SPEC-706)", () => {
       );
     const dialog = await startPublic();
 
-    fireEvent.focus(window);
-    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+    // The page listens only once React has run its effects after the render.
+    await waitFor(() => {
+      if (finish.mock.calls.length === 0) fireEvent.focus(window);
+      expect(finish).toHaveBeenCalledTimes(1);
+    });
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open the sign-in page" })).toBeInTheDocument();
 
