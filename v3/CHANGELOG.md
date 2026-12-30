@@ -10,6 +10,43 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc9 — 2026-12-30
+
+- **What palaia shows in a chat is short and reads like the rest of palaia.** Tools
+  answer in plain sentences, long lists come in pages, and what your AI app remembers
+  stays within a fixed amount of text. Panels appear only where there is something to
+  decide or to look at.
+- **Search finds more of what you mean:** the beginning of a word, German spellings such
+  as "ß" and "ss", and long passages to their end. Notes that are too far off are left
+  out. The search index is rebuilt once after the update.
+- **The dashboard asks for your account as soon as you create it**, even if you skip
+  cloud access. If an account exists but is not asked for, Settings says so.
+- **Schedules follow your time zone.** Until now "every day at 7:00" meant 7:00 on the
+  server, which is usually UTC. Choose the zone under Settings; until you do,
+  everything stays as it was.
+- **Creating an agent asks for what its job needs.** Your bots, chats and simple
+  schedules are lists, recipes come in your language, and an existing agent can be
+  changed. Switching an agent on no longer starts a run for a time already past.
+- **A Telegram message that reaches nobody says so**, in palaia with the reason and in
+  the chat. A rule belongs to the chat itself, not to its public name, and a rule or
+  automation can address an AI app or a project instead of one session.
+- **A failing automation or webhook says why** and notifies you once.
+- **After an update palaia removes its old images** and keeps the previous version for
+  going back. It warns you before the disk is full.
+- **A direct import continues where it stopped** after a new access key or sign-in.
+  Moved notes and renamed notebooks do not come in twice, and a Notion export in
+  several ZIPs comes in as one. Tags with spaces stay one tag.
+- **A moved note keeps its history**, and links to it in other notes follow. Two notes
+  whose titles give the same file name can both be saved.
+- **Nothing you entered is lost by accident:** dialogs ask before Escape or a click
+  beside them discards it, and saving one part of a credential keeps the others.
+- **palaia says when something did not load** in Notifications, tool sets, Telegram and
+  on the Overview, and lets you try again.
+- **The Claude Desktop extension and the Claude Code channel open one sign-in window**
+  at a time.
+- **`palaia backup` works while palaia is stopped.**
+- **Hubs on 3.0.x can load the official add-on catalog again.**
+
 ## 3.1.0-rc8 — 2026-12-30
 
 - **Every field with an input restriction works the same way.** A name turns into its
