@@ -532,13 +532,19 @@ describe("first-run setup", () => {
         profiles: ["default"],
         owner_configured: true,
         cloud_url_hint: null,
-        cloud_port_commands: "docker run -p 127.0.0.1:8422:8422 palaia",
+        cloud_port_commands: ["docker run check", "docker run -p 127.0.0.1:8422:8422 palaia"],
       }),
     );
     renderWizard();
 
     expect(await screen.findByText(/port 8422 is probably closed/i)).toBeInTheDocument();
-    expect(screen.getByText("docker run -p 127.0.0.1:8422:8422 palaia")).toBeInTheDocument();
+    // Issue 1431: the port check is a step of its own, before anything goes.
+    const steps = screen.getByText("docker run check").closest("ol")!;
+    expect(within(steps).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "docker run check",
+      "docker run -p 127.0.0.1:8422:8422 palaia",
+    ]);
+    expect(screen.getByText(/if you changed a name, port or volume/i)).toBeInTheDocument();
   });
 
   it("after the restart, checks the public address and then offers the Claude app", async () => {

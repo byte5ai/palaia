@@ -78,6 +78,11 @@ read it, then `bash install.sh` (issue #400):
 curl -fsSL https://get.palaia.ai/docker | bash
 ```
 
+For a second palaia on the same computer, give it a name, a volume and two
+free ports of its own, for example
+`curl -fsSL https://get.palaia.ai/docker | PALAIA_CONTAINER_NAME=palaia2 PALAIA_VOLUME=palaia2_home PALAIA_INSTALL_PORT=8430 PALAIA_CLOUD_PORT=8432 bash`
+with Docker Desktop. There the script checks both ports before it starts anything.
+
 ## Cloud-init (rented servers)
 
 SPEC-601. For a server you rent rather than a machine you already own —
@@ -679,8 +684,10 @@ pretend otherwise. What it does ship:
     form as one command chained with `&&`, so a failed download leaves the
     running palaia alone; the Docker Desktop one (when `PALAIA_CLOUD_BIND`
     is not `127.0.0.1`) as two steps, the download first, since Windows
-    PowerShell has no `&&`. `install.sh` sets `docker` only when it runs
-    that pair as written (name, port, volume and image).
+    PowerShell has no `&&`. Without `PALAIA_CLOUD_HOST_PORT` (started
+    without the cloud entry's port) a step in between checks that port
+    8422 is free. `install.sh` sets `docker` only when it runs
+    that pair as written (name, ports, volume and image).
   - `compose`: a `sed -i.bak` that sets both palaia images in
     `docker-compose.yml` to the offered tag, a check that `docker compose
     config --images` resolves every palaia image to exactly that tag (a

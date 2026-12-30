@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "b082d0a766"
+  later-updating: "161171e3da"
 ---
 
 palaia funciona como un único contenedor. Si ya tienes Docker (Docker Engine
@@ -519,7 +519,8 @@ viven en el volumen `palaia_home`, separados del programa.
   dos comandos. El panel lo muestra todo, listo para copiar, con la
   etiqueta de la versión disponible: en Linux, un comando que se detiene si
   falla la descarga; con Docker Desktop, dos pasos, primero la descarga.
-  Para una versión publicada:
+  Si palaia se inició sin el puerto 8422, un paso intermedio comprueba que
+  el puerto está libre. Para una versión publicada:
 
   ```bash
   docker pull ghcr.io/byte5ai/palaia:stable
@@ -528,8 +529,9 @@ viven en el volumen `palaia_home`, separados del programa.
   # then both `docker run` commands from "The one command", unchanged
   ```
 
-  Si cambiaste un nombre o un puerto en esos comandos, vuelve a cambiarlo
-  de la misma forma.
+  Si cambiaste un nombre, un puerto o el volumen en esos comandos, vuelve a
+  cambiarlo de la misma forma. Con otro nombre de volumen se inicia un palaia
+  vacío. Tus datos siguen en el volumen anterior.
 - **Docker Compose**: en la carpeta donde está tu archivo Compose, ejecuta
   la línea que muestra el panel. Primero pone las dos imágenes de palaia de
   `docker-compose.yml` en la etiqueta de la versión disponible, y guarda el

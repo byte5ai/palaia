@@ -200,9 +200,20 @@ def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
     )
 
 
-def cloud_port_commands(channel: str, environ: Mapping[str, str]) -> str | None:
+def _cloud_port_check(tag: str) -> str:
+    """Opens the cloud entry's port the way the Docker Desktop command does,
+    with a container that ends at once: Docker refuses while another program
+    holds the port. Docker's own command, because Terminal and PowerShell
+    share no other one for it."""
+    return f"docker run --rm -p 127.0.0.1:8422:8422 --entrypoint true {IMAGE_REPO}:{tag}"
+
+
+def cloud_port_commands(channel: str, environ: Mapping[str, str]) -> tuple[str, str] | None:
     """What starts palaia again with its cloud entry (port 8422) open on this
     computer; ``None`` where nothing says it is closed (issue #1395).
+
+    Two steps, the second only once the first worked: the port is free, then
+    the old containers go and the new ones start (issue #1431).
 
     The Docker Desktop command up to 3.1.0-rc8 published port 8420 only, so a
     tunnel on the computer reached nothing. Every documented way to start
@@ -210,9 +221,8 @@ def cloud_port_commands(channel: str, environ: Mapping[str, str]) -> str | None:
     network, except that one."""
     if environ.get("PALAIA_CLOUD_HOST_PORT") or environ.get("PALAIA_CLOUD_BIND"):
         return None
-    return "\n".join(
-        ("docker rm -f palaia palaia-addons", *docker_run_commands(tag=channel, desktop=True))
-    )
+    start = docker_run_commands(tag=channel, desktop=True)
+    return _cloud_port_check(channel), "\n".join(("docker rm -f palaia palaia-addons", *start))
 
 
 #: What a compose install runs to download and start what its file names:
@@ -332,20 +342,34 @@ def compose_update_powershell(tag: str, file: str | None = None) -> str:
     )
 
 
-def _docker_guidance(target: str, tag: str, *, desktop: bool) -> UpdateGuidance:
+def _docker_guidance(
+    target: str, tag: str, *, desktop: bool, cloud_port_closed: bool
+) -> UpdateGuidance:
     """Issue #881: the old palaia is removed only once the new version is
     downloaded. A failed download used to remove it anyway, and the start
     commands after it failed too: palaia was down. On Linux one command
     chains the steps with ``&&``. Docker Desktop's commands are pasted into
     Windows PowerShell too, which has no ``&&``: there the download is a
-    step of its own, run before the rest."""
+    step of its own, run before the rest. A palaia started without the cloud
+    entry's port gets it with these commands, so the port is checked first,
+    too (issue #1431); one that has it holds it itself."""
     pull = f"docker pull {IMAGE_REPO}:{tag}"
     remove = "docker rm -f palaia palaia-addons"
     hub, addons = docker_run_commands(tag=tag, desktop=desktop)
     keeps = (
-        "Your data stays in the palaia_home volume. If you changed a name or port in "
+        "Your data stays in its volume. If you changed a name, port or volume in "
         "those commands when you installed palaia, change it here the same way."
     )
+    if desktop and cloud_port_closed:
+        return UpdateGuidance(
+            kind="command",
+            message=f"Run these on the computer palaia runs on, one after the other, each "
+            f"only once the one before worked. The first downloads {target}. The second "
+            f"checks that port 8422 is free, which a tunnel for cloud AI apps uses. If it "
+            f"reports an error, another program uses that port. The third removes the old "
+            f"palaia and starts the new one with the install guide's commands. {keeps}",
+            commands=(pull, _cloud_port_check(tag), f"{remove}\n{hub}\n{addons}"),
+        )
     if desktop:
         return UpdateGuidance(
             kind="command",
@@ -419,13 +443,15 @@ def update_guidance(
     tag: str = "stable",
     install_options: str = "",
     docker_desktop: bool = False,
+    cloud_port_closed: bool = False,
 ) -> UpdateGuidance:
     """SPEC-501 deliverable #4: how to install ``version`` (published on the
     channel tag ``tag``) on this kind of install, in plain words.
 
     ``install_options`` is the installer's ``PALAIA_INSTALL_OPTIONS``;
     ``docker_desktop`` picks the Docker Desktop form of the documented
-    ``docker run`` commands (no host network). Never a silent in-place swap:
+    ``docker run`` commands (no host network), and ``cloud_port_closed`` says
+    that this palaia runs without the cloud entry's port. Never a silent in-place swap:
     every path ends with the user, or their app store, starting the update.
     """
     target = f"version {version}" if version else "the new version"
@@ -464,7 +490,9 @@ def update_guidance(
             ),
         )
     if deployment == "docker":
-        return _docker_guidance(target, tag, desktop=docker_desktop)
+        return _docker_guidance(
+            target, tag, desktop=docker_desktop, cloud_port_closed=cloud_port_closed
+        )
     if deployment == "compose":
         # Issue #881: `docker compose pull` gets what the compose file names,
         # which may be another tag than the offer's, or a version number. The
@@ -766,6 +794,7 @@ async def check_for_update(
     deployment: Deployment = "unknown",
     install_options: str = "",
     docker_desktop: bool = False,
+    cloud_port_closed: bool = False,
     owner: str = DEFAULT_OWNER,
     image: str = DEFAULT_IMAGE,
     registry: str = DEFAULT_REGISTRY,
@@ -783,8 +812,8 @@ async def check_for_update(
     rule. A tag that is not published is not a failure: it is left out.
 
     ``guidance`` says how to install the offered version on this kind of
-    install (see :func:`update_guidance`, which ``install_options`` and
-    ``docker_desktop`` are passed to).
+    install (see :func:`update_guidance`, which ``install_options``,
+    ``docker_desktop`` and ``cloud_port_closed`` are passed to).
     """
     checked_at = time.time()
 
@@ -808,6 +837,7 @@ async def check_for_update(
                 tag=latest_tag or ("beta" if channel == "beta" else "stable"),
                 install_options=install_options,
                 docker_desktop=docker_desktop,
+                cloud_port_closed=cloud_port_closed,
             ),
             reason=reason,
             latest_tag=latest_tag,

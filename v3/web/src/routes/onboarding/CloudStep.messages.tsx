@@ -58,8 +58,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     ),
     portClosedTitle: "Port 8422 is probably closed on this computer",
     portClosedText:
-      "The command palaia was started with leaves out the port a tunnel needs. Run these in Terminal or PowerShell: they remove the two containers and start them again with that port. Your data stays. Then reload this page.",
-    portClosedCopy: "Copy the commands",
+      "The command palaia was started with leaves out the port a tunnel needs. Run these in Terminal or PowerShell, one after the other. The first checks that the port is free. If it reports an error, another program uses port 8422: close that program first. Run the second only once the first worked. It removes the two containers and starts them again with that port. Then reload this page.",
+    portClosedCopy: (step: number) => `Copy step ${step}`,
+    portClosedAdapt:
+      "Your data stays in its volume. If you changed a name, port or volume when you installed palaia, change it here the same way. Otherwise an empty palaia starts.",
     restartsOnce: "palaia then restarts once. If it asks afterwards, sign in with your account.",
     restartTitle: "Restart palaia to turn on cloud access",
     yourPublicAddress: "your public address",
@@ -185,8 +187,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     ),
     portClosedTitle: "Port 8422 ist auf diesem Rechner wahrscheinlich zu",
     portClosedText:
-      "In dem Befehl, mit dem palaia gestartet wurde, fehlt der Port, den ein Tunnel braucht. Führ das im Terminal oder in PowerShell aus: Es entfernt die beiden Container und startet sie mit diesem Port neu. Deine Daten bleiben. Lad danach diese Seite neu.",
-    portClosedCopy: "Befehle kopieren",
+      "In dem Befehl, mit dem palaia gestartet wurde, fehlt der Port, den ein Tunnel braucht. Führ diese Befehle nacheinander im Terminal oder in PowerShell aus. Der erste prüft, ob der Port frei ist. Meldet er einen Fehler, benutzt ein anderes Programm den Port 8422: Beende es zuerst. Führ den zweiten erst aus, wenn der erste geklappt hat. Er entfernt die beiden Container und startet sie mit diesem Port neu. Lad danach diese Seite neu.",
+    portClosedCopy: (step: number) => `Schritt ${step} kopieren`,
+    portClosedAdapt:
+      "Deine Daten bleiben in ihrem Volume. Hast du bei der Installation einen Namen, einen Port oder das Volume geändert, ändere es hier genauso. Sonst startet ein leeres palaia.",
     restartsOnce:
       "Danach startet palaia einmal neu. Wenn es danach fragt, melde dich mit deinem Konto an.",
     restartTitle: "Starte palaia neu, um den Cloud-Zugang einzuschalten",
@@ -312,8 +316,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     ),
     portClosedTitle: "El puerto 8422 está probablemente cerrado en este equipo",
     portClosedText:
-      "Al comando con el que se inició palaia le falta el puerto que necesita un túnel. Ejecuta esto en Terminal o PowerShell: quita los dos contenedores y los inicia de nuevo con ese puerto. Tus datos se conservan. Después recarga esta página.",
-    portClosedCopy: "Copiar los comandos",
+      "Al comando con el que se inició palaia le falta el puerto que necesita un túnel. Ejecuta estos comandos en Terminal o PowerShell, uno tras otro. El primero comprueba que el puerto está libre. Si da un error, otro programa usa el puerto 8422: ciérralo primero. Ejecuta el segundo solo cuando el primero haya funcionado. Quita los dos contenedores y los inicia de nuevo con ese puerto. Después recarga esta página.",
+    portClosedCopy: (step: number) => `Copiar el paso ${step}`,
+    portClosedAdapt:
+      "Tus datos se conservan en su volumen. Si cambiaste un nombre, un puerto o el volumen al instalar palaia, cámbialo aquí igual. Si no, se inicia un palaia vacío.",
     restartsOnce: "Después palaia se reinicia una vez. Si te lo pide, inicia sesión con tu cuenta.",
     restartTitle: "Reinicia palaia para activar el acceso en la nube",
     yourPublicAddress: "tu dirección pública",
@@ -438,8 +444,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     ),
     portClosedTitle: "Le port 8422 est probablement fermé sur cet ordinateur",
     portClosedText:
-      "Il manque à la commande qui a démarré palaia le port dont un tunnel a besoin. Lance ceci dans Terminal ou PowerShell : cela retire les deux conteneurs et les redémarre avec ce port. Tes données restent. Recharge ensuite cette page.",
-    portClosedCopy: "Copier les commandes",
+      "Il manque à la commande qui a démarré palaia le port dont un tunnel a besoin. Lance ces commandes dans Terminal ou PowerShell, l'une après l'autre. La première vérifie que le port est libre. Si elle signale une erreur, un autre programme utilise le port 8422 : ferme-le d'abord. Lance la deuxième seulement quand la première a réussi. Elle retire les deux conteneurs et les redémarre avec ce port. Recharge ensuite cette page.",
+    portClosedCopy: (step: number) => `Copier l'étape ${step}`,
+    portClosedAdapt:
+      "Tes données restent dans leur volume. Si tu as changé un nom, un port ou le volume en installant palaia, change-le ici de la même façon. Sinon, c'est un palaia vide qui démarre.",
     restartsOnce:
       "palaia redémarre ensuite une fois. S'il te le demande, connecte-toi avec ton compte.",
     restartTitle: "Redémarre palaia pour activer l'accès cloud",
@@ -565,8 +573,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     ),
     portClosedTitle: "La porta 8422 è probabilmente chiusa su questo computer",
     portClosedText:
-      "Nel comando con cui è stato avviato palaia manca la porta che serve a un tunnel. Esegui questo in Terminal o PowerShell: rimuove i due container e li riavvia con quella porta. I tuoi dati restano. Poi ricarica questa pagina.",
-    portClosedCopy: "Copia i comandi",
+      "Nel comando con cui è stato avviato palaia manca la porta che serve a un tunnel. Esegui questi comandi in Terminal o PowerShell, uno dopo l'altro. Il primo controlla che la porta sia libera. Se segnala un errore, un altro programma usa la porta 8422: chiudilo prima. Esegui il secondo solo quando il primo è riuscito. Rimuove i due container e li riavvia con quella porta. Poi ricarica questa pagina.",
+    portClosedCopy: (step: number) => `Copia il passaggio ${step}`,
+    portClosedAdapt:
+      "I tuoi dati restano nel loro volume. Se hai cambiato un nome, una porta o il volume quando hai installato palaia, cambialo qui allo stesso modo. Altrimenti si avvia un palaia vuoto.",
     restartsOnce: "Poi palaia si riavvia una volta. Se lo chiede, accedi con il tuo account.",
     restartTitle: "Riavvia palaia per attivare l'accesso cloud",
     yourPublicAddress: "il tuo indirizzo pubblico",
