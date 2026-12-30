@@ -22,6 +22,7 @@ from pathlib import Path
 
 import uvicorn
 
+from ..security.addon_origin import NETWORKS_NAME, AddonNetwork, networks_json
 from .api import build_supervisor_app
 from .docker_api import DockerAPIError, DockerEngine, socket_path_from_env
 from .policy import IMAGE_PATTERN
@@ -81,21 +82,33 @@ def _hand_to_hub(path: Path, settings: SupervisorSettings) -> None:
         os.chown(path, settings.hub_uid, settings.hub_gid)
 
 
-def write_token(settings: SupervisorSettings) -> str:
-    """A fresh token, readable only by the hub's user."""
+def _write_for_hub(settings: SupervisorSettings, name: str, text: str) -> None:
+    """Write ``name`` in the control folder at once, readable only by the hub's user."""
     settings.control_dir.mkdir(parents=True, exist_ok=True)
-    token = secrets.token_urlsafe(32)
-    temporary = settings.control_dir / f".{TOKEN_NAME}.tmp"
+    temporary = settings.control_dir / f".{name}.tmp"
     # A leftover from an interrupted start may belong to the hub's user
     # already, which root without CAP_DAC_OVERRIDE cannot open: replace it.
     with contextlib.suppress(FileNotFoundError):
         temporary.unlink()
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as handle:
-        handle.write(token)
+        handle.write(text)
     _hand_to_hub(temporary, settings)
-    temporary.replace(settings.control_dir / TOKEN_NAME)
+    temporary.replace(settings.control_dir / name)
+
+
+def write_token(settings: SupervisorSettings) -> str:
+    """A fresh token, readable only by the hub's user."""
+    token = secrets.token_urlsafe(32)
+    _write_for_hub(settings, TOKEN_NAME, token)
     return token
+
+
+def write_networks(settings: SupervisorSettings, networks: list[AddonNetwork]) -> None:
+    """The networks add-ons run on, for the hub's own check of who is calling
+    (:mod:`palaia_hub.security.addon_origin`). It stays when the supervisor
+    ends: the add-ons keep running then."""
+    _write_for_hub(settings, NETWORKS_NAME, networks_json(networks))
 
 
 def bind_control_socket(settings: SupervisorSettings) -> socket.socket:
@@ -143,6 +156,7 @@ async def serve(settings: SupervisorSettings, token: str) -> None:
             hub_container=settings.hub_container,
             hub_on_daemon_network=settings.hub_on_daemon_network,
             supervisor_image=settings.supervisor_image,
+            on_networks=lambda networks: write_networks(settings, networks),
         )
         await _start_with_retry(supervisor)
         info = await supervisor.info()
@@ -178,5 +192,6 @@ __all__ = [
     "bind_control_socket",
     "run_supervisor",
     "serve",
+    "write_networks",
     "write_token",
 ]

@@ -7,12 +7,14 @@ from typing import Any
 
 import pytest
 
+from palaia_hub.security.addon_origin import AddonNetwork
 from palaia_hub.supervisor.docker_api import DockerAPIError, DockerEngine
 from palaia_hub.supervisor.policy import (
     EGRESS_NETWORK,
     VOLUME_ID_LABEL,
     VOLUME_OWNER_LABEL,
     AddonSpec,
+    JobSpec,
     PolicyError,
 )
 from palaia_hub.supervisor.service import AddonSupervisor, DataVolume
@@ -516,3 +518,52 @@ async def test_no_image_goes_when_it_is_not_certain(
     await supervisor.apply("browser", _spec(image=f"{name}@{DIGEST}"))
     assert await supervisor.remove_old_images("browser", f"{name}@sha256:{previous * 64}") == []
     assert len(fake_docker.stored) == 3
+
+
+async def test_the_hub_knows_every_network_before_anything_starts_on_it(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1450: the hub refuses callers by the networks it was told."""
+    reported: list[AddonNetwork] = []
+
+    def report(networks: list[AddonNetwork]) -> None:
+        reported[:] = networks
+
+    def existing() -> set[str]:
+        return {n["IPAM"]["Config"][0]["Subnet"] for n in fake_docker.networks.values()}
+
+    started: list[str] = []
+    start = engine.start_container
+
+    async def checked_start(container_id: str) -> None:
+        assert {n.subnet for n in reported} == existing()
+        started.append(container_id)
+        await start(container_id)
+
+    monkeypatch.setattr(engine, "start_container", checked_start)
+    supervisor = AddonSupervisor(engine, hub_container=None, on_networks=report)
+    await supervisor.start()
+    assert reported == []
+    await supervisor.apply("browser", _spec(network=True))
+    routed = {"image": IMAGE, "script": "print(1)", "network": True, "route": {"env": {}}}
+    await supervisor.run_job("agent-a", JobSpec.model_validate(routed))
+    await supervisor.run_job("agent-a", JobSpec.model_validate({**routed, "route": None}))
+    assert len(started) == 3
+    assert len(reported) == 2 and all(n.gateway for n in reported)
+    await supervisor.remove("browser")
+    assert reported == []
+
+
+async def test_nothing_starts_on_a_network_the_hub_could_not_be_told_about(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    def report(networks: list[AddonNetwork]) -> None:
+        if networks:
+            raise OSError("no space left on device")
+
+    supervisor = AddonSupervisor(engine, hub_container=None, on_networks=report)
+    await supervisor.start()
+    for _ in range(2):
+        with pytest.raises(OSError, match="no space"):
+            await supervisor.apply("browser", _spec())
+        assert fake_docker.networks == {} and fake_docker.containers == {}

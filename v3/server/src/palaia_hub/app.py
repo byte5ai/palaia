@@ -99,6 +99,7 @@ from .market import (
     build_market_router,
     wire_market_index_updates,
 )
+from .market.supervisor_client import control_dir_from_env
 from .mcpb import build_mcpb_router
 from .memory_services import MemoryServices, inbox_event_hook
 from .memory_use import MemoryWatch, build_memory_use_router
@@ -119,6 +120,9 @@ from .oauth import (
 from .oauth.login import SESSION_COOKIE
 from .oauth.verifier import build_hub_auth
 from .security import (
+    NETWORKS_NAME,
+    AddonNetworks,
+    AddonOriginMiddleware,
     CrossSiteRequestGuard,
     SecurityHeadersMiddleware,
     WebSocketTickets,
@@ -1033,11 +1037,12 @@ def create_app(
     # the OUTERMOST layer, so these are added innermost-first:
     #
     #   security headers  <- outermost, sees every response including 401s
-    #     cloud entry
-    #       failed-attempt limiter
-    #         admin session gate
-    #           cross-site guard
-    #             the app's own routes            <- innermost
+    #     add-on origin
+    #       cloud entry
+    #         failed-attempt limiter
+    #           admin session gate
+    #             cross-site guard
+    #               the app's own routes          <- innermost
     #
     # Issue #587: the cross-site guard refuses every change under `/api/*`
     # that another site's page could send through the owner's browser, in
@@ -1089,6 +1094,11 @@ def create_app(
     # access is on. Outside the limiter and the gate: a refused cloud request
     # needs neither.
     app.add_middleware(CloudEntryMiddleware, mode=config.mode)
+    # Issue #1450: nothing that runs on an add-on network opens the hub, on
+    # either door and in every mode.
+    app.add_middleware(
+        AddonOriginMiddleware, networks=AddonNetworks(control_dir_from_env() / NETWORKS_NAME)
+    )
     # SPEC-502 deliverable #2: the browser-hardening headers, outermost so
     # they are on every response — including the ones the two middlewares
     # above generate themselves, which are exactly the responses an attacker
