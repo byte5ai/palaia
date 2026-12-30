@@ -347,6 +347,26 @@ async def test_a_call_that_fails_later_is_shown_told_and_answered(tmp_path: Path
     await targets.aclose()
 
 
+@pytest.mark.anyio
+async def test_a_second_outage_is_told_also_for_a_target_without_answers(tmp_path: Path) -> None:
+    """Issue #1435: only an answer ended an outage, and this kind sends none."""
+    answers = iter([httpx.Response(code) for code in (401, 204, 401)])
+    targets, _ = target_service(tmp_path, lambda _: next(answers))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+    notes: list[str] = []
+    telegram.notify = lambda title, body: notes.append(str(title))
+
+    told = []
+    for number in (1, 2, 3):
+        await telegram.handle_update("ops", _update(number, "deploy", number))
+        await _settle(targets)
+        told.append(len(notes))
+
+    assert told == [1, 1, 2]
+    await targets.aclose()
+
+
 # ------------------------------------------------------ users and warnings
 
 
