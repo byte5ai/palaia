@@ -65,6 +65,24 @@ async def test_notes_written_at_the_same_time_each_get_a_name(tmp_path: Path) ->
     assert "already exists" in str(results[3])
 
 
+async def test_captures_saved_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
+    service = EngineVaultService(await _engine(tmp_path / "work"))
+    contents = ["One.", "Two.", "Three.", "Four.", "Four."]
+    results = await asyncio.gather(
+        *(
+            service.capture(what_it_concerns="Deploy", why_keep="Needed.", content=content)
+            for content in contents
+        )
+    )
+
+    assert [result.title for result in results] == ["Deploy"] * 5
+    assert len({result.permalink for result in results}) == 4
+    # The same capture twice is one, whichever of the two came first.
+    assert [result.duplicate for result in results].count(True) == 1
+    for result, content in zip(results, contents, strict=True):
+        assert content in (await service.read(result.permalink)).body
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="access rights do not stop root")
 @pytest.mark.parametrize("closed", ["plan.md", "closed"])
 async def test_a_refusal_for_lack_of_access_does_not_name_the_servers_path(

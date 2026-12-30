@@ -679,52 +679,60 @@ class EngineVaultService:
 
         resolved_source = (source or "").strip() or inbox_shape.default_source()
 
-        # Dedup guard (format spec §7): an identical capture is acked, not duplicated.
-        for existing in await self._inbox_captures():
-            existing_hash = inbox_shape.extract_capture_hash(existing.body)
-            if existing_hash == content_hash:
-                fm_status = str(existing.frontmatter.get("status") or "uncurated")
-                duplicate_result = CaptureResult(
-                    permalink=existing.permalink or existing.path,
-                    title=existing.title,
-                    capture_id=str(existing.frontmatter.get("capture_id") or ""),
-                    status=fm_status,
-                    duplicate=True,
-                )
-                self._emit_captured(duplicate_result, source=resolved_source)
-                return duplicate_result
-
         slug = pl.slugify(what_it_concerns) or "capture"
-        relative = f"inbox/{slug}.md"
-        suffix = 2
-        while await self._capture_path_taken(relative):
-            relative = f"inbox/{slug}-{suffix}.md"
-            suffix += 1
-        permalink = relative[: -len(".md")]
-        capture_id = inbox_shape.capture_id_for(permalink)
-        body = inbox_shape.compose_capture_body(
-            what_it_concerns=what_it_concerns,
-            why_keep=why_keep,
-            content=content,
-            source=resolved_source,
-            content_hash=content_hash,
-        )
-        frontmatter = dict(inbox_shape.capture_frontmatter(capture_id=capture_id))
-        try:
-            result = await self._engine.write_note(
-                relative,
-                body=body,
-                title=what_it_concerns,
-                frontmatter=frontmatter,
-                # The permalink the id was derived from (format spec §7), not
-                # one minted from the title: that could fall back to a retired
-                # capture's permalink once its file is gone (issue #602).
-                permalink=permalink,
-                attribution=self._who(),
-                must_create=True,
+        taken = ""
+        while True:
+            # Dedup guard (format spec §7): an identical capture is acked, not duplicated.
+            for existing in await self._inbox_captures():
+                existing_hash = inbox_shape.extract_capture_hash(existing.body)
+                if existing_hash == content_hash:
+                    fm_status = str(existing.frontmatter.get("status") or "uncurated")
+                    duplicate_result = CaptureResult(
+                        permalink=existing.permalink or existing.path,
+                        title=existing.title,
+                        capture_id=str(existing.frontmatter.get("capture_id") or ""),
+                        status=fm_status,
+                        duplicate=True,
+                    )
+                    self._emit_captured(duplicate_result, source=resolved_source)
+                    return duplicate_result
+
+            relative = f"inbox/{slug}.md"
+            suffix = 2
+            while await self._capture_path_taken(relative):
+                relative = f"inbox/{slug}-{suffix}.md"
+                suffix += 1
+            permalink = relative[: -len(".md")]
+            capture_id = inbox_shape.capture_id_for(permalink)
+            body = inbox_shape.compose_capture_body(
+                what_it_concerns=what_it_concerns,
+                why_keep=why_keep,
+                content=content,
+                source=resolved_source,
+                content_hash=content_hash,
             )
-        except _ENGINE_CALLER_ERRORS as exc:
-            raise VaultServiceError(str(exc)) from exc
+            frontmatter = dict(inbox_shape.capture_frontmatter(capture_id=capture_id))
+            try:
+                result = await self._engine.write_note(
+                    relative,
+                    body=body,
+                    title=what_it_concerns,
+                    frontmatter=frontmatter,
+                    # The permalink the id was derived from (format spec §7), not
+                    # one minted from the title: that could fall back to a retired
+                    # capture's permalink once its file is gone (issue #602).
+                    permalink=permalink,
+                    attribution=self._who(),
+                    must_create=True,
+                )
+                break
+            except _ENGINE_CALLER_ERRORS as exc:
+                if isinstance(exc, NoteExistsError) and relative != taken:
+                    # A capture saved at the same moment took the name. It
+                    # can also be this very capture, so look again from the top.
+                    taken = relative
+                    continue
+                raise VaultServiceError(str(exc)) from exc
         assert result.note is not None
         captured = CaptureResult(
             permalink=result.note.permalink or permalink,
