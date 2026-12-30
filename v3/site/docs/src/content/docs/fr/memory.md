@@ -6,11 +6,11 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  manage-your-notes: "b4ba0d2941"
+  manage-your-notes: "a5a415bca3"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
-  finding-things-again: "a9272756ae"
+  finding-things-again: "ac46b4e61c"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
   more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
@@ -73,6 +73,7 @@ de notes et, à côté, les notes du dossier choisi. Clique sur une colonne pour
 trier, ou limite la liste par type et par tag. Coche une note, plusieurs à la
 suite (avec la touche Maj) ou toutes, puis choisis **Déplacer** ou
 **Supprimer**. Une note ouverte a les deux mêmes boutons.
+Les liens des autres notes suivent une note déplacée.
 
 Une note supprimée disparaît aussitôt de la mémoire et de toute recherche. Le
 tableau de bord ne peut pas la récupérer.
@@ -180,6 +181,10 @@ propre dossier de données (`/data/models` dans l'installation Docker), et le
 charge depuis là après chaque redémarrage. Tant que le modèle n'est pas là,
 par exemple quand la machine n'a pas internet, la recherche ne trouve les
 notes que par leurs mots, et le signale.
+
+Le début d'un mot suffit, et une note qui ne contient aucun de tes mots porte
+dans la liste la mention **Contenu proche**. Tant que palaia refait sa
+recherche après une mise à jour, il ne trouve les notes que par leurs mots.
 
 Pour chercher dans toutes les mémoires à la fois, appuie sur Ctrl+K (⌘K sur
 un Mac) ou sur `/` n'importe où dans le tableau de bord, ou utilise le champ de

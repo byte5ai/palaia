@@ -49,6 +49,8 @@ you don't need to know the details below.
   item its own id (a Notion page, a Mem0 memory, a palaia v2 entry), palaia
   recognises it after you renamed or moved it, and links to it lead to the
   note it already has.
+  A note without an id (a Markdown file, an Evernote note) is recognised
+  after a move as long as its title and text are the same.
   An item whose text changed is never imported a second time: the preview
   names the note to update by hand (for an item that came in with an earlier
   palaia, or whose entry under **To file** was filed away already, it says
@@ -89,7 +91,9 @@ Your AI picks the one that fits; you can also take one yourself.
   come in the same way. Hindsight, Honcho, Mem0, OpenViking, Roam,
   Supermemory and Zep need an access key instead, which you create in the
   tool and enter next to its address. If palaia cannot read everything, it imports
-  nothing and says why. You can cancel while palaia is still reading: what it
+  nothing and says why. If the key or your sign-in runs out on the way,
+  enter a new key or sign in again within a day: palaia goes on where it
+  stopped. You can cancel while palaia is still reading: what it
   read so far and the access key are removed. Your hub must be able to reach the address; a tool
   that runs only on your own computer comes in one of the other ways.
 - **Upload the export in the dashboard.** When you use your AI only in a

@@ -55,6 +55,7 @@ notes, and beside them the notes of the folder you choose. Click a column to
 sort, or narrow the list by type and tag. Tick one note, a range (hold Shift)
 or all of them, then **Move** or **Delete**. An open note has the same two
 buttons.
+Links in other notes follow a moved note.
 
 A deleted note is gone from the memory and from every search at once. The
 dashboard cannot bring it back.
@@ -153,6 +154,10 @@ downloads it once, the first time it needs it, into its own data folder
 (`/data/models` in the Docker install), and loads it from there after
 every restart. Until the model is there, for example while the machine has
 no internet, search finds notes by their words only and says so.
+
+The beginning of a word is enough, and in the list a note that contains none
+of your words is marked **Similar in meaning**. While palaia sets up its
+search anew after an update, it finds notes by their words only.
 
 To search every memory at once, press Ctrl+K (⌘K on a Mac) or `/` anywhere
 in the dashboard, or use the search field at the top of the sidebar. Type a

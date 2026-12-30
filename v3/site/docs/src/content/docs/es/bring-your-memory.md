@@ -5,8 +5,8 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "a02b800757"
-  four-ways-in: "188667febc"
+  what-you-can-count-on: "7a2437a1c5"
+  four-ways-in: "c95f0c73ec"
   every-source: "82fd4c14db"
 ---
 
@@ -57,7 +57,9 @@ para esto, así que no necesitas conocer los detalles de abajo.
   repetir una importación después de añadir cosas en la herramienta antigua.
   Cuando la herramienta da a cada elemento su propio id (una página de
   Notion, una memoria de Mem0, una entrada de palaia v2), palaia lo reconoce
-  aunque lo hayas renombrado o movido, y los enlaces a él llevan a la nota que ya tiene. Un
+  aunque lo hayas renombrado o movido, y los enlaces a él llevan a la nota que ya tiene. Una nota sin
+  identificador (un archivo Markdown, una nota de Evernote) se reconoce
+  después de moverla mientras su título y su texto sean los mismos. Un
   elemento cuyo texto cambió nunca se importa por segunda vez: la vista
   previa indica la nota que tienes que actualizar a mano (si el elemento
   entró con una versión anterior de palaia, o si su entrada en **Por
@@ -102,7 +104,10 @@ Tu IA elige el que encaja; también puedes elegir tú.
   cambia nada allí. Los datos de MemPalace entran igual. Hindsight, Honcho,
   Mem0, OpenViking, Roam, Supermemory y Zep piden en su lugar una clave de
   acceso, que creas en la herramienta y escribes junto a su dirección. Si
-  palaia no puede leerlo todo, no importa nada y dice por qué. Mientras palaia
+  palaia no puede leerlo todo, no importa nada y dice por qué. Si la clave o
+  tu inicio de sesión caduca a mitad de camino, introduce una clave nueva o
+  vuelve a iniciar sesión en el plazo de un día: palaia continúa donde se
+  quedó. Mientras palaia
   aún está leyendo, puedes cancelar: se eliminan lo leído hasta entonces y la
   clave de acceso.
   Tu hub debe poder alcanzar la dirección; una herramienta que solo funciona

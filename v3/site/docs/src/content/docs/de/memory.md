@@ -6,11 +6,11 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  manage-your-notes: "b4ba0d2941"
+  manage-your-notes: "a5a415bca3"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
-  finding-things-again: "a9272756ae"
+  finding-things-again: "ac46b4e61c"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
   more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
@@ -73,6 +73,7 @@ eine Spalte, um zu sortieren, oder grenze die Liste nach Typ und Tag ein.
 Hake eine Notiz an, mehrere hintereinander (mit gedrückter Umschalttaste)
 oder alle, und wähle **Verschieben** oder **Löschen**. In einer geöffneten
 Notiz gibt es dieselben zwei Knöpfe.
+Links in anderen Notizen folgen einer verschobenen Notiz.
 
 Eine gelöschte Notiz verschwindet sofort aus dem Gedächtnis und aus jeder
 Suche. Im Dashboard lässt sie sich nicht zurückholen.
@@ -176,6 +177,11 @@ Datenordner (`/data/models` bei der Docker-Installation), und lädt es nach
 jedem Neustart von dort. Solange das Modell nicht da ist, zum Beispiel wenn
 der Rechner kein Internet hat, findet die Suche Notizen nur über ihre Wörter
 und sagt das auch.
+
+Der Anfang eines Wortes genügt, und eine Notiz, die keines deiner Wörter
+enthält, ist in der Liste mit **Ähnlicher Inhalt** gekennzeichnet. Solange
+palaia nach einem Update seine Suche neu aufbaut, findet es Notizen nur über
+ihre Wörter.
 
 Um alle Gedächtnisse auf einmal zu durchsuchen, drück irgendwo im Dashboard
 Strg+K (⌘K auf einem Mac) oder `/`, oder nutze das Suchfeld oben in der

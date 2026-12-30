@@ -6,11 +6,11 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  manage-your-notes: "b4ba0d2941"
+  manage-your-notes: "a5a415bca3"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
-  finding-things-again: "a9272756ae"
+  finding-things-again: "ac46b4e61c"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
   more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
@@ -73,6 +73,7 @@ su número de notas y, al lado, las notas de la carpeta que elijas. Haz clic
 en una columna para ordenar, o limita la lista por tipo y etiqueta. Marca una
 nota, varias seguidas (con la tecla Mayús) o todas, y elige **Mover** o
 **Eliminar**. Una nota abierta tiene los mismos dos botones.
+Los enlaces de otras notas siguen a una nota movida.
 
 Una nota eliminada desaparece al momento de la memoria y de toda búsqueda. El
 panel no puede recuperarla.
@@ -177,6 +178,11 @@ carpeta de datos (`/data/models` en la instalación con Docker), y lo carga
 desde allí después de cada reinicio. Mientras el modelo no está, por ejemplo
 si el equipo no tiene internet, la búsqueda encuentra las notas solo por
 sus palabras y lo indica.
+
+Basta con el principio de una palabra, y una nota que no contiene ninguna de
+tus palabras aparece en la lista marcada como **Contenido parecido**. Mientras
+palaia rehace su búsqueda después de una actualización, encuentra las notas
+solo por sus palabras.
 
 Para buscar en todas las memorias a la vez, pulsa Ctrl+K (⌘K en un Mac) o `/`
 en cualquier parte del panel, o usa el campo de búsqueda de la parte
