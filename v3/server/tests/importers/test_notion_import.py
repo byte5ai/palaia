@@ -485,6 +485,25 @@ def test_the_parts_of_a_split_export_share_the_limits(tmp_path: Path) -> None:
         items_from_zip(bomb, limits=limits)
 
 
+def test_parts_of_one_name_in_several_folders_lose_no_file(tmp_path: Path) -> None:
+    """Issue #1422: the name a file falls back to can be taken as well."""
+    upload = tmp_path / "all.zip"
+    folders = ("w", "x", "y", "z")
+    upload.write_bytes(
+        _zipped({f"{at}/P.zip": _zipped({"a.md": f"# {at}".encode()}) for at in folders})
+    )
+    expected = {"a.md": "# w", "P/a.md": "# x", "P-2/a.md": "# y", "P-3/a.md": "# z"}
+
+    load = items_from_zip(upload, limits=CLI_LIMITS)
+    assert {item.path: item.content.decode() for item in load.items} == expected
+    out = tmp_path / "out"
+    out.mkdir()
+    assert extract_zip(upload, out, limits=CLI_LIMITS) == []
+    assert {
+        path.relative_to(out).as_posix(): path.read_text() for path in out.rglob("*.md")
+    } == expected
+
+
 @pytest.mark.anyio
 async def test_a_zip_next_to_other_files_is_named_when_nothing_is_recognised(
     tmp_path: Path,
