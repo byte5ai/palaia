@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "../components/Button";
-import { InlineEmpty } from "../components/EmptyState";
+import { ErrorState, InlineEmpty } from "../components/EmptyState";
 import type { NotificationRecord } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
@@ -31,6 +31,8 @@ export function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<NotificationRecord[] | null>(null);
+  // Issue 1376: a list that did not load is an error, never "no notifications".
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [position, setPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -74,6 +76,17 @@ export function NotificationBell() {
     };
   }, [open]);
 
+  function loadEntries() {
+    setLoadError(null);
+    api
+      .listNotifications()
+      .then(setEntries)
+      .catch((err) => {
+        setEntries(null);
+        setLoadError(describeApiError(err));
+      });
+  }
+
   function toggleOpen() {
     const next = !open;
     if (next && buttonRef.current) {
@@ -83,12 +96,7 @@ export function NotificationBell() {
       setPosition({ top: rect.bottom + PANEL_GAP, left });
     }
     setOpen(next);
-    if (next) {
-      api
-        .listNotifications()
-        .then(setEntries)
-        .catch(() => setEntries([]));
-    }
+    if (next) loadEntries();
   }
 
   // Issue 376: a refused write (a rotated sign-in cookie, a hub that went
@@ -171,7 +179,15 @@ export function NotificationBell() {
                     {actionError}
                   </p>
                 ) : null}
-                {entries === null ? (
+                {loadError ? (
+                  <div className="popover__note">
+                    <ErrorState
+                      title={t.notificationsFailed}
+                      details={loadError}
+                      onRetry={loadEntries}
+                    />
+                  </div>
+                ) : entries === null ? (
                   <InlineEmpty>{t.loading}</InlineEmpty>
                 ) : entries.length === 0 ? (
                   <InlineEmpty>{t.noNotifications}</InlineEmpty>

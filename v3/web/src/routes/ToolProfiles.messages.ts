@@ -11,10 +11,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "For apps with many add-ons: the app sees 2 tools and finds the right one by description.",
     noMemories: "No memories yet.",
+    memoriesFailed: "Couldn't load the memories",
     noAddons: "No add-ons installed yet.",
+    addonsFailed: "Couldn't load the add-ons",
     working: "Working",
     notResponding: "Not responding",
     noTools: "No tools yet. Add a memory first.",
+    toolsFailed: "Couldn't load the tools",
     toolSaved: (name: string) => `Tool set ${name} saved.`,
     toolDeleted: (name: string) => `Tool set ${name} deleted.`,
     address: "Address",
@@ -29,6 +32,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Hide single tools",
     hideToolsText: "Unchecked tools disappear from the AI app's list entirely.",
     loadingTools: "Loading tools…",
+    loadingChoices: "Loading…",
     saving: "Saving…",
     save: "Save",
     cancel: "Cancel",
@@ -81,6 +85,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Only the default tool set exists. It includes every memory, and most setups only need it.",
     toolNames: "Tool names",
+    toolNamesFailed: "Couldn't load the tool names",
     toolNamesDescription: "Rename what AI apps see. Apps may ask you to approve renamed tools again.",
   },
   de: {
@@ -93,10 +98,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Für Apps mit vielen Add-ons: Die App sieht 2 Tools und findet das passende anhand der Beschreibung.",
     noMemories: "Noch keine Gedächtnisse.",
+    memoriesFailed: "Die Gedächtnisse konnten nicht geladen werden",
     noAddons: "Noch keine Add-ons installiert.",
+    addonsFailed: "Die Add-ons konnten nicht geladen werden",
     working: "Funktioniert",
     notResponding: "Antwortet nicht",
     noTools: "Noch keine Tools. Lege zuerst ein Gedächtnis an.",
+    toolsFailed: "Die Tools konnten nicht geladen werden",
     toolSaved: (name: string) => `Tool-Set ${name} gespeichert.`,
     toolDeleted: (name: string) => `Tool-Set ${name} gelöscht.`,
     address: "Adresse",
@@ -111,6 +119,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Einzelne Tools ausblenden",
     hideToolsText: "Tools ohne Haken verschwinden ganz aus der Liste der KI-App.",
     loadingTools: "Tools werden geladen …",
+    loadingChoices: "Wird geladen …",
     saving: "Wird gespeichert …",
     save: "Speichern",
     cancel: "Abbrechen",
@@ -163,6 +172,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Es gibt nur das Standard-Tool-Set. Es enthält jedes Gedächtnis, und die meisten Setups brauchen nur das.",
     toolNames: "Tool-Namen",
+    toolNamesFailed: "Die Tool-Namen konnten nicht geladen werden",
     toolNamesDescription:
       "Benenne um, was KI-Apps sehen. Apps bitten dich vielleicht, umbenannte Tools noch einmal zu bestätigen.",
   },
@@ -176,10 +186,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Para apps con muchos complementos: la app ve 2 herramientas y encuentra la adecuada por su descripción.",
     noMemories: "Todavía no hay memorias.",
+    memoriesFailed: "No se pudieron cargar las memorias",
     noAddons: "Todavía no hay complementos instalados.",
+    addonsFailed: "No se pudieron cargar los complementos",
     working: "Funciona",
     notResponding: "No responde",
     noTools: "Todavía no hay herramientas. Añade primero una memoria.",
+    toolsFailed: "No se pudieron cargar las herramientas",
     toolSaved: (name: string) => `Conjunto de herramientas ${name} guardado.`,
     toolDeleted: (name: string) => `Conjunto de herramientas ${name} eliminado.`,
     address: "Dirección",
@@ -194,6 +207,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Ocultar herramientas concretas",
     hideToolsText: "Las herramientas sin marcar desaparecen por completo de la lista de la app de IA.",
     loadingTools: "Cargando herramientas…",
+    loadingChoices: "Cargando…",
     saving: "Guardando…",
     save: "Guardar",
     cancel: "Cancelar",
@@ -246,6 +260,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Solo existe el conjunto de herramientas predeterminado. Incluye todas las memorias, y la mayoría de las configuraciones solo necesitan ese.",
     toolNames: "Nombres de herramientas",
+    toolNamesFailed: "No se pudieron cargar los nombres de las herramientas",
     toolNamesDescription:
       "Cambia el nombre de lo que ven las apps de IA. Puede que las apps te pidan aprobar de nuevo las herramientas renombradas.",
   },
@@ -259,10 +274,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Pour les apps avec beaucoup de modules : l'app voit 2 outils et trouve le bon grâce à sa description.",
     noMemories: "Aucune mémoire pour l'instant.",
+    memoriesFailed: "Impossible de charger les mémoires",
     noAddons: "Aucun module installé pour l'instant.",
+    addonsFailed: "Impossible de charger les extensions",
     working: "Fonctionne",
     notResponding: "Ne répond pas",
     noTools: "Aucun outil pour l'instant. Ajoute d'abord une mémoire.",
+    toolsFailed: "Impossible de charger les outils",
     toolSaved: (name: string) => `Jeu d'outils ${name} enregistré.`,
     toolDeleted: (name: string) => `Jeu d'outils ${name} supprimé.`,
     address: "Adresse",
@@ -277,6 +295,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Masquer des outils",
     hideToolsText: "Les outils décochés disparaissent complètement de la liste de l'app d'IA.",
     loadingTools: "Chargement des outils…",
+    loadingChoices: "Chargement…",
     saving: "Enregistrement…",
     save: "Enregistrer",
     cancel: "Annuler",
@@ -329,6 +348,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Seul le jeu d'outils par défaut existe. Il comprend toutes les mémoires, et la plupart des installations n'ont besoin que de lui.",
     toolNames: "Noms d'outils",
+    toolNamesFailed: "Impossible de charger les noms des outils",
     toolNamesDescription:
       "Renomme ce que voient les apps d'IA. Les apps peuvent te demander d'approuver à nouveau les outils renommés.",
   },
@@ -342,10 +362,13 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     routingDescription:
       "Per le app con molti componenti aggiuntivi: l'app vede 2 strumenti e trova quello giusto dalla descrizione.",
     noMemories: "Ancora nessuna memoria.",
+    memoriesFailed: "Impossibile caricare le memorie",
     noAddons: "Ancora nessun componente aggiuntivo installato.",
+    addonsFailed: "Impossibile caricare i componenti aggiuntivi",
     working: "Funziona",
     notResponding: "Non risponde",
     noTools: "Ancora nessuno strumento. Aggiungi prima una memoria.",
+    toolsFailed: "Impossibile caricare gli strumenti",
     toolSaved: (name: string) => `Set di strumenti ${name} salvato.`,
     toolDeleted: (name: string) => `Set di strumenti ${name} eliminato.`,
     address: "Indirizzo",
@@ -360,6 +383,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     hideTools: "Nascondi singoli strumenti",
     hideToolsText: "Gli strumenti senza spunta spariscono del tutto dall'elenco dell'app di AI.",
     loadingTools: "Caricamento degli strumenti…",
+    loadingChoices: "Caricamento…",
     saving: "Salvataggio…",
     save: "Salva",
     cancel: "Annulla",
@@ -412,6 +436,7 @@ export const toolProfilesMessages = defineMessages("toolProfiles", {
     onlyDefault:
       "Esiste solo il set di strumenti predefinito. Include tutte le memorie, e la maggior parte delle configurazioni usa solo quello.",
     toolNames: "Nomi degli strumenti",
+    toolNamesFailed: "Impossibile caricare i nomi degli strumenti",
     toolNamesDescription:
       "Rinomina ciò che vedono le app di AI. Le app potrebbero chiederti di approvare di nuovo gli strumenti rinominati.",
   },

@@ -899,6 +899,22 @@ describe("editing (issue 463)", () => {
     );
   });
 
+  it("says when the tool sets did not load, and loads them on Try again (#1376)", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(EMPTY_STATUS);
+    const list = vi
+      .spyOn(api, "listGatewayProfiles")
+      .mockRejectedValueOnce(new ApiError("/api/gateway/profiles", 503, undefined));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Let a tool set send" }));
+    expect(await screen.findByText("Couldn't load the tool sets")).toBeInTheDocument();
+    expect(screen.queryByText(/Every tool set can already send/)).not.toBeInTheDocument();
+
+    list.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Every tool set can already send/)).toBeInTheDocument();
+  });
+
   it("lists who may send, in plain words", async () => {
     vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
 

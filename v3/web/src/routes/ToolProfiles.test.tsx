@@ -131,6 +131,28 @@ describe("ToolProfiles screen (SPEC-305)", () => {
     expect(screen.queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
   });
 
+  it("says when memories, add-ons or tools did not load, and loads them on Try again (#1376)", async () => {
+    const down = new ApiError("/api/x", 503, undefined);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listGatewayVaults").mockRejectedValue(down);
+    const vaults = vi.spyOn(api, "listVaults").mockRejectedValueOnce(down);
+    vi.spyOn(api, "listGatewayUpstreams").mockRejectedValue(down);
+    vi.spyOn(api, "listGatewayProfileTools").mockRejectedValue(down);
+
+    mount();
+    expect(await screen.findByText("Couldn't load the tool names")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit: default" }));
+    const form = await screen.findByTestId("tool-set-form-default");
+    expect(await within(form).findByText("Couldn't load the tools")).toBeInTheDocument();
+    expect(within(form).getByText("Couldn't load the add-ons")).toBeInTheDocument();
+    expect(within(form).queryByText(/^No (memories|add-ons|tools)/)).not.toBeInTheDocument();
+
+    vaults.mockResolvedValue([WORK_VAULT]);
+    const failed = within(form).getByText("Couldn't load the memories").closest<HTMLElement>("[role=alert]")!;
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await within(form).findByLabelText(/^work/)).toBeChecked();
+  });
+
   it("creates a profile through the form", async () => {
     const listSpy = vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
     vi.spyOn(api, "listGatewayVaults").mockResolvedValue([WORK_VAULT_IDENTITY]);

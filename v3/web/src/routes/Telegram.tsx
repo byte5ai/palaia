@@ -41,6 +41,7 @@ import {
   Chip,
   Disclosure,
   Dot,
+  ErrorState,
   Field,
   IconButton,
   InlineEmpty,
@@ -704,6 +705,8 @@ function GrantEditor({
   const profileId = useId();
   const grantedKey = granted.join("\n");
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
+  const [profilesError, setProfilesError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [profile, setProfile] = useState(grant?.profile ?? "");
   const [everyBot, setEveryBot] = useState(
     grant ? grant.bots.includes(EVERY) : true,
@@ -725,15 +728,16 @@ function GrantEditor({
         const taken = new Set(grantedKey.split("\n"));
         const open = list.filter((p) => !p.managed && !taken.has(p.path));
         setProfiles(open);
+        setProfilesError(null);
         setProfile((current) => current || open[0]?.path || "");
       })
-      .catch(() => {
-        if (!cancelled) setProfiles([]);
+      .catch((err) => {
+        if (!cancelled) setProfilesError(describeApiError(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [grant, grantedKey]);
+  }, [grant, grantedKey, attempt]);
 
   const selected = profiles?.find((p) => p.path === profile);
 
@@ -758,6 +762,12 @@ function GrantEditor({
     <div className="settings-form">
         {grant ? (
         <p className="t-sm">{t.toolSetNamed(grant.profile)}</p>
+        ) : profilesError ? (
+          <ErrorState
+            title={t.toolSetsFailed}
+            details={profilesError}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
         ) : (
           <Field
           label={t.toolSetField}
