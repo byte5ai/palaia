@@ -646,6 +646,14 @@ pretend otherwise. What it does ship:
   `v3/server/src/palaia_hub/update_service.py`. The dashboard's update
   banner has the same *Update now* (one shared flow,
   `v3/web/src/routes/settings/updateFlow.ts`).
+- **Old images** (issue #1397). Once an update of palaia runs, the installer
+  and the Pi's updater delete the images earlier updates left
+  (`remove_old_images` in `palaia-updater.py`). The image that ran before
+  stays for going back. Another one goes only when all its names are
+  `ghcr.io/byte5ai/palaia`, no container uses it, running or not, and it is
+  older than the one that runs now. The add-on supervisor does the same after
+  an add-on's update, for palaia's own add-ons only. Compose and app-store
+  installs keep their images: whoever runs those tools decides.
 - **Without the updater** (issue #822) the banner and Settings › Updates
   show plain words and the one command that installs the update on this
   kind of install, with a copy button

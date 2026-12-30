@@ -178,7 +178,29 @@ def resolve(ref):
     return None
 
 code = 0
-if args[0] == "inspect":
+if args[0] == "inspect" and args[1] != "--format":
+    print(json.dumps([{"Image": s["containers"][name]["image"]} for name in args[1:]]))
+elif args[0] == "ps":
+    print("\n".join(s["containers"]))
+elif args[:2] == ["image", "ls"]:
+    print("\n".join(s["images"]))
+elif args[:2] == ["image", "rm"]:
+    # As Docker: a tag goes alone while the image has others; without
+    # --force an image a container uses or with several tags stays.
+    image_id = resolve(args[2])
+    info = s["images"].get(image_id)
+    tags = info["RepoTags"] if info else []
+    used = any(c["image"] == image_id for c in s["containers"].values())
+    if info is None or (len(tags) > 1 and args[2] == image_id):
+        code = 1
+    elif len(tags) > 1:
+        tags.remove(args[2]); s["tags"].pop(args[2], None)
+    elif used:
+        code = 1
+    else:
+        del s["images"][image_id]
+        s["tags"] = {tag: i for tag, i in s["tags"].items() if i != image_id}
+elif args[0] == "inspect":
     c = s["containers"].get(args[-1])
     if c is None:
         code = 1
@@ -189,11 +211,11 @@ if args[0] == "inspect":
     elif args[2] == "{{if .State.Health}}{{.State.Health.Status}}{{end}}":
         print(c.get("health", ""))
 elif args[:2] == ["image", "inspect"]:
-    image_id = resolve(args[2])
-    if image_id is None:
+    found = [resolve(ref) for ref in args[2:]]
+    if None in found:
         print("[]"); code = 1
     else:
-        print(json.dumps([s["images"][image_id]]))
+        print(json.dumps([s["images"][image_id] for image_id in found]))
 elif args[0] == "pull":
     target = s["pullable"].get(args[1])
     if target is None and resolve(args[1]) is not None and "@" in args[1]:
@@ -1157,6 +1179,88 @@ def test_a_pi_update_pins_the_image_and_restarts_the_service(pi: Host) -> None:
         "health": "healthy",
     }
     assert pi.leftovers() == []
+
+
+def _image(letter: str, day: int, *tags: str, digests: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        "Id": "sha256:" + letter * 64,
+        "RepoTags": list(tags),
+        "RepoDigests": list(digests),
+        "Created": f"2026-12-{day:02}T10:00:00.123456789Z",
+        "Config": {"Labels": {}},
+    }
+
+
+def _with_older_images(host: Host) -> set[str]:
+    """Images on the server beside the old and the new version; returns the
+    ids of those an update may delete."""
+    state = host.state()
+    state["images"][OLD_ID]["Created"] = "2026-12-10T10:00:00Z"
+    state["images"][NEW_ID]["Created"] = "2026-12-20T10:00:00Z"
+    removable = [
+        _image("c", 1, f"{REPO}:3.0.0-rc11", f"{REPO}:beta"),
+        # Its tag moved on with the next pull; the digest is what is left.
+        _image("d", 2, digests=(f"{REPO}@sha256:{'3' * 64}",)),
+    ]
+    staying = [
+        # Another palaia on this server, stopped at the moment.
+        _image("e", 3, f"{REPO}:3.0.0-rc12"),
+        # Not palaia's, or not only palaia's.
+        _image("f", 4, "ghcr.io/byte5ai/palaia-browser:0.1.0"),
+        _image("0", 5, "example.org/palaia:1"),
+        _image("7", 6, f"{REPO}:3.0.0-rc10", "example.org/mine:kept"),
+        _image("8", 7),
+        # Newer than what runs, so nothing an earlier update left.
+        _image("9", 28, f"{REPO}:edge"),
+    ]
+    state["images"].update({image["Id"]: image for image in (*removable, *staying)})
+    for image in (*removable, *staying):
+        state["tags"].update(dict.fromkeys(image["RepoTags"], image["Id"]))
+    state["containers"]["second"] = {"image": "sha256:" + "e" * 64, "running": False}
+    host.write_state(state)
+    return {image["Id"] for image in removable}
+
+
+def test_a_pi_update_that_worked_deletes_only_palaias_own_older_images(pi: Host) -> None:
+    """Issue #1397: every update left a whole image on the SD card."""
+    removable = _with_older_images(pi)
+    before = set(pi.state()["images"])
+    pi.request()
+    pi.run()
+    assert pi.status()["state"] == "done", pi.status()
+    assert before - set(pi.state()["images"]) == removable
+    assert OLD_ID in pi.state()["images"]
+
+
+def test_a_pi_update_that_failed_deletes_no_image(pi: Host) -> None:
+    _with_older_images(pi)
+    state = pi.state()
+    state["images"][NEW_ID]["crash"] = True
+    pi.write_state(state)
+    before = set(state["images"])
+    pi.request()
+    pi.run()
+    assert pi.status()["state"] == "failed"
+    assert set(pi.state()["images"]) == before
+
+
+@pytest.mark.parametrize(
+    ("previous", "goes"), [(OLD_ID, True), (NEW_ID, False), ("sha256:unknown", False)]
+)
+def test_the_installer_deletes_older_images_only_after_an_update(
+    host: Host, previous: str, goes: bool
+) -> None:
+    """A run of the installer that replaced the same version updated nothing,
+    and which image is the one to go back to is not known then."""
+    removable = _with_older_images(host)
+    state = host.state()
+    state["containers"]["palaia"]["image"] = NEW_ID
+    state["containers"]["palaia-addons"]["image"] = NEW_ID
+    host.write_state(state)
+    before = set(state["images"])
+    result = host.run("remove-old-images", "--container", "palaia", "--previous", previous)
+    assert result.returncode == 0, result.stderr
+    assert before - set(host.state()["images"]) == (removable if goes else set())
 
 
 def test_a_failed_pi_pull_changes_nothing(pi: Host) -> None:

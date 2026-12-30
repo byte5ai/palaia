@@ -58,6 +58,7 @@ from .policy import (
     MANAGED_LABEL,
     MANAGED_VALUE,
     MEMORY_LABEL,
+    OWN_ADDON_IMAGES,
     PORT_LABEL,
     ROUTE_LABEL,
     SPEC_LABEL,
@@ -76,6 +77,7 @@ from .policy import (
     gateway_config_json,
     gateway_network_create_body,
     gateway_volume_create_body,
+    image_repository,
     is_gateway,
     is_managed,
     job_container_create_body,
@@ -296,6 +298,8 @@ class AddonSupervisor:
         # time: a gateway created meanwhile joins exactly the routed networks.
         self._gateway_lock = asyncio.Lock()
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        #: The image each running :meth:`apply` is about to start.
+        self._applying: dict[str, str] = {}
         #: Runs whose jobs were stopped, newest last, per job owner: a job of
         #: such a run that is still fetching its image never starts.
         self._stopped_runs: defaultdict[str, deque[str]] = defaultdict(
@@ -491,57 +495,116 @@ class AddonSupervisor:
         """
         check_key(key)
         async with self._locks[key]:
-            if await self.engine.inspect_image(spec.image) is None:
-                try:
-                    await self.engine.pull(spec.image)
-                except DockerAPIError as exc:
-                    raise ImagePullError(str(exc), status=exc.status) from exc
-            await self._ensure_volume(key, volume=volume, owner=owner)
-            await self._ensure_network(key)
+            self._applying[key] = spec.image
+            try:
+                return await self._apply(key, spec, volume=volume, owner=owner)
+            finally:
+                del self._applying[key]
+
+    async def _apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None, owner: str
+    ) -> AddonStatus:
+        """:meth:`apply`, under the add-on's lock."""
+        if await self.engine.inspect_image(spec.image) is None:
+            try:
+                await self.engine.pull(spec.image)
+            except DockerAPIError as exc:
+                raise ImagePullError(str(exc), status=exc.status) from exc
+        await self._ensure_volume(key, volume=volume, owner=owner)
+        await self._ensure_network(key)
+        existing = await self._managed_container(key)
+        fingerprint = spec.fingerprint()
+        route = spec.route_fingerprint()
+        if existing is not None:
+            labels = (existing.get("Config") or {}).get("Labels") or {}
+            memory = None if spec.memory_mb is None else str(spec.memory_mb)
+            if (
+                labels.get(SPEC_LABEL) == fingerprint
+                and labels.get(ROUTE_LABEL) == route
+                and labels.get(MEMORY_LABEL) == memory
+            ):
+                # The labels are set when the container is created, before
+                # it is joined to its way out and started (#1047): an
+                # apply cut off in between is finished here.
+                networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
+                if spec.network and route is None and EGRESS_NETWORK not in networks:
+                    async with self._egress_lock:
+                        await self._ensure_egress()
+                        await self.engine.connect_network(EGRESS_NETWORK, str(existing["Id"]))
+                elif route is not None and EGRESS_NETWORK in networks:
+                    await self.engine.disconnect_network(EGRESS_NETWORK, str(existing["Id"]))
+                    await self._release_egress()
+                await self._route_way_out(key, routed=route is not None)
+                if not (existing.get("State") or {}).get("Running"):
+                    await self.engine.start_container(str(existing["Id"]))
+                await self._attach_hub_to(network_name(key))
+                return await self._status(key)
+            await self._stop_and_remove(existing)
+        container_id = await self.engine.create_container(
+            container_name(key), container_create_body(key, spec)
+        )
+        if spec.network and route is None:
+            async with self._egress_lock:
+                await self._ensure_egress()
+                await self.engine.connect_network(EGRESS_NETWORK, container_id)
+        elif existing is not None:
+            # The add-on may have had the egress network before this spec.
+            await self._release_egress()
+        # The gateway is there before the add-on starts, so the add-on
+        # finds its route at once.
+        await self._route_way_out(key, routed=route is not None)
+        await self.engine.start_container(container_id)
+        await self._attach_hub_to(network_name(key))
+        return await self._status(key)
+
+    async def remove_old_images(self, key: str, previous: str) -> list[str]:
+        """Delete the images earlier updates of add-on ``key`` left (issue
+        #1397), once an update worked; the ids that are gone.
+
+        Every update pulls a whole image. ``previous``, the reference of the
+        one that ran before, stays for going back. Another image goes only
+        when every name it has is one of this add-on's repository, that is one
+        of palaia's own (:data:`OWN_ADDON_IMAGES`), no container on the server
+        uses it and it was built before the one that runs now.
+        """
+        async with self._locks[check_key(key)]:
             existing = await self._managed_container(key)
-            fingerprint = spec.fingerprint()
-            route = spec.route_fingerprint()
-            if existing is not None:
-                labels = (existing.get("Config") or {}).get("Labels") or {}
-                memory = None if spec.memory_mb is None else str(spec.memory_mb)
+            if existing is None:
+                return []
+            current = str(existing.get("Image") or "")
+            repository = image_repository(str((existing.get("Config") or {}).get("Image") or ""))
+            before = str((await self.engine.inspect_image(previous) or {}).get("Id") or "")
+            if not repository.startswith(OWN_ADDON_IMAGES) or not before or before == current:
+                return []
+            images = {str(image.get("Id")): image for image in await self.engine.list_images()}
+            built = int((images.get(current) or {}).get("Created") or 0)
+            gone = []
+            for image_id, image in images.items():
+                tags = [t for t in image.get("RepoTags") or [] if t != "<none>:<none>"]
+                digests = [d for d in image.get("RepoDigests") or [] if d != "<none>@<none>"]
+                names = [*tags, *digests]
                 if (
-                    labels.get(SPEC_LABEL) == fingerprint
-                    and labels.get(ROUTE_LABEL) == route
-                    and labels.get(MEMORY_LABEL) == memory
+                    image_id in (current, before)
+                    or not names
+                    or any(image_repository(name) != repository for name in names)
+                    or not 0 < int(image.get("Created") or 0) < built
+                    # Asked again for each: another add-on may start meanwhile.
+                    or image_id in await self.engine.used_images()
+                    or {d.partition("@")[2] for d in digests}
+                    & {i.partition("@")[2] for i in self._applying.values()}
                 ):
-                    # The labels are set when the container is created, before
-                    # it is joined to its way out and started (#1047): an
-                    # apply cut off in between is finished here.
-                    networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
-                    if spec.network and route is None and EGRESS_NETWORK not in networks:
-                        async with self._egress_lock:
-                            await self._ensure_egress()
-                            await self.engine.connect_network(EGRESS_NETWORK, str(existing["Id"]))
-                    elif route is not None and EGRESS_NETWORK in networks:
-                        await self.engine.disconnect_network(EGRESS_NETWORK, str(existing["Id"]))
-                        await self._release_egress()
-                    await self._route_way_out(key, routed=route is not None)
-                    if not (existing.get("State") or {}).get("Running"):
-                        await self.engine.start_container(str(existing["Id"]))
-                    await self._attach_hub_to(network_name(key))
-                    return await self._status(key)
-                await self._stop_and_remove(existing)
-            container_id = await self.engine.create_container(
-                container_name(key), container_create_body(key, spec)
-            )
-            if spec.network and route is None:
-                async with self._egress_lock:
-                    await self._ensure_egress()
-                    await self.engine.connect_network(EGRESS_NETWORK, container_id)
-            elif existing is not None:
-                # The add-on may have had the egress network before this spec.
-                await self._release_egress()
-            # The gateway is there before the add-on starts, so the add-on
-            # finds its route at once.
-            await self._route_way_out(key, routed=route is not None)
-            await self.engine.start_container(container_id)
-            await self._attach_hub_to(network_name(key))
-            return await self._status(key)
+                    continue
+                try:
+                    # By its tags first: Docker deletes one with several only so.
+                    for reference in (*tags, image_id):
+                        await self.engine.remove_image(reference)
+                except DockerAPIError as exc:
+                    logger.warning("could not delete the old image %s: %s", names[0], exc)
+                    continue
+                gone.append(image_id)
+            if gone:
+                logger.info("deleted %d old image(s) of %s", len(gone), key)
+            return gone
 
     async def start_addon(self, key: str) -> AddonStatus:
         async with self._locks[check_key(key)]:

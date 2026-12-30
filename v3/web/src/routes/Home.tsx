@@ -105,7 +105,7 @@ function indexPercent(progress: IndexProgress): number {
   return total === 0 ? 100 : Math.round((100 * progress.ready) / total);
 }
 
-/** How often the server's memory is read while the page is open. */
+/** How often the server's memory and disk space are read while the page is open. */
 const MEMORY_POLL_MS = 30_000;
 
 type BackupState = BackupTargetsResponse | "needs-sign-in" | null | undefined;
@@ -226,6 +226,7 @@ export function Home() {
   // Issue #1215: installed add-ons with an update waiting.
   const [addonUpdates, setAddonUpdates] = useState<InstalledAddon[]>([]);
   const [memory, setMemory] = useState<MemoryUse["server"]>(null);
+  const [disk, setDisk] = useState<MemoryUse["disk"]>(null);
   // Issue 1288: the palaia agents whose last runs all failed, by name.
   const [failingAgents, setFailingAgents] = useState<string[]>([]);
   // Issue #1201: kept on the hub; null until it answered, and the one-time
@@ -334,17 +335,19 @@ export function Home() {
     };
   }, [attempt]);
 
-  // Issue 1350: the server's memory, read again while the page is open.
+  // Issues 1350 and 1397: the server's memory and disk space, read again while the page is open.
   useEffect(() => {
     let cancelled = false;
     const read = () => {
       api
         .memoryUse()
         .then((use) => {
-          if (!cancelled) setMemory(use.server);
+          if (cancelled) return;
+          setMemory(use.server);
+          setDisk(use.disk);
         })
         .catch(() => {
-          // older hubs, or no answer: nothing to say about memory
+          // older hubs, or no answer: nothing to say about either
         });
     };
     read();
@@ -625,6 +628,11 @@ export function Home() {
                     )}
                   </StatusPill>
                 ) : null}
+                {disk ? (
+                  <StatusPill tone={disk.low ? "warn" : "neutral"} dot={disk.low}>
+                    {t.diskFree(memorySize(disk.free, locale), memorySize(disk.total, locale))}
+                  </StatusPill>
+                ) : null}
                 {toFile ? (
                   <StatusPill tone="info" title={t.toFileTitle}>
                     {t.notesToFile(toFile)}
@@ -786,6 +794,14 @@ export function Home() {
               memorySize(memory.available, locale),
               memorySize(memory.total, locale),
             )}
+          </Callout>
+        </div>
+      ) : null}
+
+      {disk?.low ? (
+        <div data-testid="disk-low">
+          <Callout tone="warn" title={t.diskLowTitle}>
+            {t.diskLowText(memorySize(disk.free, locale), memorySize(disk.total, locale))}
           </Callout>
         </div>
       ) : null}

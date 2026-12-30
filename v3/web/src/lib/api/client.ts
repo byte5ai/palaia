@@ -1377,6 +1377,8 @@ export interface AddonMemory {
 export interface MemoryUse {
   /** `null` where the system does not say. */
   server: { total: number; available: number; low: boolean } | null;
+  /** The disk palaia writes to with the least room left. Missing on an older hub. */
+  disk?: { total: number; free: number; low: boolean } | null;
   /** The running container add-ons, the largest first. */
   addons: (AddonMemory & { upstream_key: string; name: string })[] | null;
 }

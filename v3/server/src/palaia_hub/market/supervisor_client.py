@@ -97,6 +97,7 @@ class AddonRuntime(Protocol):
     async def health_output(self, key: str) -> str | None: ...
     async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
+    async def remove_old_images(self, key: str, *, previous: str) -> None: ...
 
 
 class MemoryRuntime(Protocol):
@@ -313,6 +314,21 @@ class SupervisorClient:
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
+
+    async def remove_old_images(self, key: str, *, previous: str) -> None:
+        """After an update of the add-on that worked: delete its images from
+        before ``previous``, the one that ran until now (issue #1397). A
+        supervisor too old for it leaves them."""
+        try:
+            await self._call(
+                "POST",
+                f"/v1/addons/{key}/remove-old-images",
+                body={"previous": previous},
+                timeout=300.0,
+            )
+        except SupervisorRequestError as exc:
+            if exc.status not in (404, 405):
+                raise
 
     async def put_route(self, config: dict[str, Any] | None) -> RouteGatewayStatus:
         """Run the route gateway with ``config``, or remove it with ``None``

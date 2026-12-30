@@ -3944,6 +3944,11 @@ class InstallService:
             raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
 
         new_record = self._drop_unused_secrets(new_record)
+        try:
+            await self.runtime.remove_old_images(record.addon_key, previous=record.image)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            # The update worked; the next one deletes what stays now.
+            logger.warning("could not delete old images of %s: %s", record.name, exc)
         self._publish(
             "addon.updated",
             {

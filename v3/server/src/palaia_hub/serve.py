@@ -831,11 +831,13 @@ async def build_production_app(
         ),
     )
 
-    # Issue #1350: what the server and the add-ons use of their memory.
+    # Issue #1350: what the server and the add-ons use of their memory. #1397:
+    # and how full the disks with palaia's own folder and the memories are.
     memory_watch = MemoryWatch(
         runtime=SupervisorClient(),
         installed=install_service.installed_store,
         notifications=notification_store,
+        disks=lambda: [stash_home, *(record.path for record in registry.records())],
     )
     install_service.memory_of = memory_watch.of
 

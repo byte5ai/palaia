@@ -461,3 +461,58 @@ async def test_another_memory_limit_takes_effect_on_the_same_image(
         await supervisor.apply("browser", _spec(memory_mb=memory_mb))
         assert len(fake_docker.created) == made
     assert [b["HostConfig"]["Memory"] >> 20 for b in fake_docker.created] == [1024, 2048, 1024]
+
+
+def _stored(letter: str, created: int, name: str = "ghcr.io/byte5ai/palaia-browser") -> dict:
+    return {
+        "Id": f"sha256:{letter * 64}",
+        "RepoTags": [],
+        "RepoDigests": [f"{name}@sha256:{letter * 64}"],
+        "Created": created,
+    }
+
+
+async def test_after_an_update_only_older_images_of_that_add_on_go(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """Issue #1397: every update left the image before it on the disk."""
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    name = "ghcr.io/byte5ai/palaia-browser"
+    old = [_stored("1", 10), {**_stored("2", 20), "RepoTags": [f"{name}:0.0.2", f"{name}:beta"]}]
+    kept = [
+        _stored("a", 30),  # ran until the update
+        _stored("b", 40),  # runs now
+        _stored("3", 15),  # another container uses it
+        _stored("4", 50),  # newer than what runs
+        _stored("5", 12, "ghcr.io/byte5ai/palaia-finance"),
+        {**_stored("6", 13), "RepoTags": ["example.org/mine:kept"]},
+    ]
+    fake_docker.stored = [*old, *kept]
+    await supervisor.apply("browser", _spec())
+    await supervisor.apply("other", _spec(image=f"{name}@sha256:{'3' * 64}"))
+    await supervisor.stop_addon("other")
+
+    previous = f"{name}:0.1.0@sha256:{'a' * 64}"
+    gone = await supervisor.remove_old_images("browser", previous)
+    assert gone == [f"sha256:{'1' * 64}", f"sha256:{'2' * 64}"]
+    assert [image["Id"] for image in fake_docker.stored] == [image["Id"] for image in kept]
+
+
+@pytest.mark.parametrize(
+    ("name", "previous"),
+    [
+        # An image of somebody else may be there for something else.
+        ("docker.io/library/redis", "a"),
+        # The same version again: which one is there to go back to is not known.
+        ("ghcr.io/byte5ai/palaia-browser", "b"),
+        ("ghcr.io/byte5ai/palaia-browser", "e"),
+    ],
+)
+async def test_no_image_goes_when_it_is_not_certain(
+    engine: DockerEngine, fake_docker: FakeDocker, name: str, previous: str
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    fake_docker.stored = [_stored(c, n, name) for c, n in (("1", 10), ("a", 30), ("b", 40))]
+    await supervisor.apply("browser", _spec(image=f"{name}@{DIGEST}"))
+    assert await supervisor.remove_old_images("browser", f"{name}@sha256:{previous * 64}") == []
+    assert len(fake_docker.stored) == 3

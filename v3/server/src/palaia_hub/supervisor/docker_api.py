@@ -192,6 +192,20 @@ class DockerEngine:
     async def inspect_image(self, image: str) -> dict[str, Any] | None:
         return await self._maybe("GET", f"/images/{image}/json")
 
+    async def list_images(self) -> list[dict[str, Any]]:
+        response = await self._raw("GET", "/images/json")
+        result: list[dict[str, Any]] = response.json()
+        return result
+
+    async def remove_image(self, reference: str) -> None:
+        """Remove a tag, or an image by its id. Not forced: the daemon
+        refuses an image that a container uses, running or not."""
+        try:
+            await self._raw("DELETE", f"/images/{reference}", timeout=120.0)
+        except DockerAPIError as exc:
+            if exc.status != 404:
+                raise
+
     # -------------------------------------------------------- containers
 
     async def inspect_container(self, name: str) -> dict[str, Any] | None:
@@ -205,6 +219,12 @@ class DockerEngine:
         )
         result: list[dict[str, Any]] = response.json()
         return result
+
+    async def used_images(self) -> set[str]:
+        """The ids of the images any container on the server uses, running or
+        not, palaia's or not."""
+        response = await self._raw("GET", "/containers/json", params={"all": "1"})
+        return {str(c.get("ImageID")) for c in response.json()}
 
     async def create_container(self, name: str, body: dict[str, Any]) -> str:
         response = await self._raw("POST", "/containers/create", params={"name": name}, body=body)

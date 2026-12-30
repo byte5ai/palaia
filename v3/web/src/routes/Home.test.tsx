@@ -905,6 +905,28 @@ describe("Overview — a palaia agent keeps failing (issue 1288)", () => {
     );
   });
 
+  it("shows the free disk space and warns when hardly any is left", async () => {
+    mockApi();
+    const GB = 1024 ** 3;
+    const use = vi.spyOn(api, "memoryUse").mockResolvedValue({
+      server: null,
+      disk: { total: 40 * GB, free: 21.5 * GB, low: false },
+      addons: null,
+    });
+    const { unmount } = mount();
+    expect(await screen.findByText("21.5 GB of 40 GB disk space free")).toBeInTheDocument();
+    expect(screen.queryByTestId("disk-low")).toBeNull();
+    unmount();
+
+    use.mockResolvedValue({
+      server: null,
+      disk: { total: 40 * GB, free: 0.5 * GB, low: true },
+      addons: null,
+    });
+    mount();
+    expect(await screen.findByTestId("disk-low")).toHaveTextContent("512 MB of 40 GB are free.");
+  });
+
   it("names every one of them when several do", async () => {
     mockApi({ agents: [agent("page-watch", true), agent("daily-digest", true)] });
     mount();

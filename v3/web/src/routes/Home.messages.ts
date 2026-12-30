@@ -64,6 +64,10 @@ export const homeMessages = defineMessages("home", {
     memoryLowText: (free: string, total: string) =>
       `${free} of ${total} are free. If nothing is left, programs on the server stop. Remove add-ons you don't need, or give the server more memory.`,
     memoryLowOpen: "Open add-ons",
+    diskFree: (free: string, total: string) => `${free} of ${total} disk space free`,
+    diskLowTitle: "The server has hardly any free disk space",
+    diskLowText: (free: string, total: string) =>
+      `${free} of ${total} are free. If nothing is left, palaia can't save notes or install updates. Delete files on the server that you don't need, or give it a larger disk.`,
     agentsFailingOpen: "Open agents",
 
     addonUpdatesTitle: (n: number) =>
@@ -178,6 +182,10 @@ export const homeMessages = defineMessages("home", {
     memoryLowText: (free: string, total: string) =>
       `${free} von ${total} sind frei. Ist nichts mehr frei, werden Programme auf dem Server beendet. Entferne Add-ons, die du nicht brauchst, oder gib dem Server mehr Speicher.`,
     memoryLowOpen: "Add-ons öffnen",
+    diskFree: (free: string, total: string) => `${free} von ${total} Festplatte frei`,
+    diskLowTitle: "Auf der Festplatte des Servers ist kaum noch Platz",
+    diskLowText: (free: string, total: string) =>
+      `${free} von ${total} sind frei. Ist nichts mehr frei, kann palaia keine Notizen speichern und keine Updates installieren. Lösche auf dem Server Dateien, die du nicht brauchst, oder gib ihm eine größere Festplatte.`,
     agentsFailingOpen: "Agenten öffnen",
 
     addonUpdatesTitle: (n: number) =>
@@ -293,6 +301,10 @@ export const homeMessages = defineMessages("home", {
     memoryLowText: (free: string, total: string) =>
       `Quedan libres ${free} de ${total}. Si se agotan, se cierran programas del servidor. Quita los complementos que no necesites o dale más memoria al servidor.`,
     memoryLowOpen: "Abrir complementos",
+    diskFree: (free: string, total: string) => `${free} de ${total} de disco libres`,
+    diskLowTitle: "Al servidor casi no le queda espacio en disco",
+    diskLowText: (free: string, total: string) =>
+      `Quedan libres ${free} de ${total}. Si se agotan, palaia no puede guardar notas ni instalar actualizaciones. Borra del servidor los archivos que no necesites o dale un disco más grande.`,
     agentsFailingOpen: "Abrir agentes",
 
     addonUpdatesTitle: (n: number) =>
@@ -407,6 +419,10 @@ export const homeMessages = defineMessages("home", {
     memoryLowText: (free: string, total: string) =>
       `${free} sur ${total} sont libres. S'il n'en reste plus, des programmes du serveur s'arrêtent. Retire les modules dont tu n'as pas besoin ou donne plus de mémoire au serveur.`,
     memoryLowOpen: "Ouvrir les modules",
+    diskFree: (free: string, total: string) => `${free} d'espace disque libre sur ${total}`,
+    diskLowTitle: "Le serveur n'a presque plus d'espace disque",
+    diskLowText: (free: string, total: string) =>
+      `${free} sur ${total} sont libres. S'il n'en reste plus, palaia ne peut plus enregistrer de notes ni installer de mises à jour. Supprime du serveur les fichiers dont tu n'as pas besoin ou donne-lui un disque plus grand.`,
     agentsFailingOpen: "Ouvrir les agents",
 
     addonUpdatesTitle: (n: number) =>
@@ -522,6 +538,10 @@ export const homeMessages = defineMessages("home", {
     memoryLowText: (free: string, total: string) =>
       `Sono liberi ${free} su ${total}. Se finiscono, alcuni programmi del server vengono chiusi. Rimuovi i componenti che non ti servono o dai più memoria al server.`,
     memoryLowOpen: "Apri i componenti",
+    diskFree: (free: string, total: string) => `${free} di spazio su disco liberi su ${total}`,
+    diskLowTitle: "Il server non ha quasi più spazio su disco",
+    diskLowText: (free: string, total: string) =>
+      `Sono liberi ${free} su ${total}. Se finiscono, palaia non può più salvare note né installare aggiornamenti. Elimina dal server i file che non ti servono o dagli un disco più grande.`,
     agentsFailingOpen: "Apri gli agenti",
 
     addonUpdatesTitle: (n: number) =>

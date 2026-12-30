@@ -56,6 +56,8 @@ class FakeSupervisor:
     applied: list[tuple[str, AddonSpec]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     attached: int = 0
+    #: ``remove_old_images`` as asked: the add-on and the image that stays.
+    tidied: list[tuple[str, str]] = field(default_factory=list)
     running: dict[str, AddonSpec] = field(default_factory=dict)
     #: Add-ons whose data volume exists (made by the first apply, #996).
     volumes: set[str] = field(default_factory=set)
@@ -272,6 +274,10 @@ class FakeSupervisor:
     async def attach_hub(self) -> None:
         self._check()
         self.attached += 1
+
+    async def remove_old_images(self, key: str, *, previous: str) -> None:
+        self._check()
+        self.tidied.append((key, previous))
 
 
 async def _hub(tmp_path: Path, fake: FakeSupervisor) -> ProductionApp:
@@ -609,6 +615,8 @@ async def test_an_update_runs_the_new_digest_only_after_consent(
         assert spec.image == f"{IMAGE}@sha256:{'3' * 64}"
         # Same settings, secret read back from the secret store.
         assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+        # #1397: older images may go now, not the one that ran until here.
+        assert fake.tidied == [(_key, f"{IMAGE}@{DIGEST_1}")]
 
 
 async def test_a_failed_update_starts_the_previous_version_again(
@@ -640,6 +648,7 @@ async def test_a_failed_update_starts_the_previous_version_again(
         installed = (await http.get("/api/market/installed")).json()
         assert installed[0]["up"] is True
         assert SECRET not in failed.text
+        assert fake.tidied == []
 
 
 async def test_an_install_that_would_clash_touches_no_container(
