@@ -241,6 +241,18 @@ def test_a_second_palaia_on_docker_desktop_gets_its_own_cloud_port(tmp_path: Pat
     assert not any("PALAIA_INSTALL" in arg for arg in hub)
 
 
+def test_a_second_palaia_on_the_host_network_gets_its_own_internal_port(tmp_path: Path) -> None:
+    """Every port of the hub is the computer's own there."""
+    (tmp_path / "linux").mkdir()
+    (tmp_path / "desktop").mkdir()
+    args, _ = _run(tmp_path / "linux", "Debian GNU/Linux 13", PALAIA_HUB_PORT="8431")
+    assert "PALAIA_PORT=8431" in args
+    # Not the documented commands any more, which would take 8421.
+    assert not any("PALAIA_INSTALL" in arg for arg in args)
+    args, _ = _run(tmp_path / "desktop", "Docker Desktop", PALAIA_HUB_PORT="8431")
+    assert not any("PALAIA_PORT" in arg for arg in args)
+
+
 def test_another_cloud_port_on_the_host_network_stays_on_loopback(tmp_path: Path) -> None:
     args, _ = _run(tmp_path, "Debian GNU/Linux 13", PALAIA_CLOUD_PORT="8432")
     assert "CLOUD_PORT=8432" in args
