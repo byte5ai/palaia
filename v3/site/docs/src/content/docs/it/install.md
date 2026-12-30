@@ -4,7 +4,7 @@ description: Cinque minuti, un comando, poi il browser — installare palaia su 
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "b9e2a74542"
+  the-one-command: "67988bd140"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -96,11 +96,12 @@ volta:
    robusta e conservarla. Niente gestore di password? **Suggerisci una
    password** mette una password lunga e facile da leggere in entrambi i
    campi e la mostra, con un pulsante **Copia**. Salvala prima di
-   continuare: palaia non può mostrarla di nuovo.
+   continuare: palaia non può mostrarla di nuovo. Poi palaia si riavvia una
+   volta e da quel momento la dashboard chiede questo account.
 4. **Accesso cloud** — solo per ChatGPT e Claude: l'indirizzo pubblico
-   `https://` di palaia. palaia si riavvia una volta, ti chiede di accedere,
-   poi controlla quell'indirizzo nel modo in cui lo raggiungono ChatGPT e
-   Claude.
+   `https://` di palaia. palaia si riavvia ancora una volta, poi controlla
+   quell'indirizzo nel modo in cui lo raggiungono ChatGPT e Claude. Con **Non
+   ora** l'accesso alla dashboard resta attivo.
 5. **Collega un'app di AI** — i passaggi per l'app che usi, fino a quando
    palaia riceve la sua prima richiesta.
 6. **Riordino** — se palaia riordina le tue memorie in background con un

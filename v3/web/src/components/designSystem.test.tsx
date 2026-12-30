@@ -152,6 +152,40 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
+  it.each([
+    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+    ["a click beside it", () => fireEvent.mouseDown(document.querySelector(".scrim")!)],
+  ])("asks before %s throws away what was typed (issue 1374)", (_, dismiss) => {
+    render(<DialogHarness />);
+    const opener = screen.getByRole("button", { name: "New memory" });
+    opener.focus();
+    fireEvent.click(opener);
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "work" } });
+
+    dismiss();
+    const question = screen.getByRole("dialog", { name: "Discard what you entered?" });
+    expect(question.contains(document.activeElement)).toBe(true);
+    // Escape in the question means "keep editing".
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /discard/i })).not.toBeInTheDocument();
+    expect(name).toHaveValue("work");
+    expect(name).toHaveFocus();
+
+    // Emptied again, there is nothing to lose.
+    fireEvent.change(name, { target: { value: "" } });
+    dismiss();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(opener);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "work" } });
+    dismiss();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(document.body.style.overflow).toBe("");
+  });
+
   it("keeps Tab inside the dialog", () => {
     render(<DialogHarness />);
     fireEvent.click(screen.getByRole("button", { name: "New memory" }));

@@ -125,6 +125,7 @@ export const telegramMessages = defineMessages("telegram", {
     toolSetHint: "AI apps on this tool set can send only where this says.",
     loadingShort: "Loading…",
     everyToolSetCan: "Every tool set can already send.",
+    toolSetsFailed: "Couldn't load the tool sets",
     throughEveryBot: "Through every bot",
     throughEveryBotConsequence: "Including bots added later.",
     noBotChosen: "No bot chosen: this tool set can send nothing.",
@@ -172,6 +173,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "No rules",
     noRulesEditable:
       "Incoming messages are dropped. Add a rule, or write one from a message under Recent messages.",
+    rulesNeedBot: "Add a bot first. Then you choose here where its messages go.",
     noRulesReadOnly:
       "Incoming messages are dropped. Rules are set under telegram.routes in config.yaml.",
     messagesDropped: "Messages dropped",
@@ -303,6 +305,7 @@ export const telegramMessages = defineMessages("telegram", {
     toolSetHint: "KI-Apps mit diesem Tool-Set können nur dorthin senden, wo es hier steht.",
     loadingShort: "Lädt …",
     everyToolSetCan: "Jedes Tool-Set kann schon senden.",
+    toolSetsFailed: "Die Tool-Sets konnten nicht geladen werden",
     throughEveryBot: "Über jeden Bot",
     throughEveryBotConsequence: "Auch über später hinzugefügte Bots.",
     noBotChosen: "Kein Bot gewählt: Dieses Tool-Set kann nichts senden.",
@@ -348,6 +351,8 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Keine Regeln",
     noRulesEditable:
       "Eingehende Nachrichten werden verworfen. Füge eine Regel hinzu oder schreibe eine aus einer Nachricht unter „Letzte Nachrichten“.",
+    rulesNeedBot:
+      "Füge zuerst einen Bot hinzu. Dann legst du hier fest, wohin seine Nachrichten gehen.",
     noRulesReadOnly:
       "Eingehende Nachrichten werden verworfen. Regeln stehen unter telegram.routes in config.yaml.",
     messagesDropped: "Nachrichten verworfen",
@@ -477,6 +482,7 @@ export const telegramMessages = defineMessages("telegram", {
       "Las apps de IA con este conjunto de herramientas solo pueden enviar a donde se indica aquí.",
     loadingShort: "Cargando…",
     everyToolSetCan: "Todos los conjuntos de herramientas ya pueden enviar.",
+    toolSetsFailed: "No se pudieron cargar los conjuntos de herramientas",
     throughEveryBot: "Por cualquier bot",
     throughEveryBotConsequence: "Incluidos los bots que añadas después.",
     noBotChosen: "Ningún bot elegido: este conjunto de herramientas no puede enviar nada.",
@@ -522,6 +528,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Sin reglas",
     noRulesEditable:
       "Los mensajes entrantes se descartan. Añade una regla, o escribe una a partir de un mensaje en «Mensajes recientes».",
+    rulesNeedBot: "Añade primero un bot. Después eliges aquí a dónde van sus mensajes.",
     noRulesReadOnly:
       "Los mensajes entrantes se descartan. Las reglas se definen en telegram.routes de config.yaml.",
     messagesDropped: "Mensajes descartados",
@@ -653,6 +660,7 @@ export const telegramMessages = defineMessages("telegram", {
       "Les apps d'IA avec ce jeu d'outils ne peuvent envoyer que là où c'est indiqué ici.",
     loadingShort: "Chargement…",
     everyToolSetCan: "Tous les jeux d'outils peuvent déjà envoyer.",
+    toolSetsFailed: "Impossible de charger les jeux d'outils",
     throughEveryBot: "Par tous les bots",
     throughEveryBotConsequence: "Y compris les bots ajoutés plus tard.",
     noBotChosen: "Aucun bot choisi : ce jeu d'outils ne peut rien envoyer.",
@@ -698,6 +706,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Aucune règle",
     noRulesEditable:
       "Les messages entrants sont abandonnés. Ajoute une règle, ou écris-en une à partir d'un message sous « Messages récents ».",
+    rulesNeedBot: "Ajoute d'abord un bot. Tu choisis ensuite ici où vont ses messages.",
     noRulesReadOnly:
       "Les messages entrants sont abandonnés. Les règles se définissent sous telegram.routes dans config.yaml.",
     messagesDropped: "Messages abandonnés",
@@ -826,6 +835,7 @@ export const telegramMessages = defineMessages("telegram", {
     toolSetHint: "Le app di AI con questo set di strumenti possono inviare solo dove indicato qui.",
     loadingShort: "Caricamento…",
     everyToolSetCan: "Ogni set di strumenti può già inviare.",
+    toolSetsFailed: "Impossibile caricare i set di strumenti",
     throughEveryBot: "Tramite ogni bot",
     throughEveryBotConsequence: "Compresi i bot aggiunti in seguito.",
     noBotChosen: "Nessun bot scelto: questo set di strumenti non può inviare nulla.",
@@ -872,6 +882,7 @@ export const telegramMessages = defineMessages("telegram", {
     noRules: "Nessuna regola",
     noRulesEditable:
       "I messaggi in arrivo vengono scartati. Aggiungi una regola, oppure scrivine una partendo da un messaggio in «Messaggi recenti».",
+    rulesNeedBot: "Aggiungi prima un bot. Poi scegli qui dove vanno i suoi messaggi.",
     noRulesReadOnly:
       "I messaggi in arrivo vengono scartati. Le regole si impostano sotto telegram.routes in config.yaml.",
     messagesDropped: "Messaggi scartati",

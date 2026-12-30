@@ -4,7 +4,7 @@ description: Fünf Minuten, ein Befehl, dann dein Browser — so installierst du
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "b9e2a74542"
+  the-one-command: "67988bd140"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -97,11 +97,12 @@ und führt dich Schritt für Schritt durch:
    aufbewahren. Kein Passwortmanager? **Passwort vorschlagen** trägt ein
    langes, gut lesbares Passwort in beide Felder ein und zeigt es an, mit
    einem Knopf **Kopieren**. Speichere es, bevor du weitermachst: palaia kann
-   es nicht noch einmal zeigen.
+   es nicht noch einmal zeigen. Danach startet palaia einmal neu, und ab dann
+   fragt das Dashboard nach diesem Konto.
 4. **Cloud-Zugang** — nur für ChatGPT und Claude: die öffentliche
-   `https://`-Adresse von palaia. palaia startet einmal neu, bittet dich, dich
-   anzumelden, und prüft dann diese Adresse so, wie ChatGPT und Claude sie
-   erreichen.
+   `https://`-Adresse von palaia. palaia startet noch einmal neu und
+   prüft dann diese Adresse so, wie ChatGPT und Claude sie erreichen. Mit
+   **Nicht jetzt** bleibt die Anmeldung am Dashboard an.
 5. **Eine KI-App verbinden** — die Schritte für die App, die du nutzt; sie
    enden, sobald palaia ihre erste Anfrage bekommt.
 6. **Aufräumen** — ob palaia deine Gedächtnisse im Hintergrund mit einem

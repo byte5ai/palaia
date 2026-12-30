@@ -74,7 +74,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     accountReadyPrivate: "You sign in with it to this dashboard.",
     restartSignInTitle: "Restart palaia to turn on sign-in",
     restartSignInText:
-      "After the restart, palaia asks for your password, then setup continues here.",
+      "From then on, the dashboard asks for your account. Setup continues here. If palaia asks, sign in with the account you created.",
+    accountOpenTitle: "The dashboard doesn't ask for your account yet",
+    accountOpenText:
+      "Your account is set up, but anyone who can open this address can read and change everything. Turning sign-in on restarts palaia once.",
+    leaveOpen: "Leave it open",
     passwordsDiffer: "The two passwords are not the same.",
     accountTitle: "Create your account",
     accountCloud:
@@ -108,6 +112,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     noneYet: "None yet",
     rowAccount: "Account",
     setUp: "Set up",
+    setUpOpen: "Set up, but the dashboard doesn't ask for it",
     notSetUp: "Not set up",
     rowCloud: "Cloud access",
     on: "On",
@@ -198,7 +203,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     accountReadyPrivate: "Damit meldest du dich hier im Dashboard an.",
     restartSignInTitle: "Starte palaia neu, um die Anmeldung einzuschalten",
     restartSignInText:
-      "Nach dem Neustart fragt palaia nach deinem Passwort, dann geht die Einrichtung hier weiter.",
+      "Ab dann fragt das Dashboard nach deinem Konto. Die Einrichtung geht hier weiter. Wenn palaia danach fragt, melde dich mit dem angelegten Konto an.",
+    accountOpenTitle: "Das Dashboard fragt noch nicht nach deinem Konto",
+    accountOpenText:
+      "Dein Konto ist eingerichtet, aber wer diese Adresse öffnen kann, kann alles lesen und ändern. Wenn du die Anmeldung einschaltest, startet palaia einmal neu.",
+    leaveOpen: "Offen lassen",
     passwordsDiffer: "Die beiden Passwörter sind nicht gleich.",
     accountTitle: "Leg dein Konto an",
     accountCloud:
@@ -232,6 +241,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     noneYet: "Noch keins",
     rowAccount: "Konto",
     setUp: "Eingerichtet",
+    setUpOpen: "Eingerichtet, aber das Dashboard fragt nicht danach",
     notSetUp: "Nicht eingerichtet",
     rowCloud: "Cloud-Zugang",
     on: "An",
@@ -319,7 +329,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     accountReadyPrivate: "Con ella inicias sesión en este panel.",
     restartSignInTitle: "Reinicia palaia para activar el inicio de sesión",
     restartSignInText:
-      "Después del reinicio, palaia te pide la contraseña y la configuración continúa aquí.",
+      "A partir de entonces, el panel pide tu cuenta. La configuración continúa aquí. Si palaia lo pide, inicia sesión con la cuenta que creaste.",
+    accountOpenTitle: "El panel todavía no pide tu cuenta",
+    accountOpenText:
+      "Tu cuenta está configurada, pero cualquiera que pueda abrir esta dirección puede leer y cambiar todo. Al activar el inicio de sesión, palaia se reinicia una vez.",
+    leaveOpen: "Dejarlo abierto",
     passwordsDiffer: "Las dos contraseñas no coinciden.",
     accountTitle: "Crea tu cuenta",
     accountCloud:
@@ -353,6 +367,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     noneYet: "Ninguna todavía",
     rowAccount: "Cuenta",
     setUp: "Configurada",
+    setUpOpen: "Configurada, pero el panel no la pide",
     notSetUp: "Sin configurar",
     rowCloud: "Acceso en la nube",
     on: "Activado",
@@ -441,7 +456,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     accountReadyPrivate: "Tu t'en sers pour te connecter à ce tableau de bord.",
     restartSignInTitle: "Redémarre palaia pour activer la connexion",
     restartSignInText:
-      "Après le redémarrage, palaia te demande ton mot de passe, puis la configuration continue ici.",
+      "À partir de là, le tableau de bord demande ton compte. La configuration continue ici. Si palaia te le demande, connecte-toi avec le compte que tu as créé.",
+    accountOpenTitle: "Le tableau de bord ne demande pas encore ton compte",
+    accountOpenText:
+      "Ton compte est configuré, mais quiconque peut ouvrir cette adresse peut tout lire et tout modifier. Activer la connexion redémarre palaia une fois.",
+    leaveOpen: "Le laisser ouvert",
     passwordsDiffer: "Les deux mots de passe ne sont pas identiques.",
     accountTitle: "Crée ton compte",
     accountCloud:
@@ -474,6 +493,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     noneYet: "Aucune pour l'instant",
     rowAccount: "Compte",
     setUp: "Configuré",
+    setUpOpen: "Configuré, mais le tableau de bord ne le demande pas",
     notSetUp: "Non configuré",
     rowCloud: "Accès cloud",
     on: "Activé",
@@ -560,7 +580,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     accountReadyPrivate: "Con questo accedi a questa dashboard.",
     restartSignInTitle: "Riavvia palaia per attivare l'accesso",
     restartSignInText:
-      "Dopo il riavvio, palaia ti chiede la password, poi la configurazione continua qui.",
+      "Da quel momento la dashboard chiede il tuo account. La configurazione continua qui. Se palaia lo chiede, accedi con l'account che hai creato.",
+    accountOpenTitle: "La dashboard non chiede ancora il tuo account",
+    accountOpenText:
+      "Il tuo account è configurato, ma chiunque possa aprire questo indirizzo può leggere e modificare tutto. Attivando l'accesso, palaia si riavvia una volta.",
+    leaveOpen: "Lasciarla aperta",
     passwordsDiffer: "Le due password non sono uguali.",
     accountTitle: "Crea il tuo account",
     accountCloud:
@@ -593,6 +617,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     noneYet: "Ancora nessuna",
     rowAccount: "Account",
     setUp: "Configurato",
+    setUpOpen: "Configurato, ma la dashboard non lo chiede",
     notSetUp: "Non configurato",
     rowCloud: "Accesso cloud",
     on: "Attivo",

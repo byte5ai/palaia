@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/Toast";
 import type {
+  AiToolsView,
   ConsolidationChange,
   ConsolidationRun,
   ConsolidationSettings,
@@ -370,6 +371,33 @@ describe("Memories › Consolidation: settings and Run now (SPEC-702)", () => {
       }),
     );
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("offers only the AI tools this install can use, and keeps the saved one (#1400)", async () => {
+    const options = [
+      { value: null, label: "The model from Settings > Model" },
+      { value: "claude", label: "Claude Code" },
+      { value: "codex", label: "Codex" },
+      { value: "grok", label: "Grok Build" },
+      { value: "api", label: "Anthropic API" },
+    ];
+    hub({ current: status({ runner_options: options }, { runner: "grok" }) });
+    vi.spyOn(api, "aiTools").mockResolvedValue({
+      available: true,
+      reason: null,
+      helper: null,
+      tools: [
+        { tool: "claude", state: "signed_in" },
+        { tool: "codex", state: "not_installed" },
+        { tool: "grok", state: "signed_out" },
+      ],
+    } as unknown as AiToolsView);
+    mount();
+
+    const select = await screen.findByLabelText<HTMLSelectElement>("Model for this memory");
+    await waitFor(() =>
+      expect([...select.options].map((option) => option.value)).toEqual(["", "claude", "grok", "api"]),
+    );
   });
 
   it("shows the hub's sentence when a setting is refused", async () => {

@@ -1488,6 +1488,10 @@ export interface components {
             configured_sign_in: boolean;
             /** Configured Issuer */
             configured_issuer: string | null;
+            /** Dashboard Sign In */
+            dashboard_sign_in: boolean;
+            /** Configured Dashboard Sign In */
+            configured_dashboard_sign_in: boolean;
             /** Public Url */
             public_url: string | null;
             /** Cloud Url Hint */

@@ -60,14 +60,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     portClosedText:
       "The command palaia was started with leaves out the port a tunnel needs. Run these in Terminal or PowerShell: they remove the two containers and start them again with that port. Your data stays. Then reload this page.",
     portClosedCopy: "Copy the commands",
-    restartsOnce:
-      "palaia then restarts once and asks you to sign in with the account you just created.",
+    restartsOnce: "palaia then restarts once. If it asks afterwards, sign in with your account.",
     restartTitle: "Restart palaia to turn on cloud access",
     yourPublicAddress: "your public address",
     restartText: (address: ReactNode) => (
       <>
-        Cloud access is saved for {address}. After the restart, palaia asks you to sign in, then
-        setup continues here.
+        Cloud access is saved for {address}. After the restart, setup continues here. If palaia
+        asks, sign in with your account.
       </>
     ),
     worksTitle: "Cloud access works",
@@ -189,14 +188,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "In dem Befehl, mit dem palaia gestartet wurde, fehlt der Port, den ein Tunnel braucht. Führ das im Terminal oder in PowerShell aus: Es entfernt die beiden Container und startet sie mit diesem Port neu. Deine Daten bleiben. Lad danach diese Seite neu.",
     portClosedCopy: "Befehle kopieren",
     restartsOnce:
-      "Danach startet palaia einmal neu und bittet dich, dich mit dem Konto anzumelden, das du " +
-      "gerade angelegt hast.",
+      "Danach startet palaia einmal neu. Wenn es danach fragt, melde dich mit deinem Konto an.",
     restartTitle: "Starte palaia neu, um den Cloud-Zugang einzuschalten",
     yourPublicAddress: "deine öffentliche Adresse",
     restartText: (address: ReactNode) => (
       <>
-        Der Cloud-Zugang ist für {address} gespeichert. Nach dem Neustart bittet palaia dich, dich
-        anzumelden, dann geht die Einrichtung hier weiter.
+        Der Cloud-Zugang ist für {address} gespeichert. Nach dem Neustart geht die Einrichtung hier
+        weiter. Wenn palaia danach fragt, melde dich mit deinem Konto an.
       </>
     ),
     worksTitle: "Der Cloud-Zugang funktioniert",
@@ -316,14 +314,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     portClosedText:
       "Al comando con el que se inició palaia le falta el puerto que necesita un túnel. Ejecuta esto en Terminal o PowerShell: quita los dos contenedores y los inicia de nuevo con ese puerto. Tus datos se conservan. Después recarga esta página.",
     portClosedCopy: "Copiar los comandos",
-    restartsOnce:
-      "Después palaia se reinicia una vez y te pide iniciar sesión con la cuenta que acabas de crear.",
+    restartsOnce: "Después palaia se reinicia una vez. Si te lo pide, inicia sesión con tu cuenta.",
     restartTitle: "Reinicia palaia para activar el acceso en la nube",
     yourPublicAddress: "tu dirección pública",
     restartText: (address: ReactNode) => (
       <>
-        El acceso en la nube está guardado para {address}. Después del reinicio, palaia te pide
-        iniciar sesión y la configuración continúa aquí.
+        El acceso en la nube está guardado para {address}. Después del reinicio, la configuración
+        continúa aquí. Si palaia lo pide, inicia sesión con tu cuenta.
       </>
     ),
     worksTitle: "El acceso en la nube funciona",
@@ -444,13 +441,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "Il manque à la commande qui a démarré palaia le port dont un tunnel a besoin. Lance ceci dans Terminal ou PowerShell : cela retire les deux conteneurs et les redémarre avec ce port. Tes données restent. Recharge ensuite cette page.",
     portClosedCopy: "Copier les commandes",
     restartsOnce:
-      "palaia redémarre ensuite une fois et te demande de te connecter avec le compte que tu viens de créer.",
+      "palaia redémarre ensuite une fois. S'il te le demande, connecte-toi avec ton compte.",
     restartTitle: "Redémarre palaia pour activer l'accès cloud",
     yourPublicAddress: "ton adresse publique",
     restartText: (address: ReactNode) => (
       <>
-        L'accès cloud est enregistré pour {address}. Après le redémarrage, palaia te demande de
-        te connecter, puis la configuration continue ici.
+        L'accès cloud est enregistré pour {address}. Après le redémarrage, la configuration continue
+        ici. Si palaia te le demande, connecte-toi avec ton compte.
       </>
     ),
     worksTitle: "L'accès cloud fonctionne",
@@ -570,14 +567,13 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     portClosedText:
       "Nel comando con cui è stato avviato palaia manca la porta che serve a un tunnel. Esegui questo in Terminal o PowerShell: rimuove i due container e li riavvia con quella porta. I tuoi dati restano. Poi ricarica questa pagina.",
     portClosedCopy: "Copia i comandi",
-    restartsOnce:
-      "Poi palaia si riavvia una volta e ti chiede di accedere con l'account che hai appena creato.",
+    restartsOnce: "Poi palaia si riavvia una volta. Se lo chiede, accedi con il tuo account.",
     restartTitle: "Riavvia palaia per attivare l'accesso cloud",
     yourPublicAddress: "il tuo indirizzo pubblico",
     restartText: (address: ReactNode) => (
       <>
-        L'accesso cloud è salvato per {address}. Dopo il riavvio, palaia ti chiede di accedere,
-        poi la configurazione continua qui.
+        L'accesso cloud è salvato per {address}. Dopo il riavvio, la configurazione continua qui. Se
+        palaia lo chiede, accedi con il tuo account.
       </>
     ),
     worksTitle: "L'accesso cloud funziona",

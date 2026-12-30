@@ -3516,6 +3516,14 @@
             ],
             "title": "Configured Issuer"
           },
+          "dashboard_sign_in": {
+            "type": "boolean",
+            "title": "Dashboard Sign In"
+          },
+          "configured_dashboard_sign_in": {
+            "type": "boolean",
+            "title": "Configured Dashboard Sign In"
+          },
           "public_url": {
             "anyOf": [
               {
@@ -3611,6 +3619,8 @@
           "configured_mode",
           "configured_sign_in",
           "configured_issuer",
+          "dashboard_sign_in",
+          "configured_dashboard_sign_in",
           "public_url",
           "cloud_url_hint",
           "restart_required",

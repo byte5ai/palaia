@@ -47,7 +47,9 @@ import { exactTime, shortDateTime } from "../../lib/format";
 import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
 import { notePath } from "../../lib/palette";
 import { LocaleProvider } from "../../lib/LocaleProvider";
+import { TOOL_LABELS } from "../../lib/tidyUp";
 import { ReviewIcon } from "../../shell/icons";
+import { useAiTools } from "../settings/useAiTools";
 import { consolidationMessages } from "./Consolidation.messages";
 import { ModeChoice, WhenFields } from "./ConsolidationChoice";
 import "./consolidation.css";
@@ -162,6 +164,7 @@ function MemoryPanel({ vault }: { vault: string }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const { view: aiTools } = useAiTools();
   const [runError, setRunError] = useState<string | null>(null);
   /** Counts the polls, so an open run's changes are asked for again too. */
   const [tick, setTick] = useState(0);
@@ -278,6 +281,18 @@ function MemoryPanel({ vault }: { vault: string }) {
     setRuns((list) => list?.map((other) => (other.id === run.id ? { ...run, changes: [] } : other)) ?? list);
   }
 
+  // The hub lists every AI tool it knows. Offered are only those this install
+  // can use, as under Settings › Model, plus the one that is saved. Without an
+  // answer about the tools nothing is known, so nothing is left out.
+  const saved = status.settings.runner ?? null;
+  const usable = (value: string) =>
+    aiTools === null ||
+    (aiTools?.available === true &&
+      aiTools.tools.some((row) => row.tool === value && row.state === "signed_in"));
+  const runnerOptions = status.runner_options.filter(
+    ({ value }) => value === null || value === saved || !(value in TOOL_LABELS) || usable(value),
+  );
+
   const savedMode = status.settings.mode;
   const runBlock = status.running || starting
     ? t.runDisabledRunning
@@ -349,7 +364,7 @@ function MemoryPanel({ vault }: { vault: string }) {
               value={draft.runner ?? ""}
               onChange={(event) => setDraft({ ...draft, runner: event.target.value || null })}
             >
-              {status.runner_options.map((option) => (
+              {runnerOptions.map((option) => (
                 <option key={option.value ?? ""} value={option.value ?? ""}>
                   {option.label}
                 </option>
