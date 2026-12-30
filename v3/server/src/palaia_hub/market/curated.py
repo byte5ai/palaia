@@ -172,12 +172,22 @@ def canonical_bytes(document: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+#: The memory limit of a ``container`` entry in palaia's official catalog. It
+#: stands on the entry, not in ``container``: every published hub ignores a
+#: field it does not know there, while one inside ``container`` makes hubs up
+#: to 3.1.0-rc8 refuse the whole catalog (issue #1363).
+MEMORY_FIELD = "memory_mb"
+
+
 def _entry_from_raw(raw: dict[str, Any], *, provenance: Provenance) -> MarketEntry:
     source = raw["source"]
     if not isinstance(source, dict):
         # A bare-string source in a starter/manual index is treated as a
         # URL locator — the least-surprising default for "just a link".
         source = {"type": "url", "value": source}
+    container = raw.get("container")
+    if raw.get(MEMORY_FIELD) is not None and isinstance(container, dict):
+        container = {**container, "memory_mb": raw[MEMORY_FIELD]}
     return MarketEntry(
         id=raw["id"],
         name=raw["name"],
@@ -186,7 +196,7 @@ def _entry_from_raw(raw: dict[str, Any], *, provenance: Provenance) -> MarketEnt
         source=SourceLocator(**source),
         config_schema=raw.get("config_schema"),
         permissions=list(raw.get("permissions", [])),
-        container=raw.get("container"),
+        container=container,
         # SPEC-709: how a container add-on takes the network route.
         network_route=raw.get("network_route", "env"),
         maintainer=raw["maintainer"],

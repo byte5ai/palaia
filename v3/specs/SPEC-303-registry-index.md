@@ -64,15 +64,21 @@ no community index (#903 stays parked): only official add-ons are listed.
 - **Acceptance.** A downloaded catalog is used only if it verifies against
   `OFFICIAL_CATALOG_PUBLIC_KEY` (pinned in code, not in `config.yaml`, not
   settable over REST), every entry installs an image under
-  `ghcr.io/byte5ai/`, every entry can be read by the hub, and its
+  `ghcr.io/byte5ai/` (entries the hub leaves out aside), and its
   `generated_at` (UTC to the second) is not older than the bundled catalog's
   nor the last verified online copy's. The hub compares with the saved copy
   again right before it saves, so of two checks at the same time the newer
   catalog stays. A replayed older catalog never rolls add-ons back.
 - **In use.** The newest trusted catalog: the last verified online copy or
   the bundled one, whichever is newer. An entry whose `min_hub_version` is
-  above the hub's version is replaced by the bundled entry for that add-on
-  (left out when the release has none) and named in the status.
+  above the hub's version, or that the hub cannot read, is replaced by the
+  bundled entry for that add-on (left out when the release has none) and
+  named in the status. The version is compared before the entry is parsed.
+- **Older hubs.** Up to 3.1.0-rc8 a hub refuses the whole catalog for one
+  entry it cannot read (#1363). The catalog therefore stays readable for
+  every published stable version: a new field stands on the entry itself,
+  where all versions ignore what they do not know (`memory_mb`, the memory
+  limit of the entry's container).
 - **Cache.** A check is kept for an hour after success and five minutes
   after a failure; `POST /api/market/curated/refresh` (admin tool
   `palaia_marketplace_refresh`) checks now. The last verified copy is
@@ -88,7 +94,8 @@ no community index (#903 stays parked): only official add-ons are listed.
   (`routed_client`, SPEC-709, #1242).
 - **Signing.** The private key is the Actions secret
   `OFFICIAL_CATALOG_SIGNING_KEY`. The `official-catalog` lane of
-  `v3-ci.yml` (required through `v3-ci-required`) fails unless the
+  `v3-ci.yml` (required through `v3-ci-required`) fails unless every
+  published stable version loads the catalog with its own code, the
   committed catalog verifies and, when its content changed, is newer than
   `main`'s; on a branch of this repository it then signs the catalog and
   uploads it as an artifact for the author to commit. No workflow pushes,
