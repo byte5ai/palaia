@@ -270,11 +270,16 @@ async def test_a_sign_in_prompt_and_a_redirect_do_not_count_as_private() -> None
     assert "a redirect to https://dash.example.test/" in failed["dashboard_private"].detail
     assert (failed["admin_private"].code, failed["admin_private"].params) == (
         "not_refused_sign_in",
-        {"url": f"{ISSUER}/api/info", "status": "401"},
+        {"url": f"{ISSUER}/api/info", "status": "401", "port": "8422"},
     )
     assert (failed["dashboard_private"].code, failed["dashboard_private"].params) == (
         "not_refused_redirect",
-        {"url": f"{ISSUER}/", "status": "302", "location": "https://dash.example.test/"},
+        {
+            "url": f"{ISSUER}/",
+            "status": "302",
+            "port": "8422",
+            "location": "https://dash.example.test/",
+        },
     )
 
 
