@@ -47,19 +47,6 @@ function reasonOf(err: unknown, locale: Locale): string {
   return describeApiError(err, locale);
 }
 
-/** A number typed in either language ("2.5" or "2,5"); `null` when empty,
- * `NaN` when it is not a number of 0 or more. */
-function amountOf(text: string): number | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed.replace(",", "."));
-  return Number.isFinite(value) && value >= 0 ? value : Number.NaN;
-}
-
-function amountText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
 function initialPick(model: ModelView, requireAnswer: boolean): Pick | null {
   if (model.choice === "tool" && model.tool) return { kind: "tool", tool: model.tool };
   if (model.choice === "api") return { kind: "api" };

@@ -61,7 +61,7 @@ with urllib.request.urlopen(URL, timeout=30) as response:
     print(response.read().decode("utf-8", "replace")[:20000])
 `;
 
-type Texts = ReturnType<typeof useMessages<(typeof palaiaAgentsMessages)["en"]>>;
+type Texts = (typeof palaiaAgentsMessages)["byLocale"]["en"];
 
 function draftOf({ recipe, agent }: Start, t: Texts): Draft {
   const step = agent?.steps[0];
