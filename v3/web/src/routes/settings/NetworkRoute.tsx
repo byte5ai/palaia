@@ -903,15 +903,12 @@ function ComponentsCard({
               <th scope="col">{t.colComponent}</th>
               <th scope="col">{t.colRoute}</th>
               <th scope="col">{t.colState}</th>
-              <th scope="col" className="table__secondary">
-                {t.colChecked}
-              </th>
             </tr>
           </thead>
           {groups.map((group) => (
             <tbody key={group.id}>
               <tr className="table__group">
-                <th colSpan={4} scope="rowgroup">
+                <th colSpan={3} scope="rowgroup">
                   {group.title} · {group.rows.length}
                 </th>
               </tr>
@@ -978,6 +975,11 @@ function ComponentRow({
         lines.push(<Ago key="used" iso={entry.last_used_at} render={t.lastTraffic} />);
       }
     }
+    if (entry?.checked_at) {
+      lines.push(
+        <Ago key="checked" iso={entry.checked_at} render={(ago) => capitalize(t.checkedAgo(ago))} />,
+      );
+    }
     state = (
       <span className="netroute-state">
         <StatusPill tone={COMPONENT_TONE[kind]}>{componentStateWord(kind, t)}</StatusPill>
@@ -1006,7 +1008,7 @@ function ComponentRow({
             value={override}
             onChange={(event) => onOverride(component.id, event.target.value as NetworkOverride)}
           >
-            <option value="default">{t.overrideDefault(shortText(draft.route, t))}</option>
+            <option value="default">{t.overrideDefault}</option>
             {ROUTES.map((route) => (
               <option key={route} value={route}>
                 {optionText(route, t)}
@@ -1017,13 +1019,6 @@ function ComponentRow({
         </span>
       </td>
       <td>{state}</td>
-      <td className="table__secondary t-meta">
-        {entry?.checked_at && !pending ? (
-          <Ago iso={entry.checked_at} render={capitalize} />
-        ) : (
-          "–"
-        )}
-      </td>
     </tr>
   );
 }

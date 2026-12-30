@@ -6,6 +6,7 @@ import { ToastProvider } from "../../components/Toast";
 import type { InfoResponse, ModeStatus, SetupStatus, UpdateCheckResponse } from "../../lib/api/client";
 import { api, ApiError } from "../../lib/api/client";
 import { ThemeProvider } from "../../lib/theme";
+import { SETTINGS_AREAS } from "./settingsAreas";
 import { SettingsHub } from "./SettingsHub";
 
 const SETUP: SetupStatus = {
@@ -20,6 +21,8 @@ const SETUP: SetupStatus = {
   configured_mode: "locked",
   configured_sign_in: false,
   configured_issuer: null,
+  dashboard_sign_in: false,
+  configured_dashboard_sign_in: false,
   public_url: null,
   cloud_url_hint: null,
   restart_required: false,
@@ -88,6 +91,15 @@ describe("Settings hub (issue 570)", () => {
     for (const area of ["Access & sign-in", "Backups", "Telegram", "Advanced", "Updates", "About"]) {
       expect(screen.getByRole("link", { name: new RegExp(area) })).toBeInTheDocument();
     }
+  });
+
+  it("lists every area of the navigation (#1373)", async () => {
+    stub();
+    mount();
+    await screen.findByText("palaia 3.0.0");
+    const listed = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    // "General" is this page itself.
+    expect(listed).toEqual(SETTINGS_AREAS.filter((area) => !area.end).map((area) => area.to));
   });
 
   it("offers Restart only where palaia can restart itself", async () => {

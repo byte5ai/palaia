@@ -165,9 +165,9 @@ descriptions fit one line (80 characters). Numbers that line up in a column
 use tabular figures.
 
 The fonts are self-hosted (OFL); `v3/web/src/assets/fonts/README.md` names
-their source. The docs site and the in-chat panels carry the same Inter files;
-the server-rendered pages name Inter and fall back to the system font, because
-they load nothing.
+their source. The docs site carries the same Inter files; the server-rendered pages
+name Inter and fall back to the system font, because they load nothing. An
+in-chat panel is set in the chat's own typeface (§8).
 
 ### 1.3 Space, radius, elevation, sizes, motion
 
@@ -381,7 +381,7 @@ not style its own buttons, pills, rows or fields.
 | `Disclosure` | "What's included?", "Advanced", "Troubleshooting" — closed by default. |
 | `ConfigSchemaForm` | The settings form of an add-on, from its `config_schema`. `requiredOnly` shows only what has to be filled in: before an install the rest keeps its defaults, and the owner changes it afterwards under Settings. An `ordered-list` setting is a list of choices to tick and put in order (chevron buttons); a choice that needs a key shows that key's field with it. |
 | `EmptyState`, `InlineEmpty`, `LoadingState`, `ErrorState` | An empty page or pane (40 px icon, title, one sentence, one action); an empty section (one line); loading as skeleton lines after 300 ms; an error as a callout with the cause, **Try again** and **Details**. An error never looks empty. |
-| `Dialog`, `ConfirmDialog` | Create or confirm: title and close, the form, Cancel plus one primary. A destructive confirm names the object and the action ("Revoke access"). A bottom sheet below 768 px. `size="side"` is the same modal as a full-height panel on the right, for the details of one table row; the row's address carries it (`/apps?app=codex`). With two open, only the topmost answers Escape. |
+| `Dialog`, `ConfirmDialog` | Create or confirm: title and close, the form, Cancel plus one primary. A destructive confirm names the object and the action ("Revoke access"). A bottom sheet below 768 px. `size="side"` is the same modal as a full-height panel on the right, for the details of one table row; the row's address carries it (`/apps?app=codex`). With two open, only the topmost answers Escape. Escape or a click beside it asks first once something was entered, so nothing typed is lost by accident; Cancel and the close button close at once. |
 | `CommandPalette` (`shell/`) | One field that reaches every page, a few actions and the notes of all memories. Opened by ⌘K / Ctrl+K (which also closes it), by `/` when nothing is being typed, by the sidebar field and by the search button on the rail and the app bar. Groups in a fixed order: **Go to**, **Actions**, **Notes**; before anything is typed it lists the main places. A combobox over a listbox: focus stays in the field, the arrow keys move the highlight (`info-bg` ground, `action` text, like the selected sidebar item), Enter opens, Escape closes and focus returns. It sits near the top of the screen and is not a `Dialog`; below 768 px it fills the screen and has a Cancel button. |
 | `Toast` | A passing confirmation of something the person just did ("Copied"), with Undo where there is one. Never for an error and never the only place something is said. |
 | `Stepper`, `StepperPanel` | Full-page flows (setup): wordmark bar with "Step 2 of 5", a progress line, the step list on desktop, one panel with Back on the left and the step's action on the right. A step is `done` only when palaia confirms it; `attention` when it needs a fix or a restart. |
@@ -531,7 +531,22 @@ for the job, the words — is checked in review with the list in
 - **Sign-in, setup and installer pages**: rendered by the server before any
   session or build exists, so they carry the token values inline and load
   nothing. Same colours, typeface name, radii and one filled button.
-- **In-chat panels**: one compact panel inside a chat, not an application.
-  The same tokens, the upright Inter file embedded, and the small set of
-  components a panel uses (card, status pill, button, list row, input).
+- **In-chat panels**: one quiet part of somebody else's chat, not an
+  application. A tool shows a panel only when the person looks at it or
+  decides in it; a lookup the assistant makes for itself (search, recall)
+  shows none. A panel:
+  - looks like the chat: no background, frame, shadow, logo or typeface of its
+    own; text and dividers in the host's colours, palaia's tokens where the
+    host sends none, status colours and the filled button always from the
+    tokens;
+  - says the state in one line, then at most five to eight rows of one line
+    each, the rest behind **Show all**; nothing scrolls inside it;
+  - has at most two buttons, and one of them filled only when there is a
+    decision to make; everything else is in the dashboard, one link away;
+  - speaks the chat's language, leaves out names and numbers only palaia needs
+    (addresses, ids, scores, uptime), and says an empty or failed result in one
+    plain sentence.
+
+  The parts are in `v3/server/src/palaia_hub/gateway/apps/` (`shell.py`,
+  `panel.js`); a panel is built from them and brings no styles of its own.
 - **Website**: its own repository; it follows these tokens and fonts.

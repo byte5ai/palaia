@@ -156,7 +156,7 @@ class VaultDoctor:
                     code="manifest-missing",
                     severity="warning",
                     detail=f"{MANIFEST_PATH} is missing; the vault is importable but not servable.",
-                    fix="Re-open the vault with create=True to write the manifest.",
+                    fix="Add the vault in palaia, which writes the manifest.",
                     path=MANIFEST_PATH,
                 )
             ]
@@ -185,7 +185,7 @@ class VaultDoctor:
                     code="git-missing",
                     severity="error",
                     detail=f"{engine.root} has no git repository, so there is no history.",
-                    fix="Re-open the vault with create=True to initialize git.",
+                    fix="Add the vault in palaia, which sets the history up.",
                 )
             ]
         for recovery in engine.git.recover_stale_locks():
@@ -236,7 +236,7 @@ class VaultDoctor:
                         f"content ({git_size / content:.1f}x) — loose objects from "
                         f"one-commit-per-write have accumulated."
                     ),
-                    fix="Run engine.gc() (git gc) — the spike recovered ~11x this way.",
+                    fix="Run `git gc` in the vault folder; it packs those objects.",
                 )
             )
         return findings
@@ -251,7 +251,7 @@ class VaultDoctor:
                         code="permalink-missing",
                         severity="warning",
                         detail=f"{entry.path} has no permalink, so it has no stable identity.",
-                        fix="Run engine.assign_missing_permalinks() to mint one (§3.1).",
+                        fix="No action needed: a running palaia gives it one (§3.1).",
                         path=entry.path,
                     )
                 )
@@ -268,8 +268,8 @@ class VaultDoctor:
                             f"silently rewritten."
                         ),
                         fix=(
-                            "Canonicalize via rename_entity(), which keeps the old value "
-                            "as an alias."
+                            "Nothing to do. To change it anyway, set a new permalink in "
+                            "the note and add the old one to its aliases."
                         ),
                         path=entry.path,
                     )
@@ -287,8 +287,8 @@ class VaultDoctor:
                                 f"({', '.join(violations)}) — §4.1."
                             ),
                             fix=(
-                                "rename_entity() to a stable name; record the value as "
-                                "an observation."
+                                "Give the note a stable name and record the value as an "
+                                "observation in it."
                             ),
                             path=entry.path,
                         )
@@ -303,7 +303,7 @@ class VaultDoctor:
                             f"permalink {permalink!r} is claimed by {len(paths)} notes: "
                             f"{', '.join(sorted(paths))}. Permalinks must be unique per vault."
                         ),
-                        fix="rename_entity() all but one of them.",
+                        fix="Give all but one of them a permalink of their own.",
                         path=sorted(paths)[0],
                     )
                 )
@@ -404,10 +404,7 @@ class VaultDoctor:
                                 f"{candidates[0]} still owns the matching permalink slug — "
                                 f"an entity was renamed without rewriting its backlinks (§4.2)."
                             ),
-                            fix=(
-                                "rename_entity() rewrites all backlinks atomically; or add the "
-                                "old name to that note's aliases."
-                            ),
+                            fix=("Add the old name to that note's aliases, or correct the link."),
                             path=path,
                             line=link.line,
                         )
@@ -477,7 +474,7 @@ class VaultDoctor:
                         f"commit that touches it, so both write latency and repository growth "
                         f"scale with the count."
                     ),
-                    fix="Split the notes into topic subfolders (move_note keeps permalinks).",
+                    fix="Split the notes into topic subfolders (moving keeps permalinks).",
                     path=folder,
                 )
             )
@@ -495,7 +492,7 @@ class VaultDoctor:
                     f"{len(leftovers)} engine temp file(s) left over from a write that was "
                     f"interrupted before its atomic rename. The note itself is intact."
                 ),
-                fix="Run doctor.repair() (or re-open the vault) to sweep them.",
+                fix="No action needed: palaia removes them at its next start.",
                 path=str(leftovers[0].name),
             )
         ]

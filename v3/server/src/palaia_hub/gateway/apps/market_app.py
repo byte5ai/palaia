@@ -1,6 +1,6 @@
 """Marketplace MCP App (SPEC-304 deliverable #5, MASTERPLAN §5.7 table).
 
-Browse/search as a card grid inside the client, with an inline detail
+Browse/search as a short list inside the client, with an inline detail
 view (permissions, maintainer, verified state) — the same
 :class:`~palaia_hub.market.models.MarketEntry` shape the dashboard's own
 marketplace screen reads, so nothing here special-cases a source either.
@@ -9,7 +9,7 @@ marketplace screen reads, so nothing here special-cases a source either.
 app never performs the install"** (the SPEC's own words, restating
 MASTERPLAN §5.7's "security-sensitive administration stays
 dashboard-only"). This page contains no install tool call at all: its
-"Install" control is a plain ``<a target="_blank">`` to this hub's
+"Install" control is a link (opened by the host where it can) to this hub's
 dashboard, built server-side from ``config.exposure.public_url`` (the same
 field the exposure wizard already fills in — SPEC-205) where that address
 serves the dashboard, ``open`` mode (:func:`palaia_hub.app.dashboard_link_base`)
@@ -30,9 +30,10 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
+from ...i18n import define_messages
 from ...market.models import MarketEntry
 from ...market.service import MarketService
-from .shell import render_app_page
+from .shell import PANEL_PAGE, render_app_page
 
 RESOURCE_URI = "ui://palaia/marketplace.html"
 
@@ -45,7 +46,7 @@ _TEXT_FALLBACK_LIMIT = 10
 
 
 class MarketBrowseEntry(BaseModel):
-    """One card — the fields the grid *and* its inline detail view need."""
+    """One add-on — the fields the list *and* its inline detail view need."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -122,95 +123,105 @@ def _text_summary(result: MarketBrowseResult) -> str:
     return "\n".join(lines)
 
 
-_BODY_HTML = '<div id="root" class="stack"><div class="empty">Loading…</div></div>'
+_TEXTS = define_messages(
+    "app_marketplace",
+    {
+        "en": {
+            "empty": "No add-on found.",
+            "addons_one": "{count} add-on",
+            "addons_other": "{count} add-ons",
+            "by": "By {maintainer}",
+            "reviewed": "reviewed by palaia",
+            "not_reviewed": "not reviewed by palaia",
+            "may": "May use: {permissions}",
+            "install": "Install in the dashboard",
+            "install_there": "You install it in palaia's dashboard, under Add-ons.",
+        },
+        "de": {
+            "empty": "Kein Add-on gefunden.",
+            "addons_one": "{count} Add-on",
+            "addons_other": "{count} Add-ons",
+            "by": "Von {maintainer}",
+            "reviewed": "von palaia geprüft",
+            "not_reviewed": "nicht von palaia geprüft",
+            "may": "Darf nutzen: {permissions}",
+            "install": "Im Dashboard installieren",
+            "install_there": "Du installierst es im Dashboard von palaia unter Add-ons.",
+        },
+        "es": {
+            "empty": "No se encontró ningún complemento.",
+            "addons_one": "{count} complemento",
+            "addons_other": "{count} complementos",
+            "by": "De {maintainer}",
+            "reviewed": "revisado por palaia",
+            "not_reviewed": "no revisado por palaia",
+            "may": "Puede usar: {permissions}",
+            "install": "Instalar en el panel",
+            "install_there": "Lo instalas en el panel de palaia, en Complementos.",
+        },
+        "fr": {
+            "empty": "Aucun module trouvé.",
+            "addons_one": "{count} module",
+            "addons_other": "{count} modules",
+            "by": "Par {maintainer}",
+            "reviewed": "vérifié par palaia",
+            "not_reviewed": "non vérifié par palaia",
+            "may": "Peut utiliser : {permissions}",
+            "install": "Installer dans le tableau de bord",
+            "install_there": "Tu l'installes dans le tableau de bord de palaia, sous Modules.",
+        },
+        "it": {
+            "empty": "Nessun componente aggiuntivo trovato.",
+            "addons_one": "{count} componente aggiuntivo",
+            "addons_other": "{count} componenti aggiuntivi",
+            "by": "Di {maintainer}",
+            "reviewed": "controllato da palaia",
+            "not_reviewed": "non controllato da palaia",
+            "may": "Può usare: {permissions}",
+            "install": "Installa nella dashboard",
+            "install_there": "Lo installi nella dashboard di palaia, in Componenti aggiuntivi.",
+        },
+    },
+)
 
+#: Name and one line per add-on. Who made it, what it may do and the way to
+#: the install open on a click.
 _SCRIPT_JS = r"""
-(function () {
-  var app = new window.McpAppLib.App({ name: "palaia-marketplace", version: "1.0.0" }, {});
-  var transport = new window.McpAppLib.PostMessageTransport(window.parent, window.parent);
-  var root = document.getElementById("root");
-  var state = { entries: [], dashboardUrl: null, openId: null };
-
-  function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
+palaiaPanel("palaia-marketplace", function (data, ui) {
+  var t = ui.t;
 
   function installHref(id) {
-    if (!state.dashboardUrl) return null;
-    var base = state.dashboardUrl.replace(/\/+$/, "");
-    return base + "/add-ons?install=" + encodeURIComponent(id);
+    return data.dashboard_url.replace(/\/+$/, "") + "/add-ons?install=" + encodeURIComponent(id);
   }
 
-  function render() {
-    if (!state.entries.length) {
-      root.innerHTML = '<div class="empty">No marketplace entries yet.</div>';
-      return;
-    }
-    var html = '<div class="stack stack--2">';
-    for (var i = 0; i < state.entries.length; i++) {
-      var e = state.entries[i];
-      var open = state.openId === e.id;
-      html += '<div class="card">'
-        + '<div class="card__head" data-idx="' + i + '" style="cursor:pointer">'
-        + '<div><span class="card__title">' + escapeHtml(e.name) + '</span>'
-        + '<div class="t-xs t-muted">' + escapeHtml(e.one_liner) + '</div></div>'
-        + '<span class="badge ' + (e.verified ? 'badge--ok' : 'badge--warn') + '">'
-        + '<span class="dot"></span>' + (e.verified ? 'verified' : 'unverified') + '</span>'
-        + '</div>';
-      if (open) {
-        var href = installHref(e.id);
-        var subline = escapeHtml(e.kind) + ' · ' + escapeHtml(e.maintainer);
-        html += '<div class="card__body stack stack--2">'
-          + '<div class="t-xs t-subtle">' + subline + '</div>';
-        if (e.permissions && e.permissions.length) {
-          var perms = escapeHtml(e.permissions.join(", "));
-          html += '<div class="t-xs t-muted">Permissions: ' + perms + '</div>';
-        }
-        if (href) {
-          html += '<a class="btn btn--primary" href="' + escapeHtml(href) + '"'
-            + ' target="_blank" rel="noopener">' + 'Install and connect' + '</a>';
-        } else {
-          html += '<p class="t-xs t-muted">Open palaia&rsquo;s dashboard, then Add-ons, '
-            + 'to install.</p>';
-        }
-        html += '</div>';
-      }
-      html += '</div>';
-    }
-    html += '</div>';
-    root.innerHTML = html;
-    var heads = root.querySelectorAll("[data-idx]");
-    for (var j = 0; j < heads.length; j++) {
-      heads[j].addEventListener("click", (function (idx) {
-        return function () {
-          var id = state.entries[idx].id;
-          state.openId = state.openId === id ? null : id;
-          render();
-        };
-      })(Number(heads[j].getAttribute("data-idx"))));
-    }
+  function addon(entry) {
+    var facts = [t("by", { maintainer: entry.maintainer }),
+      t(entry.verified ? "reviewed" : "not_reviewed")].join(" · ");
+    var name = ui.el("div", "row__main", [
+      ui.el("div", "row__title", entry.name), ui.el("div", "row__text", entry.one_liner),
+    ]);
+    return ui.disclosure(name, "", ui.el("div", "more", [
+      ui.el("p", "line", entry.one_liner),
+      ui.el("p", "line", facts),
+      entry.permissions.length
+        ? ui.el("p", "line", t("may", { permissions: entry.permissions.join(", ") })) : null,
+      data.dashboard_url
+        ? ui.link(t("install"), "", installHref(entry.id))
+        : ui.el("p", "line", t("install_there")),
+    ]));
   }
 
-  function loadFromResult(sc) {
-    sc = sc || {};
-    state.entries = Array.isArray(sc.entries) ? sc.entries : [];
-    state.dashboardUrl = sc.dashboard_url || null;
-    render();
+  if (!data.entries.length) {
+    ui.show(ui.line(t("empty")));
+    return;
   }
-
-  app.addEventListener("toolresult", function (params) {
-    loadFromResult(params.structuredContent);
-  });
-
-  app.connect(transport);
-})();
+  ui.show(ui.head(t("addons", { count: data.entries.length })), ui.list(data.entries, 5, addon));
+});
 """
 
 
 def render_marketplace_html() -> str:
-    return render_app_page(title=_TITLE, body_html=_BODY_HTML, script_js=_SCRIPT_JS)
+    return render_app_page(title=_TITLE, messages=_TEXTS, script_js=_SCRIPT_JS)
 
 
 def build_market_server(deps: MarketAppDeps, *, auth: AuthProvider | None = None) -> FastMCP:
@@ -232,7 +243,7 @@ def build_market_server(deps: MarketAppDeps, *, auth: AuthProvider | None = None
     @server.tool(
         name="browse_marketplace",
         description=(
-            "Browse or search palaia's marketplace of add-ons. Returns a card grid "
+            "Browse or search palaia's marketplace of add-ons. Shows a short list "
             "in clients that render it, or a plain list otherwise. Installing an "
             "entry always opens this hub's dashboard — this tool never installs "
             "anything itself."
@@ -246,7 +257,7 @@ def build_market_server(deps: MarketAppDeps, *, auth: AuthProvider | None = None
         result = await collect_market_browse(deps, query)
         return ToolResult(content=_text_summary(result), structured_content=result)
 
-    @server.resource(RESOURCE_URI, name="marketplace_app")
+    @server.resource(RESOURCE_URI, name="marketplace_app", app=PANEL_PAGE)
     def _market_resource() -> str:
         return render_marketplace_html()
 

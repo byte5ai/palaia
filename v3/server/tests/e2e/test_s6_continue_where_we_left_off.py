@@ -109,9 +109,8 @@ async def test_the_same_hand_off_is_reachable_by_reference_and_by_recall(
 
         # By reference: memory:// addressing over the wire.
         by_ref = await session.call_tool_ok("work_memory_recall", {"ref": f"memory://{permalink}"})
-        assert by_ref.structured["entries"][0]["permalink"] == permalink
-        categories = {obs["category"] for obs in by_ref.structured["entries"][0]["observations"]}
-        assert {"next-step", "open-question"} <= categories
+        assert f"memory://{permalink} " in by_ref.text
+        assert "[next-step]" in by_ref.text and "[open-question]" in by_ref.text
 
         # By reference, one hop out: build_context from the note itself.
         by_context = await session.call_tool_ok(
@@ -134,17 +133,18 @@ async def test_recall_over_the_wire_resolves_shared_values_and_model_variants(
         pricing = await session.call_tool_ok(
             "work_memory_recall", {"ref": "glossary/pricing-summary"}
         )
-        assert "100 req/min" in pricing.structured["entries"][0]["body"]
+        assert "100 req/min" in pricing.text
 
         # A per-model variant group serves exactly one line per caller.
-        for model, expected in (
-            ("anthropic/opus-5", "Use the extended form with a one-paragraph rationale."),
-            ("openai", "Use imperative phrasing throughout."),
-            ("", "Prefer the compact form: subject line only."),
-        ):
+        variants = {
+            "anthropic/opus-5": "Use the extended form with a one-paragraph rationale.",
+            "openai": "Use imperative phrasing throughout.",
+            "": "Prefer the compact form: subject line only.",
+        }
+        for model, expected in variants.items():
             result = await session.call_tool_ok(
                 "work_memory_recall",
                 {"ref": "rules/how-to-write-commit-messages", "model": model},
             )
-            served = [obs["text"] for obs in result.structured["entries"][0]["observations"]]
+            served = [text for text in variants.values() if text in result.text]
             assert served == [expected], f"model {model!r} was served {served}"

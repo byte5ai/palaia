@@ -212,6 +212,27 @@ def note_path_for(title: str, folder: str = "") -> str:
     return f"{folder}/{slug}.md" if folder else f"{slug}.md"
 
 
+def existing_folder(engine: VaultEngine, folder: str) -> str:
+    """``folder`` in the spelling the vault already has (issue #1385).
+
+    A note's permalink is lowercase, so an AI app that reads ``haus/miete``
+    asks for the folder ``haus`` when the vault has ``Haus``. Each part that
+    exists as written stays; otherwise the one folder that differs in case
+    only is meant. Parts the vault does not have stay as written.
+    """
+    known: dict[str, set[str]] = {}
+    for path in list(engine.catalog):
+        parts = path.split("/")[:-1]
+        for depth, name in enumerate(parts):
+            known.setdefault("/".join(parts[:depth]), set()).add(name)
+    found: list[str] = []
+    for part in folder.strip("/").split("/"):
+        names = known.get("/".join(found), set())
+        alike = [name for name in names if name.casefold() == part.casefold()]
+        found.append(alike[0] if part not in names and len(alike) == 1 else part)
+    return "/".join(found)
+
+
 def _folder_of(path: str) -> str:
     return path.rsplit("/", 1)[0] if "/" in path else ""
 
@@ -576,7 +597,7 @@ class EngineVaultService:
         type: str = "note",  # noqa: A002 - matches the vault-format field name
         tags: list[str] | None = None,
     ) -> NoteRecord:
-        relative = self._free_path_for(title, folder)
+        relative = self._free_path_for(title, existing_folder(self._engine, folder))
         frontmatter: dict[str, Any] = {"type": type}
         if tags is not None:
             frontmatter["tags"] = list(tags)
@@ -905,7 +926,7 @@ class EngineVaultService:
         except _ENGINE_CALLER_ERRORS as exc:
             raise VaultServiceError(str(exc)) from exc
         filename = entry.path.rsplit("/", 1)[-1]
-        folder = folder.strip("/")
+        folder = existing_folder(self._engine, folder)
         new_path = f"{folder}/{filename}" if folder else filename
         try:
             result = await self._engine.move_note(permalink, new_path, attribution=self._who())
@@ -929,7 +950,7 @@ class EngineVaultService:
     def listed(self, *, folder: str = "") -> list[tuple[str, NoteSummary]]:
         """Each note of ``folder`` with its path, which tells two files that
         carry the same permalink apart (issue #1349)."""
-        folder = folder.strip("/")
+        folder = existing_folder(self._engine, folder)
         summaries: list[tuple[str, NoteSummary]] = []
         for entry in list(self._engine.catalog.values()):
             if folder and _folder_of(entry.path) != folder:

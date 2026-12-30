@@ -59,12 +59,12 @@ INBOX_TOOL_ACTIONS: tuple[str, ...] = ("capture", "inbox_status")
 # server as the rest.
 RECALL_TOOL_ACTIONS: tuple[str, ...] = ("recall", "build_context")
 
-# SPEC-208's three MCP-Apps actions, same separate-tuple reasoning as above.
-# ``review_queue`` and ``recall_pick`` are read-only (added to
+# SPEC-208's two MCP-Apps actions, same separate-tuple reasoning as above.
+# ``review_queue`` is read-only (added to
 # palaia_hub.auth.scopes.READ_ACTIONS); ``review_decide`` mutates a
 # proposal's frontmatter status and is deliberately left off that allow-list
 # so it falls through to the fail-closed "write" default.
-APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pick")
+APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide")
 
 # Issue #739's import actions, same separate-tuple reasoning as above.
 # ``import_preview`` and ``import_apply`` are not on
@@ -300,6 +300,9 @@ class ReviewQueueResult(BaseModel):
     """
 
     proposals: list[ProposalSummary] = Field(default_factory=list)
+    total: int = 0
+    """Proposals that wait for a decision; the tool answers with the first ones."""
+
     decide_tool: str = ""
 
 

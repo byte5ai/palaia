@@ -168,3 +168,27 @@ async def test_a_failing_hook_does_not_break_a_capture(tmp_path: Path) -> None:
     result = await service.capture(what_it_concerns="X", why_keep="Y", content="Z")
 
     assert result.duplicate is False
+
+
+async def test_a_folder_is_found_whatever_its_case(service: EngineVaultService) -> None:
+    """Issue #1385: permalinks are lowercase, the folder on disk may not be."""
+    await service.write("Miete", "body", folder="Haus/Berlin")
+    assert [n.title for n in await service.list_notes(folder="haus/berlin")] == ["Miete"]
+    second = await service.write("Strom", "body", folder="haus/BERLIN")
+    assert second.folder == "Haus/Berlin"
+    third = await service.write("Garten", "body", folder="haus/Potsdam")
+    assert third.folder == "Haus/Potsdam"
+    note = await service.write("Notiz", "body")
+    assert (await service.move(note.permalink, "HAUS")).folder == "Haus"
+
+
+async def test_a_folder_that_exists_as_written_is_the_one_meant(
+    service: EngineVaultService,
+) -> None:
+    await service.write("One", "body", folder="Haus")
+    engine = service._engine
+    await engine.write_note("haus/two.md", body="body", title="Two")
+    assert [n.title for n in await service.list_notes(folder="haus")] == ["Two"]
+    assert [n.title for n in await service.list_notes(folder="Haus")] == ["One"]
+    # Two folders differ in case only: neither is guessed.
+    assert await service.list_notes(folder="HAUS") == []

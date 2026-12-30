@@ -180,6 +180,11 @@ export const backupsMessages = defineMessages("backups", {
     change: "Change",
     stopCopyingAria: (vault: string) => `Stop copying ${vault}`,
     stopCopying: "Stop copying",
+    stopCopyingTitle: (vault: string) => `Stop copying ${vault} to Git?`,
+    stopCopyingText:
+      "palaia forgets the address of the repository. The notes in palaia and the copy that is already there stay.",
+    stopCopyingToken:
+      "The access token is deleted. To copy again, you need to enter a token, usually a new one from your Git host.",
     setUp: "Set up",
     copiedToGit: (vault: string) => `Copied ${vault} to Git.`,
     copiesAgain: (vault: string) => `${vault} copies with it again.`,
@@ -371,6 +376,11 @@ export const backupsMessages = defineMessages("backups", {
     change: "Ändern",
     stopCopyingAria: (vault: string) => `Kopieren von ${vault} beenden`,
     stopCopying: "Nicht mehr kopieren",
+    stopCopyingTitle: (vault: string) => `${vault} nicht mehr nach Git kopieren?`,
+    stopCopyingText:
+      "palaia vergisst die Adresse des Repositorys. Die Notizen in palaia und die Kopie, die dort schon liegt, bleiben.",
+    stopCopyingToken:
+      "Das Zugriffstoken wird gelöscht. Um wieder zu kopieren, musst du ein Token eingeben, meist ein neues von deinem Git-Anbieter.",
     setUp: "Einrichten",
     copiedToGit: (vault: string) => `${vault} nach Git kopiert.`,
     copiesAgain: (vault: string) => `${vault} kopiert wieder mit ihm.`,
@@ -562,6 +572,11 @@ export const backupsMessages = defineMessages("backups", {
     change: "Cambiar",
     stopCopyingAria: (vault: string) => `Dejar de copiar ${vault}`,
     stopCopying: "Dejar de copiar",
+    stopCopyingTitle: (vault: string) => `¿Dejar de copiar ${vault} a Git?`,
+    stopCopyingText:
+      "palaia olvida la dirección del repositorio. Las notas en palaia y la copia que ya está allí se conservan.",
+    stopCopyingToken:
+      "El token de acceso se elimina. Para volver a copiar, tienes que introducir un token, normalmente uno nuevo de tu servidor Git.",
     setUp: "Configurar",
     copiedToGit: (vault: string) => `${vault} copiada a Git.`,
     copiesAgain: (vault: string) => `${vault} vuelve a copiarse con ella.`,
@@ -754,6 +769,11 @@ export const backupsMessages = defineMessages("backups", {
     change: "Modifier",
     stopCopyingAria: (vault: string) => `Arrêter de copier ${vault}`,
     stopCopying: "Arrêter de copier",
+    stopCopyingTitle: (vault: string) => `Arrêter de copier ${vault} vers Git ?`,
+    stopCopyingText:
+      "palaia oublie l'adresse du dépôt. Les notes dans palaia et la copie qui s'y trouve déjà restent.",
+    stopCopyingToken:
+      "Le jeton d'accès est supprimé. Pour copier à nouveau, tu dois saisir un jeton, en général un nouveau de ton hébergeur Git.",
     setUp: "Configurer",
     copiedToGit: (vault: string) => `${vault} copiée vers Git.`,
     copiesAgain: (vault: string) => `${vault} se copie de nouveau avec elle.`,
@@ -943,6 +963,11 @@ export const backupsMessages = defineMessages("backups", {
     change: "Modifica",
     stopCopyingAria: (vault: string) => `Smetti di copiare ${vault}`,
     stopCopying: "Smetti di copiare",
+    stopCopyingTitle: (vault: string) => `Smettere di copiare ${vault} su Git?`,
+    stopCopyingText:
+      "palaia dimentica l'indirizzo del repository. Le note in palaia e la copia che è già lì restano.",
+    stopCopyingToken:
+      "Il token di accesso viene eliminato. Per copiare di nuovo devi inserire un token, di solito uno nuovo dal tuo host Git.",
     setUp: "Configura",
     copiedToGit: (vault: string) => `${vault} copiata su Git.`,
     copiesAgain: (vault: string) => `${vault} si copia di nuovo con essa.`,

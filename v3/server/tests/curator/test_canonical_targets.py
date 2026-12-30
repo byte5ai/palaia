@@ -108,6 +108,8 @@ PROPOSAL_REFERENCES = [
 INBOX_FOLDERS = [
     ("folder", "inbox"),
     ("folder", "./inbox"),
+    ("folder", "Inbox"),
+    ("folder", "./INBOX/2026"),
     ("folder", "/inbox/"),
     ("folder", "inbox/./"),
     ("folder", "./inbox/2026"),

@@ -183,6 +183,41 @@ describe("Credentials", () => {
     await waitFor(() => expect(screen.getByLabelText("Key secret")).toHaveValue(""));
   });
 
+  it("saving one card leaves what is not saved yet in the others alone (issue 1366)", async () => {
+    stubApi();
+    let now = HF;
+    const saved = (change: Partial<Credential>) => {
+      now = { ...now, ...change, updated_at: now.updated_at + 1 };
+      return Promise.resolve(now);
+    };
+    vi.spyOn(api, "setCredentialValue").mockImplementation(() => saved({ value_set_at: 1 }));
+    vi.spyOn(api, "setCredentialRules").mockImplementation(() => saved({ rules: [] }));
+    vi.spyOn(api, "setCredentialPaused").mockImplementation(() => saved({ paused: true }));
+    vi.spyOn(api, "setCredentialGrants").mockImplementation(() =>
+      saved({ grants: [{ kind: "device", id: "dev_laptop" } as Credential["grants"][number]] }),
+    );
+    mount("/?credential=higgsfield-api");
+    fireEvent.click(await screen.findByLabelText(/laptop/));
+    const purpose = () => screen.getByLabelText("What it is for");
+    fireEvent.change(purpose(), { target: { value: "Not saved yet" } });
+
+    fireEvent.change(screen.getByLabelText("Key ID"), { target: { value: "id" } });
+    fireEvent.change(screen.getByLabelText("Key secret"), { target: { value: "s" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+    await screen.findByText(/value saved/i);
+    fireEvent.click(screen.getByRole("button", { name: /add rule/i }));
+    await screen.findByText(/rules saved/i);
+    fireEvent.click(screen.getByRole("switch", { name: /pause/i }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: /pause/i })).toBeChecked());
+    expect(screen.getByLabelText(/laptop/)).toBeChecked();
+    expect(purpose()).toHaveValue("Not saved yet");
+
+    // Saving who may use it does not touch where it goes either.
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]!);
+    await waitFor(() => expect(api.setCredentialGrants).toHaveBeenCalled());
+    expect(purpose()).toHaveValue("Not saved yet");
+  });
+
   it("grants a device", async () => {
     stubApi();
     const grant = vi
@@ -343,11 +378,25 @@ describe("Credentials", () => {
         managed: false,
         generation: "new",
       },
+      {
+        path: "default",
+        label: null,
+        vaults: [],
+        stash: false,
+        telegram: false,
+        hidden_tools: [],
+        semantic_routing: false,
+        tool_count: 0,
+        upstreams: [],
+        managed: false,
+      },
     ]);
     const grant = vi.spyOn(api, "setCredentialGrants").mockResolvedValue({ ...HF, grants: [] });
     mount("/?credential=higgsfield-api");
     const box = await screen.findByLabelText("Claude");
     expect(box).not.toBeChecked();
+    // What "default" stands for is said beside it (#1400).
+    expect(screen.getByLabelText(/^default · every AI app/)).toBeInTheDocument();
     fireEvent.click(box);
     fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() =>

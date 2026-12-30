@@ -144,14 +144,10 @@ def register_messenger_send_tool(server: FastMCP, service: MessengerService) -> 
 
     Factored out of :func:`build_messenger_server` so a *second*,
     independent ``FastMCP`` instance — the session-monitor MCP App's own
-    server (:mod:`palaia_hub.gateway.apps.team_app`, SPEC-405) — can carry a
-    working compose action. That app's page calls back through the MCP Apps
-    bridge (``app.callServerTool``), which only ever reaches a tool on the
-    *same* server that served the calling page's ``ui://`` resource — it
-    cannot reach across to this module's own ``/mcp/messenger`` mount. Both
-    registrations call this exact function, so "compose from the team app"
-    and "call messenger_send on ``/mcp/messenger`` directly" are the same
-    tool running twice, not two implementations of one rule.
+    server (:mod:`palaia_hub.gateway.apps.team_app`, SPEC-405) — can offer
+    it too: an assistant connected only to that one can answer what the
+    panel shows. Both registrations call this exact function, so there is
+    one implementation of "send a message", running on two mounts.
     """
 
     def desc(detail: str) -> str:

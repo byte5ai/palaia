@@ -68,7 +68,6 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
-from fastmcp.apps import AppConfig
 from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import AliasChoices, BaseModel, Field
@@ -76,11 +75,17 @@ from pydantic import AliasChoices, BaseModel, Field
 from ..auth.enforcement import missing_scope_error
 from ..nudges import NudgeEngine
 from ..recall import budget as recall_budget
-from ..recall.models import ContextResult, RecallResult
-from ..recall.service import DEFAULT_RECALL_LIMIT, recall_text, render_context
+from ..recall.models import ContextResult
+from ..recall.service import (
+    DEFAULT_RECALL_LIMIT,
+    MAX_RECALL_LIMIT,
+    recall_text,
+    render_context,
+)
 from ..recall.traversal import DEFAULT_DEPTH, MAX_DEPTH
-from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
+from .apps.review_app import proposal_text
+from .apps.shell import PANEL_PAGE
 from .config import VaultMountConfig
 from .guidance import current_session_key, nudged_result
 from .inbox import missing_capture_fields, missing_fields_message
@@ -244,6 +249,14 @@ ImportSessionParam = Annotated[
     str, Field(description="The import session's id, as import_session_open returned it.")
 ]
 
+#: One page of ``list`` (issue #1379): a memory can hold thousands of notes.
+DEFAULT_LIST_LIMIT = 100
+MAX_LIST_LIMIT = 500
+
+#: Proposals one ``review_queue`` call returns, each with its text.
+DEFAULT_REVIEW_LIMIT = 10
+MAX_REVIEW_LIMIT = 50
+
 #: How long an import session's preview call waits for its report.
 SESSION_PREVIEW_WAIT_SECONDS = 50.0
 
@@ -384,24 +397,15 @@ class SearchResult(BaseModel):
     hits accordingly: a hybrid query answered from full-text alone says so
     (and each hit's ``matched`` names the channel that found it)."""
 
-    pick_tool: str = ""
-    """SPEC-208: this vault's mounted ``recall_pick`` tool name — see
-    ``vault_protocol.ReviewQueueResult``'s docstring for why the
-    recall-explorer app's "add to context" action learns its callback name
-    from here rather than the mount namespace directly."""
-
-
-class RecallPickResult(BaseModel):
-    """What one ``recall_pick`` call answers: the full content of exactly
-    the refs the caller (the recall-explorer app, on the user's behalf)
-    asked for — SPEC-208's selective-context mechanism."""
-
-    notes: list[NoteRecord]
-
 
 class ListResult(BaseModel):
     folder: str
     notes: list[NoteSummary]
+
+    total: int = 0
+    """Notes in the folder (or the vault), of which ``notes`` is one page."""
+
+    offset: int = 0
 
 
 class RecentActivityResult(BaseModel):
@@ -415,6 +419,11 @@ class DeleteResult(BaseModel):
 
 def _error_result(exc: VaultServiceError) -> ToolResult:
     return ToolResult(content=str(exc), is_error=True)
+
+
+def _titles(notes: Sequence[NoteSummary]) -> str:
+    """One line per note: what it is called and the address to read it by."""
+    return "".join(f"\n- {note.title} ({note.permalink})" for note in notes)
 
 
 def _note_text(verb: str, note: NoteRecord) -> str:
@@ -602,6 +611,7 @@ def build_vault_server(
         *,
         similar_notes: Sequence[SimilarNoteHit] = (),
         note_findings: Sequence[NoteFindingHit] = (),
+        structured: bool = True,
     ) -> ToolResult:
         """A successful result for ``action``, plus any guidance it earned."""
         return nudged_result(
@@ -612,6 +622,7 @@ def build_vault_server(
             vault_key=vault.key,
             similar_notes=similar_notes,
             note_findings=note_findings,
+            structured=structured,
         )
 
     async def _similar_to(title: str, body: str, *, exclude: str) -> list[SimilarNoteHit]:
@@ -654,14 +665,10 @@ def build_vault_server(
         message = missing_scope_error(vault.key, action)
         return ToolResult(content=message, is_error=True) if message else None
 
-    # SPEC-208: this vault's own mounted names for the two MCP-Apps backend
-    # actions, computed once here (not per-call) since `vault.namespace` is
-    # fixed at construction time. Neither `recall_pick` nor `review_decide`
-    # is in MEMORY_TOOL_ACTIONS, so neither is renameable via
-    # `tool_renames` (same as `recall`/`build_context`/`capture`/
-    # `inbox_status` before them) — the mounted name is always exactly the
-    # namespace-composed one.
-    recall_pick_tool_name = compose_tool_name(vault.namespace, "recall_pick")
+    # This vault's own mounted names, for the texts and the review panel that
+    # name a tool. None of these is in MEMORY_TOOL_ACTIONS except `read`, so
+    # `tool_renames` cannot touch them.
+    read_tool_name = compose_tool_name(vault.namespace, vault.tool_renames.get("read", "read"))
     review_decide_tool_name = compose_tool_name(vault.namespace, "review_decide")
     import_apply_tool_name = compose_tool_name(vault.namespace, "import_apply")
     import_preview_tool_name = compose_tool_name(vault.namespace, "import_preview")
@@ -684,7 +691,6 @@ def build_vault_server(
         annotations=ToolAnnotations(
             readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
-        app=AppConfig(resource_uri=RECALL_EXPLORER_URI),
     )
     async def search(query: QueryParam, limit: LimitParam = 10) -> ToolResult:
         if (err := scope_error("search")) is not None:
@@ -714,7 +720,6 @@ def build_vault_server(
             effective_mode=response.effective_mode,
             degraded=response.degraded,
             degraded_reason=response.degraded_reason,
-            pick_tool=recall_pick_tool_name,
         )
         return _ok("search", text, result)
 
@@ -853,16 +858,32 @@ def build_vault_server(
             "List note summaries (permalink, title, type, tags, folder, modified "
             "— no bodies), sorted by permalink. With `folder`, only notes "
             "directly in that folder are listed (subfolders are not included). "
-            "`meta` notes are excluded."
+            "`meta` notes are excluded. One call returns one page: the answer "
+            "says how many there are and which `offset` continues."
         ),
         annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
     )
-    async def list_notes(folder: FolderParam = "") -> ToolResult:
+    async def list_notes(
+        folder: FolderParam = "",
+        limit: Annotated[
+            int, Field(description=f"Notes per page, {MAX_LIST_LIMIT} at most.")
+        ] = DEFAULT_LIST_LIMIT,
+        offset: Annotated[int, Field(description="How many notes to skip.")] = 0,
+    ) -> ToolResult:
         if (err := scope_error("list")) is not None:
             return err
-        notes = await service.list_notes(folder=folder)
-        text = f"{len(notes)} note(s)" + (f" in {folder!r}" if folder else "")
-        return _ok("list", text, ListResult(folder=folder, notes=notes))
+        everything = await service.list_notes(folder=folder)
+        total = len(everything)
+        offset = max(0, offset)
+        notes = everything[offset : offset + min(max(1, limit), MAX_LIST_LIMIT)]
+        text = f"{total} note(s)" + (f" in {folder!r}" if folder else "")
+        end = offset + len(notes)
+        if len(notes) < total:
+            text += f", showing {offset + 1} to {end}" if notes else f", none after {offset}"
+        text += _titles(notes)
+        if notes and end < total:
+            text += f"\nMore: call this again with offset={end}."
+        return _ok("list", text, ListResult(folder=folder, notes=notes, total=total, offset=offset))
 
     @server.tool(
         name="recent_activity",
@@ -876,7 +897,7 @@ def build_vault_server(
         if (err := scope_error("recent_activity")) is not None:
             return err
         notes = await service.recent_activity(limit=limit)
-        text = f"{len(notes)} recently modified note(s)"
+        text = f"{len(notes)} recently modified note(s)" + _titles(notes)
         return _ok("recent_activity", text, RecentActivityResult(notes=notes))
 
     @server.tool(
@@ -888,18 +909,22 @@ def build_vault_server(
             "are used, and how load-bearing they are; shared values are "
             "resolved to their current source; and rules phrased per model "
             "family arrive already narrowed to yours. Pass a query, or a ref "
-            "(permalink/title/memory:// URL/glob) when you know the address."
+            "(permalink/title/memory:// URL/glob) when you know the address. "
+            "Long notes arrive as their best passages, marked as shortened; "
+            "read returns the whole note."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
-        app=AppConfig(resource_uri=RECALL_EXPLORER_URI),
     )
     async def recall(
         query: OptionalQueryParam = "",
         ref: RefParam = "",
         limit: Annotated[
-            int, Field(description="How many results to return, best first.")
+            int,
+            Field(
+                description=f"How many results to return, best first, {MAX_RECALL_LIMIT} at most."
+            ),
         ] = DEFAULT_RECALL_LIMIT,
         model: ModelParam = "",
     ) -> ToolResult:
@@ -909,8 +934,12 @@ def build_vault_server(
             result = await service.recall(query=query, ref=ref, limit=limit, model=model)
         except VaultServiceError as exc:
             return _error_result(exc)
-        result = result.model_copy(update={"pick_tool": recall_pick_tool_name})
-        return _ok("recall", recall_text(result), result)
+        # Text only (issue #1379): some apps hand their model the text, some
+        # the structured half, some both, so a second copy of the notes would
+        # cost context everywhere it is read and add nothing.
+        return _ok(
+            "recall", recall_text(result, read_tool=read_tool_name), result, structured=False
+        )
 
     @server.tool(
         name="build_context",
@@ -1077,32 +1106,43 @@ def build_vault_server(
     @server.tool(
         name="review_queue",
         description=desc(
-            "List every curator maintenance proposal awaiting review "
-            "(format spec §8) — the review-queue app's data source. Each "
-            "proposal is a card: title, status, and its full body (a "
-            "human-readable explanation, sometimes with a diff/plan)."
+            "The curator's proposals that wait for the user's decision, oldest "
+            "first, each with what it would change. In an app that shows "
+            "panels, the user decides right there."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
-        app=AppConfig(resource_uri=REVIEW_QUEUE_URI),
+        app=PANEL_PAGE.model_copy(update={"resource_uri": REVIEW_QUEUE_URI}),
     )
-    async def review_queue() -> ToolResult:
+    async def review_queue(
+        limit: Annotated[
+            int, Field(description=f"Proposals to return, {MAX_REVIEW_LIMIT} at most.")
+        ] = DEFAULT_REVIEW_LIMIT,
+    ) -> ToolResult:
         if (err := scope_error("review_queue")) is not None:
             return err
         result = await service.review_queue()
-        result = result.model_copy(update={"decide_tool": review_decide_tool_name})
-        text = f"{len(result.proposals)} proposal(s) awaiting review"
+        waiting = [p for p in result.proposals if p.status == "proposed"]
+        page = [
+            p.model_copy(update={"body": proposal_text(p.body)})
+            for p in waiting[: min(max(1, limit), MAX_REVIEW_LIMIT)]
+        ]
+        result = ReviewQueueResult(
+            proposals=page, total=len(waiting), decide_tool=review_decide_tool_name
+        )
+        text = f"{len(waiting)} proposal(s) awaiting review"
+        if len(page) < len(waiting):
+            text += f", showing the first {len(page)}"
+        text += "".join(f"\n- {p.title} ({p.permalink})" for p in page)
         return _ok("review_queue", text, result)
 
     @server.tool(
         name="review_decide",
         description=desc(
-            "App-only action for the review-queue UI: approve or reject one "
-            "curator proposal, flipping its frontmatter `status` (format "
-            "spec §8) — the exact same effect as doing so in the dashboard "
-            "or by editing the note directly. Only valid on a proposal "
-            "whose status is currently 'proposed'."
+            "Approve or reject one of the curator's proposals, as the user "
+            "decided, with the same effect as in the dashboard. Only for a "
+            "proposal whose status is 'proposed'. Never decide for the user."
         ),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
     )
@@ -1121,41 +1161,6 @@ def build_vault_server(
         except VaultServiceError as exc:
             return _error_result(exc)
         return _ok("review_decide", f"{permalink!r} marked {decision}", result)
-
-    @server.tool(
-        name="recall_pick",
-        description=desc(
-            "App-only helper for the recall-explorer UI: fetch the full "
-            "content of one or more search/recall results the user "
-            "selected, so only those enter the model's context — "
-            "SPEC-208's selective-context mechanism, not a general-purpose "
-            "batch-read tool."
-        ),
-        annotations=ToolAnnotations(
-            readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-        ),
-    )
-    async def recall_pick(
-        refs: Annotated[
-            list[str],
-            Field(
-                description=(
-                    "References of the notes to load; the call fails on the "
-                    "first one that does not resolve."
-                )
-            ),
-        ],
-    ) -> ToolResult:
-        if (err := scope_error("recall_pick")) is not None:
-            return err
-        notes: list[NoteRecord] = []
-        for ref in refs:
-            try:
-                notes.append(await service.read(ref))
-            except VaultServiceError as exc:
-                return _error_result(exc)
-        text = f"picked {len(notes)} note(s) for context"
-        return _ok("recall_pick", text, RecallPickResult(notes=notes))
 
     # Issue #739: bring another tool's memory in through the import core.
     # MASTERPLAN §4 rule 8 (MCP App?): not for now. The preview is a report
@@ -1520,7 +1525,8 @@ def build_vault_server(
             f"{purpose}\n\n"
             "## Workflow\n"
             "0. **recall** when you want to *use* what this vault knows — it "
-            "ranks by relevance plus recency/usage/significance, resolves "
+            "ranks by relevance plus recency/usage/significance, quotes the "
+            "best passages of long notes (**read** has the whole), resolves "
             "shared values to their current source, and narrows per-model "
             "rules to yours. **build_context** when resuming work: give it a "
             "starting note (or a query that finds one) and it walks the "
@@ -1542,9 +1548,8 @@ def build_vault_server(
             "6. **move** relocates a note without changing its identity "
             "(permalink); **delete** removes it.\n"
             "7. **review_queue** lists curator proposals awaiting a human "
-            "decision (format spec §8); **review_decide** and **recall_pick** "
-            "are app-only helpers for the review-queue and recall-explorer "
-            "MCP Apps, not something you would normally call directly.\n"
+            "decision (format spec §8); **review_decide** "
+            "records what the user decided. Never decide for the user.\n"
             "8. **import_preview** / **import_apply** bring in memory the user "
             "exported from another tool (a palaia v2 store, a basic-memory "
             "vault, ...): send the files in batches, show the user the "
@@ -1614,11 +1619,9 @@ _RESULT_MODELS: dict[str, type[Any]] = {
     "delete": DeleteResult,
     "capture": CaptureResult,
     "inbox_status": InboxStatusResult,
-    "recall": RecallResult,
     "build_context": ContextResult,
     "review_queue": ReviewQueueResult,
     "review_decide": ReviewDecideResult,
-    "recall_pick": RecallPickResult,
     "import_preview": ImportReportResult,
     "import_apply": ImportReportResult,
     "import_guide": ImportGuideResult,

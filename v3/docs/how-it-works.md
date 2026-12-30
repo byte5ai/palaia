@@ -248,8 +248,8 @@ ships in `3.1.0-rc8` unless it says it is planned; the full list is in
 
 - **A real dashboard.** Setup wizard, memory explorer, per-client connect pages,
   marketplace, profile editor, health, and a command palette (Ctrl+K / ⌘K) that
-  reaches every page and finds a note in any memory. Three in-chat MCP Apps (hub status, recall
-  explorer, review queue) cover the everyday checks without a browser tab.
+  reaches every page and finds a note in any memory. Panels in the chat (status, review
+  queue, add-ons, agents at work, scratchpad) cover the everyday checks without a browser tab.
 - **Five languages.** The page that joins a server to your tailnet, the first-run
   setup, the whole dashboard, the hub's own sign-in and consent pages and the texts
   the hub sends (errors, start-up problems) follow the browser's language: English,

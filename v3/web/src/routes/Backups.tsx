@@ -27,6 +27,7 @@ import {
   IconButton,
   LabeledInput,
   LoadingState,
+  ConfirmDialog,
   PageHeader,
   RestartCallout,
   RestrictedInput,
@@ -941,7 +942,11 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
     }
   }
 
+  // Stopping deletes the stored token, so it is confirmed first (issue 1375).
+  const [stopping, setStopping] = useState<VaultRemoteInfo | null>(null);
+
   async function remove(vault: string) {
+    setStopping(null);
     setPending((prev) => ({ ...prev, [vault]: true }));
     setErrors((prev) => ({ ...prev, [vault]: null }));
     try {
@@ -1041,7 +1046,7 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                           <Button
                             variant="destructive"
                             size="sm"
-                            onClick={() => void remove(entry.vault)}
+                            onClick={() => setStopping(entry)}
                             disabled={busy}
                             aria-label={t.stopCopyingAria(entry.vault)}
                           >
@@ -1072,6 +1077,17 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
           })}
         </ul>
       ) : null}
+      <ConfirmDialog
+        open={stopping !== null}
+        onCancel={() => setStopping(null)}
+        onConfirm={() => stopping && void remove(stopping.vault)}
+        title={t.stopCopyingTitle(stopping?.vault ?? "")}
+        confirmLabel={t.stopCopying}
+        destructive
+      >
+        <p>{t.stopCopyingText}</p>
+        {stopping?.remote?.has_token ? <p>{t.stopCopyingToken}</p> : null}
+      </ConfirmDialog>
     </Card>
   );
 }

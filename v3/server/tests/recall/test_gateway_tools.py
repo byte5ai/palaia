@@ -14,6 +14,7 @@ uses).
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -147,6 +148,10 @@ async def test_the_assistant_guide_mentions_both_tools(fake_client: Client[Any])
     assert "recall" in text and "build_context" in text
 
 
+def _text(result: Any) -> str:
+    return "".join(getattr(block, "text", "") for block in result.content)
+
+
 # --------------------------------------------------------------------------
 # Alias absorption
 # --------------------------------------------------------------------------
@@ -156,8 +161,7 @@ async def test_the_assistant_guide_mentions_both_tools(fake_client: Client[Any])
 async def test_recall_absorbs_every_ref_alias(fake_client: Client[Any], alias: str) -> None:
     result = await fake_client.call_tool("recall", {alias: "glossary/pricing"})
     assert not result.is_error, result.content
-    assert result.structured_content is not None
-    assert result.structured_content["entries"][0]["permalink"] == "glossary/pricing"
+    assert "memory://glossary/pricing " in _text(result)
 
 
 @pytest.mark.parametrize("alias", ["query", "q", "text"])
@@ -172,8 +176,7 @@ async def test_recall_absorbs_every_model_alias(fake_client: Client[Any], alias:
         "recall", {"ref": "rules/commit-messages", alias: "openai"}
     )
     assert not result.is_error, result.content
-    entry = result.structured_content["entries"][0]  # type: ignore[index]
-    assert [obs["text"] for obs in entry["observations"]] == ["Use imperative phrasing."]
+    assert "Use imperative phrasing." in _text(result)
 
 
 async def test_build_context_absorbs_the_ref_alias(fake_client: Client[Any]) -> None:
@@ -188,15 +191,13 @@ async def test_build_context_absorbs_the_ref_alias(fake_client: Client[Any]) -> 
 # --------------------------------------------------------------------------
 
 
-async def test_recall_returns_text_and_structured_content_together(
-    fake_client: Client[Any],
-) -> None:
+async def test_recall_answers_with_each_text_once(fake_client: Client[Any]) -> None:
+    """Issue #1379: no structured half that repeats the notes."""
     result = await fake_client.call_tool("recall", {"ref": "glossary/pricing"})
-    text = "".join(getattr(block, "text", "") for block in result.content)
+    text = _text(result)
     assert "Pricing" in text
-    assert "100 req/min" in text, "the human-readable half must show resolved values"
-    assert result.structured_content is not None
-    assert result.structured_content["entries"][0]["title"] == "Pricing"
+    assert "100 req/min" in text, "the answer must show resolved values"
+    assert result.structured_content is None
 
 
 async def test_build_context_returns_text_and_structured_content_together(
@@ -287,16 +288,14 @@ async def test_recall_over_the_real_wiring_resolves_values_and_variants(
         "recall", {"ref": "glossary/pricing-summary"}, raise_on_error=False
     )
     assert not result.is_error, result.content
-    body = result.structured_content["entries"][0]["body"]  # type: ignore[index]
-    assert "100 req/min" in body
+    assert "100 req/min" in _text(result)
 
     scoped = await real_client.call_tool(
         "recall", {"ref": "rules/how-to-write-commit-messages", "model": "anthropic/opus-5"}
     )
-    observations = scoped.structured_content["entries"][0]["observations"]  # type: ignore[index]
-    assert [obs["text"] for obs in observations] == [
-        "Use the extended form with a one-paragraph rationale."
-    ]
+    text = _text(scoped)
+    assert "Use the extended form with a one-paragraph rationale." in text
+    assert "Use imperative phrasing throughout." not in text
 
 
 async def test_read_shows_resolved_values_but_keeps_the_raw_body(
@@ -343,8 +342,8 @@ async def test_configured_weights_reach_the_tool_and_change_the_ranking(
     """``config.yaml``'s ``recall:`` section is load-bearing, not decorative.
 
     The whole path is exercised: a config file on disk → ``HubConfig`` →
-    ``weights_from_settings`` → ``EngineVaultService`` → the ``recall`` tool's
-    reported factors.
+    ``weights_from_settings`` → ``EngineVaultService`` → the order the
+    ``recall`` tool answers in.
     """
     from palaia_hub.config import load_config
     from palaia_hub.recall.ranking import weights_from_settings
@@ -363,20 +362,21 @@ async def test_configured_weights_reach_the_tool_and_change_the_ranking(
         service = EngineVaultService(engine, index, ranking=weights_from_settings(config.recall))
         server = build_vault_server(VAULT, service)
         async with Client(server) as client:
-            result = await client.call_tool("recall", {"query": "files are truth", "limit": 2})
-        entries = result.structured_content["entries"]  # type: ignore[index]
+            said = _text(await client.call_tool("recall", {"query": "files are truth", "limit": 2}))
+        entries = (await service.recall(query="files are truth", limit=2)).entries
+        assert re.findall(r"memory://(\S+) \[", said) == [entry.permalink for entry in entries]
         # Every weight zeroed: decay contributes nothing, so the answer is the
         # retriever's own order — which for this query puts the more central
         # note second, not first (see the ranking battery's row for it).
-        assert [entry["permalink"] for entry in entries] == [
+        assert [entry.permalink for entry in entries] == [
             "decisions/files-are-truth",
             "projects/vault-engine",
         ]
-        assert entries[0]["score"] > entries[1]["score"]
+        assert entries[0].score > entries[1].score
         # ...and the reported score is exactly the un-boosted reciprocal rank.
         from palaia_hub.recall.ranking import relevance_of
 
-        assert entries[0]["score"] == pytest.approx(relevance_of(0))
+        assert entries[0].score == pytest.approx(relevance_of(0))
     finally:
         await index.close()
         await engine.close()
@@ -393,3 +393,13 @@ async def test_build_context_honors_a_small_budget_through_the_tool(
     assert structured["nodes"], "a tight budget must still name something"
     assert structured["estimated_tokens"] <= structured["max_tokens"]
     assert structured["degraded"] is True
+
+
+async def test_an_unreadable_timeframe_is_said_not_ignored(real_client: Client[Any]) -> None:
+    result = await real_client.call_tool(
+        "build_context",
+        {"ref": "projects/recall-engine", "timeframe": "last week"},
+        raise_on_error=False,
+    )
+    assert result.is_error
+    assert "last week" in _text(result) and "7d" in _text(result)

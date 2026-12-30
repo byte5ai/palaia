@@ -17,9 +17,10 @@
  *   sign-in server grants access to memories and has nothing to grant
  *   without one — the order that sent the 2026-10-23 tester back from step
  *   4 to step 1.
- * - Turning cloud access on needs one restart; the wizard says so before,
- *   restarts the hub itself where it can, and continues here after the
- *   sign-in that follows.
+ * - Creating the account makes the dashboard ask for it, which needs a
+ *   restart, and so does turning cloud access on. The wizard says so before,
+ *   restarts the hub itself where it can, and continues here. The browser
+ *   that created the account stays signed in through it.
  * - It speaks the browser's language, German or English (issue 704): its
  *   texts are in `Onboarding.messages.tsx` and the step files' catalogs.
  */
@@ -33,6 +34,7 @@ import { Field, Input } from "../../components/Field";
 import { NameInput, RestrictedInput } from "../../components/RestrictedInput";
 import { RestartButton, RestartCallout } from "../../components/RestartHub";
 import { StatusPill } from "../../components/StatusPill";
+import { signInRequiredMessages } from "../../components/SignInRequired.messages";
 import { Stepper, StepperPanel, type StepperStep } from "../../components/Stepper";
 import type { ModelView, SetupStatus } from "../../lib/api/client";
 import { ApiError, api } from "../../lib/api/client";
@@ -495,7 +497,57 @@ function AccountStep({ status, onDone }: StepProps) {
   const [error, setError] = useState<string | null>(null);
   const copy = useCopy();
 
+  const tSignIn = useMessages(signInRequiredMessages);
+
   const pending = signInPending(status);
+
+  /** The dashboard asks for the account from the next start on. The sign-in
+   * page comes from palaia's sign-in server, so that is turned on with it. */
+  async function requireSignIn() {
+    if (status.configured_dashboard_sign_in) return;
+    await api.changeMode({
+      ...(status.configured_sign_in
+        ? {}
+        : { oauth_enabled: true, oauth_issuer: window.location.origin }),
+      dashboard_require_sign_in: true,
+    });
+  }
+
+  async function turnOnSignIn() {
+    setBusy(true);
+    setError(null);
+    try {
+      await requireSignIn();
+      await onDone();
+    } catch (err) {
+      setError(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (status.owner_configured && !pending && !status.dashboard_sign_in) {
+    // An account the dashboard does not ask for: set up by an earlier palaia,
+    // or sign-in was turned off since. Said plainly, with the switch.
+    return (
+      <StepperPanel
+        title={t.accountOpenTitle}
+        description={t.accountOpenText}
+        back={
+          <Button variant="secondary" onClick={() => void onDone()} disabled={busy}>
+            {t.leaveOpen}
+          </Button>
+        }
+        primary={
+          <Button variant="primary" size="lg" loading={busy} onClick={() => void turnOnSignIn()}>
+            {tSignIn.turnOn}
+          </Button>
+        }
+      >
+        {error ? <p className="field__error">{error}</p> : null}
+      </StepperPanel>
+    );
+  }
 
   if (status.owner_configured && !pending) {
     return (
@@ -538,16 +590,11 @@ function AccountStep({ status, onDone }: StepProps) {
     setBusy(true);
     setError(null);
     try {
+      // Sign-in first: should this fail, no account is left behind that the
+      // dashboard never asks for (issue 1364). Until the account exists the
+      // setting locks nobody out.
+      await requireSignIn();
       await api.createOwnerAccount({ username: name.trim(), password });
-      if (goal === "private" && !status.sign_in_active) {
-        // A private hub asks for the password only once its sign-in server
-        // runs: turn it on for this dashboard (one restart, next screen).
-        await api.changeMode({
-          oauth_enabled: true,
-          oauth_issuer: window.location.origin,
-          dashboard_require_sign_in: true,
-        });
-      }
       await onDone();
     } catch (err) {
       setError(describeApiError(err, locale));
@@ -657,7 +704,7 @@ function AccountStep({ status, onDone }: StepProps) {
               {showSuggestion ? t.suggestAnother : t.suggestPassword}
             </Button>
           </div>
-          {goal === "private" ? <p className="t-sm t-muted">{t.signInRestartNote}</p> : null}
+          <p className="t-sm t-muted">{t.signInRestartNote}</p>
           {error ? <p className="field__error">{error}</p> : null}
         </div>
       </StepperPanel>
@@ -684,8 +731,12 @@ function DoneStep({
     },
     {
       label: t.rowAccount,
-      value: status.owner_configured ? t.setUp : t.notSetUp,
-      ok: status.owner_configured,
+      value: !status.owner_configured
+        ? t.notSetUp
+        : status.dashboard_sign_in
+          ? t.setUp
+          : t.setUpOpen,
+      ok: status.owner_configured && status.dashboard_sign_in,
     },
   ];
   if (goal === "cloud") {

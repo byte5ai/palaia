@@ -38,6 +38,7 @@ from palaia_hub.vault.parse import parse_note
 
 from . import budget as bg
 from .embeds import NoteSource, ResolvedText, SourceNote, resolve_references
+from .excerpt import excerpt, share_budget
 from .models import (
     ContextNode,
     ContextResult,
@@ -76,6 +77,10 @@ CANDIDATE_MIN_DEPTH = 20
 #: Default results per ``recall`` call. Small on purpose: recall returns
 #: resolved bodies, and five notes is already a substantial read.
 DEFAULT_RECALL_LIMIT = 5
+
+#: Most results one ``recall`` call returns, whatever it asked for. Beyond
+#: this each note's share of the budget is too small to say anything.
+MAX_RECALL_LIMIT = 20
 
 #: How many query hits seed a ``build_context`` walk. The graph does the
 #: broadening from there — seeding it with twenty hits would produce a
@@ -161,14 +166,18 @@ class RecallService:
         limit: int = DEFAULT_RECALL_LIMIT,
         model: str = "",
         include_body: bool = True,
+        max_tokens: int = bg.DEFAULT_MAX_TOKENS,
     ) -> RecallResult:
         """Recall by reference or by query, decay-ranked and fully resolved.
+
+        All bodies together stay within ``max_tokens``: a note too long for
+        its share comes as its best passages (:mod:`.excerpt`).
 
         ``ref`` wins when both are given: a caller who names an address has
         already decided, and re-ranking their choice against a query would
         answer a question they did not ask.
         """
-        limit = max(1, int(limit))
+        limit = min(max(1, int(limit)), MAX_RECALL_LIMIT)
         caller = parse_model_scope(model)
         if ref.strip():
             candidates = await asyncio.to_thread(self._candidates_from_ref, ref)
@@ -188,6 +197,7 @@ class RecallService:
             caller=caller,
             limit=limit,
             include_body=include_body,
+            max_tokens=max_tokens,
             degraded=degraded,
             degraded_reason=reason,
         )
@@ -334,6 +344,7 @@ class RecallService:
         caller: ModelScope,
         limit: int,
         include_body: bool,
+        max_tokens: int,
         degraded: bool,
         degraded_reason: str,
     ) -> RecallResult:
@@ -371,6 +382,7 @@ class RecallService:
                     warnings=entry_warnings,
                 )
             )
+        self._fit_bodies(entries, query=query, max_tokens=max_tokens)
         self._record([entry.permalink for entry in entries])
         return RecallResult(
             query=query,
@@ -382,6 +394,16 @@ class RecallService:
             degraded_reason=degraded_reason,
             warnings=warnings,
         )
+
+    @staticmethod
+    def _fit_bodies(entries: Sequence[RecallEntry], *, query: str, max_tokens: int) -> None:
+        """Shorten the bodies that would take the answer past its budget."""
+        budget = int(bg.effective_budget(max_tokens) * bg.CHARS_PER_TOKEN)
+        shares = share_budget([len(entry.body.strip()) for entry in entries], budget)
+        for entry, share in zip(entries, shares, strict=True):
+            entry.body, entry.shortened = excerpt(
+                entry.body, words=f"{query} {entry.snippet}", limit=share
+            )
 
     def _served_observations(self, permalink: str, caller: ModelScope) -> list[RecallObservation]:
         served = resolve_variants(self._graph.observations(permalink), caller)
@@ -413,6 +435,12 @@ class RecallService:
     ) -> ContextResult:
         now = self._clock()
         since = parse_timeframe(timeframe, now=now)
+        if since is None and timeframe.strip():
+            raise RecallError(
+                f"timeframe {timeframe!r} is not a time palaia can read. Fix: pass a "
+                "number with h, d, w, m or y (such as 7d for the last week), or an "
+                "ISO date."
+            )
         result = walk(
             self._graph,
             seeds,
@@ -663,11 +691,12 @@ def render_context(result: ContextResult) -> str:
     return header + "".join(node.text for node in result.nodes)
 
 
-def recall_text(result: RecallResult) -> str:
-    """The human-readable rendering of a recall answer."""
+def recall_text(result: RecallResult, *, read_tool: str = "read") -> str:
+    """A recall answer as the calling model reads it, each text once."""
     if not result.entries:
-        subject = result.ref or result.query
-        return f"nothing recalled for {subject!r}"
+        nothing = f"nothing recalled for {(result.ref or result.query)!r}"
+        # Only here, where it matters: the note may exist all the same.
+        return f"{nothing} [{result.degraded_reason}]" if result.degraded_reason else nothing
     lines: list[str] = []
     for entry in result.entries:
         lines.append(f"## {entry.title} — memory://{entry.permalink} [{entry.type}]")
@@ -675,6 +704,12 @@ def recall_text(result: RecallResult) -> str:
             lines.append(entry.body.strip())
         elif entry.snippet:
             lines.append(entry.snippet)
+        if entry.shortened:
+            lines.append(
+                f"[shortened: {read_tool} with {entry.permalink!r} returns the whole note]"
+            )
+        if entry.warnings:
+            lines.append(f"[{'; '.join(entry.warnings)}]")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -689,6 +724,7 @@ __all__ = [
     "CANDIDATE_MIN_DEPTH",
     "DEFAULT_RECALL_LIMIT",
     "DEFAULT_SEED_LIMIT",
+    "MAX_RECALL_LIMIT",
     "RecallError",
     "RecallService",
     "context_header",

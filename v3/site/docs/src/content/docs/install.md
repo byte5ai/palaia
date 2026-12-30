@@ -77,10 +77,12 @@ palaia's setup opens by itself and walks you through, one step at a time:
    usual browser's password manager can make and keep a strong one. No
    password manager? **Suggest a password** puts a long, easy-to-read
    password into both fields and shows it, with a **Copy** button. Save it
-   before you continue: palaia can't show it again.
+   before you continue: palaia can't show it again. palaia then restarts
+   once, and from then on the dashboard asks for this account.
 4. **Cloud access** — only for ChatGPT and Claude: palaia's public `https://`
-   address. palaia restarts once, asks you to sign in, then checks that
-   address the way ChatGPT and Claude reach it.
+   address. palaia restarts once more, then checks that address the way
+   ChatGPT and Claude reach it. **Not now** leaves the sign-in to the
+   dashboard on.
 5. **Connect an AI app** — the steps for the app you use, ending when
    palaia receives its first request.
 6. **Tidying up** — whether palaia tidies up your memories in the

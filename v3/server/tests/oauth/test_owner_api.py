@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from palaia_hub.app import create_app
 from palaia_hub.auth.store import TokenStore
-from palaia_hub.config import HubConfig, OAuthSettings
+from palaia_hub.config import HubConfig, OAuthSettings, load_config
 from palaia_hub.oauth import AuthorizationServer, OAuthStore
 from palaia_hub.oauth import login as login_module
 from palaia_hub.oauth.errors import OAuthError
@@ -169,16 +169,14 @@ def test_without_a_sign_in_server_the_account_goes_straight_into_the_store(
     tmp_path: Path,
 ) -> None:
     """Issue #561: the wizard creates the account before cloud access turns
-    the sign-in server on. Without a server there is no session to open —
-    but the account is in the store the server reads once it starts, and the
-    same 'only while none exists' rule holds."""
+    the sign-in server on. The account is in the store the server reads
+    once it starts, and the same 'only while none exists' rule holds."""
     config = HubConfig(mode="locked", host="127.0.0.1")
     app = create_app(config, home=tmp_path, vault_registry=VaultRegistry(tmp_path / "vaults"))
     with TestClient(app) as client:
         assert client.get("/api/auth/owner").json() == {"configured": False}
         created = client.post("/api/auth/owner", json={"username": "owner", "password": PASSWORD})
         assert created.status_code == 201, created.text
-        assert "palaia_oauth_session" not in created.cookies
         assert client.get("/api/auth/owner").json() == {"configured": True}
         again = client.post("/api/auth/owner", json={"username": "x", "password": PASSWORD})
         assert again.status_code == 409
@@ -294,3 +292,56 @@ def test_the_store_refuses_a_second_first_owner(tmp_path: Path) -> None:
         assert store.get_owner() == ("ada", "hash-a")
     finally:
         store.close()
+
+
+def test_the_first_run_account_closes_the_dashboard_after_the_restart_but_not_for_its_maker(
+    tmp_path: Path,
+) -> None:
+    """Issue #1364: a private hub without a sign-in server. Setup turns
+    dashboard sign-in on and creates the account. After the restart nobody
+    gets in without a session, and the browser that made the account has one."""
+    asyncio.run(VaultRegistry(tmp_path).create("work", path=tmp_path / "vaults" / "work"))
+    here = "http://palaia.test"
+    fresh = load_config(home=tmp_path)
+    app = create_app(fresh, home=tmp_path, vault_registry=VaultRegistry(tmp_path))
+    with TestClient(app, base_url=here) as browser:
+        changed = browser.post(
+            "/api/mode",
+            json={
+                "oauth_enabled": True,
+                "oauth_issuer": here,
+                "dashboard_require_sign_in": True,
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        created = browser.post("/api/auth/owner", json={"username": "ada", "password": PASSWORD})
+        assert created.status_code == 201, created.text
+        before = browser.get("/api/setup").json()
+        assert before["dashboard_sign_in"] is False
+        assert before["configured_dashboard_sign_in"] is True
+        assert before["restart_required"] is True
+        cookies = dict(browser.cookies)
+
+    restarted = load_config(home=tmp_path)
+    server = AuthorizationServer.build(
+        restarted, {"default": ["vault:work:read", "vault:work:write"]}, home=tmp_path
+    )
+    try:
+        app = create_app(
+            restarted, home=tmp_path, oauth_server=server, vault_registry=VaultRegistry(tmp_path)
+        )
+        with TestClient(app, base_url=here) as stranger:
+            assert stranger.get("/api/setup").status_code == 401
+        with TestClient(app, base_url=here, cookies=cookies) as browser:
+            after = browser.get("/api/setup")
+            assert after.status_code == 200, after.text
+            assert after.json()["dashboard_sign_in"] is True
+            # The double-submit token came with the session: changes work too.
+            saved = browser.put(
+                "/api/setup",
+                json={"skipped": ["cloud"]},
+                headers={"X-Palaia-CSRF": cookies[CSRF_COOKIE]},
+            )
+            assert saved.status_code == 200, saved.text
+    finally:
+        server.store.close()

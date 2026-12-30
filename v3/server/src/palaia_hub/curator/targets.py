@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ..gateway.wiring import note_path_for, tag_list
+from ..gateway.wiring import existing_folder, note_path_for, tag_list
 from ..vault import AmbiguousReferenceError, InvalidPathError, NoteNotFoundError, VaultEngine
 from .policy import MutationTarget, folder_argument
 
@@ -65,7 +65,10 @@ class EngineMutationTargets:
         if not isinstance(title, str):
             return ResolvedCall(target=MutationTarget(path=None), arguments=None)
         try:
-            path = self._engine.normalize_path(note_path_for(title, folder_argument(arguments)))
+            folder = self._engine.normalize_path(note_path_for(title, folder_argument(arguments)))
+            # The spelling the write will use: "Inbox" lands in "inbox".
+            folder = existing_folder(self._engine, posixpath.dirname(folder))
+            path = self._engine.normalize_path(note_path_for(title, folder))
         except InvalidPathError:
             return ResolvedCall(target=MutationTarget(path=None), arguments=None)
         rewritten = {k: v for k, v in arguments.items() if k not in _FOLDER_ALIASES}
