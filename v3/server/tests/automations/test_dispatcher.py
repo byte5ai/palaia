@@ -275,7 +275,7 @@ async def test_disabled_automation_is_not_matched_by_on_event(tmp_path: Path) ->
     assert outbox.all_rows() == []
 
 
-async def test_deleted_automation_dead_letters_a_pending_delivery(tmp_path: Path) -> None:
+async def test_a_deleted_automations_pending_delivery_does_not_run(tmp_path: Path) -> None:
     notifications = NotificationStore(tmp_path / "notifications.sqlite3")
     store, outbox, dispatcher = _build(tmp_path, notification_store=notifications, max_attempts=1)
     created = store.create(
@@ -287,7 +287,7 @@ async def test_deleted_automation_dead_letters_a_pending_delivery(tmp_path: Path
     await dispatcher.deliver_due()
 
     row = outbox.all_rows()[0]
-    assert row.status == "dead"
+    assert row.status == "not_run"
     assert "removed" in row.last_error
 
 

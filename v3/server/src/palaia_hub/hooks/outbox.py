@@ -39,7 +39,16 @@ RETENTION_MAX_AGE_SECONDS = 30 * 24 * 3600.0
 #: The most rows one dead-letter listing returns.
 MAX_PAGE = 500
 
-DeliveryStatus = str  # "pending" | "delivered" | "dead"
+#: ``not_run``: the address was removed or switched off before the event was
+#: sent. That is no failure of the address (issue #1436).
+DeliveryStatus = str  # "pending" | "delivered" | "dead" | "not_run"
+
+#: What such an ending said while it was still stored as ``dead``: up to
+#: 3.0.1, and in the 3.1.0 candidates up to rc9.
+_WAS_NOT_RUN = (
+    "hook was removed or disabled",
+    "The address was removed or switched off before this event was sent.",
+)
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS deliveries (
@@ -69,7 +78,7 @@ _ADDED_COLUMNS: tuple[AddedColumn, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class OutboxRow:
-    """One queued/delivered/dead-lettered delivery."""
+    """One queued, delivered, dead-lettered or not run delivery."""
 
     id: int
     hook_id: str
@@ -112,6 +121,11 @@ class HookOutbox:
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
         add_missing_columns(self._conn, _ADDED_COLUMNS)
+        self._conn.execute(
+            "UPDATE deliveries SET status = 'not_run' "
+            "WHERE status = 'dead' AND last_error IN (?, ?)",
+            _WAS_NOT_RUN,
+        )
         self._conn.commit()
         # SPEC-502: queued payloads carry the event bodies a webhook will
         # receive, and each row's signature is computed from a hook secret.
@@ -184,6 +198,16 @@ class HookOutbox:
             )
             self._conn.commit()
 
+    def mark_not_run(self, row_id: int, *, reason: str | Text) -> None:
+        """End a row nothing was tried for: the address is off or gone."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE deliveries SET status = 'not_run', last_error = ?, error_text = ? "
+                "WHERE id = ?",
+                (*_kept(reason), row_id),
+            )
+            self._conn.commit()
+
     def prune(
         self,
         *,
@@ -229,28 +253,30 @@ class HookOutbox:
     # ----------------------------------------------------------------- queries
 
     def list_dead_letters(self, hook_id: str | None = None, *, limit: int = 200) -> list[OutboxRow]:
-        """Dead-lettered rows, newest first, at most ``limit`` of them."""
+        """The events palaia dropped, after its attempts or because the address
+        was off, newest first, at most ``limit`` of them."""
         limit = max(1, min(int(limit), MAX_PAGE))
         with self._lock:
             if hook_id is None:
                 rows = self._conn.execute(
-                    "SELECT * FROM deliveries WHERE status = 'dead' ORDER BY id DESC LIMIT ?",
+                    "SELECT * FROM deliveries WHERE status IN ('dead', 'not_run') "
+                    "ORDER BY id DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT * FROM deliveries WHERE status = 'dead' AND hook_id = ? "
+                    "SELECT * FROM deliveries WHERE status IN ('dead', 'not_run') AND hook_id = ? "
                     "ORDER BY id DESC LIMIT ?",
                     (hook_id, limit),
                 ).fetchall()
         return [_row_to_outbox_row(row) for row in rows]
 
     def failure_of(self, hook_id: str) -> str | None:
-        """Why the newest finished delivery did not arrive, or ``None`` when
-        it did (issue #1389)."""
+        """Why the newest delivery palaia tried did not arrive, or ``None``
+        when it did (issue #1389)."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM deliveries WHERE hook_id = ? AND status != 'pending' "
+                "SELECT * FROM deliveries WHERE hook_id = ? AND status IN ('delivered', 'dead') "
                 "ORDER BY id DESC LIMIT 1",
                 (hook_id,),
             ).fetchone()

@@ -63,6 +63,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       pending: "Waiting",
       condition_not_matched: "Condition not met",
       unclear: "Unclear",
+      not_run: "Not run",
     }),
     detailOfEvent: "a detail of the event",
 
@@ -224,6 +225,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       pending: "Wartet",
       condition_not_matched: "Bedingung nicht erfüllt",
       unclear: "Unklar",
+      not_run: "Nicht ausgeführt",
     }),
     detailOfEvent: "ein Detail des Ereignisses",
 
@@ -380,6 +382,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       pending: "En espera",
       condition_not_matched: "Condición no cumplida",
       unclear: "Incierto",
+      not_run: "No ejecutado",
     }),
     detailOfEvent: "un detalle del evento",
 
@@ -536,6 +539,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       pending: "En attente",
       condition_not_matched: "Condition non remplie",
       unclear: "Incertain",
+      not_run: "Non exécuté",
     }),
     detailOfEvent: "un détail de l'événement",
 
@@ -692,6 +696,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       pending: "In attesa",
       condition_not_matched: "Condizione non soddisfatta",
       unclear: "Incerto",
+      not_run: "Non eseguito",
     }),
     detailOfEvent: "un dettaglio dell'evento",
 

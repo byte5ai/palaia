@@ -161,7 +161,7 @@ async def test_a_disabled_automations_deliveries_wait_and_run_when_re_enabled(
     notifications.close()
 
 
-async def test_a_delivery_left_disabled_for_a_week_is_dead_lettered(
+async def test_a_delivery_left_disabled_for_a_week_is_dropped_but_no_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(dispatcher_module, "DISABLED_DEAD_LETTER_SECONDS", -1.0)
@@ -176,9 +176,16 @@ async def test_a_delivery_left_disabled_for_a_week_is_dead_lettered(
     await dispatcher.deliver_due()
 
     row = outbox.all_rows()[0]
-    assert row.status == "dead"
+    assert row.status == "not_run"
     assert "stayed off" in row.last_error
     assert any(name == "automation.failed" for name, _ in emitted)
+    assert outbox.failure_of(created.id) is None, "issue #1436"
+    # As 3.1.0-rc9 stored the same ending.
+    outbox.mark_dead(row.id, error=row.last_error)
+    assert outbox.failure_of(created.id) is not None
+    outbox.close()
+    outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    assert outbox.failure_of(created.id) is None
     notifications.close()
 
 

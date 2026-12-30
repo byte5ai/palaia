@@ -417,6 +417,27 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
     await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
   });
 
+  it("says a delivery was not run because the automation was off (issue 1436)", async () => {
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listAutomations").mockResolvedValue([ENABLED]);
+    vi.spyOn(api, "automationDeliveries").mockResolvedValue([
+      {
+        id: 1,
+        automation_id: "a1",
+        event_id: "e1",
+        event_name: "doctor.finding",
+        status: "not_run",
+        attempts: 0,
+        last_error: "",
+        created_at: "2026-08-24T00:00:00Z",
+        test: false,
+      },
+    ]);
+    mount("/automations", "de");
+    fireEvent.click(await screen.findByRole("button", { name: "Verlauf" }));
+    expect((await screen.findByText("Nicht ausgeführt")).closest(".pill--neutral")).not.toBeNull();
+  });
+
   it("lists the events an address never got (issue 1389)", async () => {
     vi.spyOn(api, "listHooks").mockResolvedValue([{ ...A_HOOK, failure: "answered with error 500" }]);
     vi.spyOn(api, "hookDeadLetters").mockResolvedValue([

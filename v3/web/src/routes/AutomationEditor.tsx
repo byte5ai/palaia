@@ -684,6 +684,7 @@ const DELIVERY_TONE: Record<DeliveryStatus, "ok" | "error" | "info" | "neutral">
   pending: "info",
   condition_not_matched: "neutral",
   unclear: "error",
+  not_run: "neutral",
 };
 
 function DeliveryLog({ automationId }: { automationId: string }) {

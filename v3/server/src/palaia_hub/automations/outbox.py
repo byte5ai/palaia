@@ -42,6 +42,13 @@ RETENTION_MAX_AGE_SECONDS = 30 * 24 * 3600.0
 #: The most rows one ``GET …/deliveries`` page returns.
 MAX_PAGE = 500
 
+#: What an ending that is now ``not_run`` said while it was still stored as
+#: ``dead`` (issue #1436): up to 3.0.1, and in the 3.1.0 candidates up to rc9.
+_WAS_NOT_RUN = (
+    "automation stayed disabled for more than 7 days",
+    "The automation stayed off for more than 7 days, so this was dropped.",
+)
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -153,6 +160,11 @@ class AutomationOutbox:
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
         add_missing_columns(self._conn, _ADDED_COLUMNS)
+        self._conn.execute(
+            "UPDATE deliveries SET status = 'not_run' "
+            "WHERE status = 'dead' AND last_error IN (?, ?)",
+            _WAS_NOT_RUN,
+        )
         self._conn.commit()
         # SPEC-502: same reasoning as the hooks outbox — queued rows hold
         # rendered action payloads. Owner-only, siblings included.
@@ -342,6 +354,17 @@ class AutomationOutbox:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
                 "status = 'dead', last_error = ?, error_text = ?, attempt_state = '' WHERE id = ?",
+                (*_kept(error), row_id),
+            )
+            self._conn.commit()
+
+    def mark_not_run(self, row_id: int, *, error: str | Text) -> None:
+        """Resolve a row nothing was tried for, because its automation was
+        removed or stayed off (issue #1436): no failure of the automation."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE deliveries SET status = 'not_run', last_error = ?, error_text = ?, "
+                "attempt_state = '' WHERE id = ?",
                 (*_kept(error), row_id),
             )
             self._conn.commit()

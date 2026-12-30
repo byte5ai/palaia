@@ -1168,7 +1168,8 @@ export type DeliveryStatus =
   | "delivered"
   | "dead"
   | "condition_not_matched"
-  | "unclear";
+  | "unclear"
+  | "not_run";
 
 export interface DeliveryLogEntry {
   id: number;
