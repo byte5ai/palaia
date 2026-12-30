@@ -25,18 +25,22 @@ capability a user would notice.
 - **Import loses no notes:** two notes with the same title and text but other dates or
   tags both come in, and a possible duplicate is listed by name. ZIPs with the same
   name inside one ZIP keep all their files.
-- **Notes written at the same time** under one file name are all saved.
+- **Notes written or captured at the same time** under one name are all saved. A file
+  or folder palaia may not open is named, with what to do.
 - **Files added outside palaia are found by search**, also while palaia is writing. A
   file palaia cannot read no longer blocks its memory, and `palaia doctor` names it.
 - **Tidying up can be undone after you moved a note**, and moving a note no longer makes
-  a run fail. A new time that already passed today waits for its next day.
+  a run fail. Links in the notes lead to where their notes are now. A new time that already passed today waits for its next day.
 - **Automations and agents:** a webhook that was switched off is not shown as failing,
   a second outage of an external agent is notified too, every waiting message says so
-  when its agent does not run, and a changed schedule never starts an agent at once.
-- **An updated add-on is available as soon as it answers**, not up to a minute later.
+  when its agent does not run or was deleted, and a changed schedule never starts an agent at once.
+- **An updated add-on is available as soon as it answers**, not up to a minute later,
+  also after a change of its network route.
 - **The Claude Code channel renews its sign-in by itself** when palaia refuses it early.
 - **Docker Desktop:** palaia checks its ports before it stops the running version, and a
   second palaia can use its own cloud port with `PALAIA_CLOUD_PORT`.
+- **Two palaias on one Linux computer** run side by side when the second gets its own
+  `PALAIA_HUB_PORT`, and the guides for a tunnel name the port palaia really uses.
 - **Creating the owner account always signs you in**, and works with cloud mode set by
   hand in `config.yaml`.
 - **The server log no longer holds the values of badly formed tool calls.**
