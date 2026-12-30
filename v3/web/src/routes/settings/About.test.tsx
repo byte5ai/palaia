@@ -69,4 +69,31 @@ describe("Settings › About: sign-in (SPEC-204 deliverable #4)", () => {
 
     expect(await screen.findByText(/no sign-in configured/i)).toBeInTheDocument();
   });
+
+  it("says when an account exists that the dashboard doesn't ask for, with the way to the switch (issue 1364)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      new Response(
+        JSON.stringify(
+          String(input).includes("/api/auth/owner")
+            ? { configured: true }
+            : {
+                version: "0.0.0",
+                mode: "locked",
+                uptime_seconds: 1,
+                sign_in: { method: "none", provider_name: null, required: false },
+              },
+        ),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    render(
+      <MemoryRouter>
+        <About />
+      </MemoryRouter>,
+    );
+
+    const row = await screen.findByRole("link", { name: /doesn't ask for it/i });
+    expect(row).toHaveAttribute("href", "/settings/access");
+    expect(screen.queryByText(/no owner account can sign in yet/i)).not.toBeInTheDocument();
+  });
 });

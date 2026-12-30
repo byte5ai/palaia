@@ -22,8 +22,10 @@ Issue #561: the router is mounted on a hub *without* a running sign-in server
 too, writing the account straight into the store the server reads once it is
 switched on. The first-run wizard can then create the account before cloud
 access (which turns the server on, and needs a restart) instead of sending
-the owner back to this step afterwards. No session is opened then — there is
-no server to resolve one against, and no admin gate to pass either.
+the owner back to this step afterwards. The session is opened all the same
+(issue #1364): the wizard turns dashboard sign-in on together with the account,
+and the restart that applies it reads this session from the same store, so the
+browser that created the account is not asked for the password right away.
 
 Two things bound the exposure of a POST that, by design, needs no session:
 
@@ -52,6 +54,7 @@ from .errors import OAuthError
 from .keys import now_seconds
 from .login import (
     CSRF_COOKIE,
+    DEFAULT_SESSION_TTL_SECONDS,
     SESSION_COOKIE,
     OwnerExistsError,
     create_owner_password,
@@ -126,12 +129,16 @@ class CreateOwnerRequest(BaseModel):
 
 
 def build_owner_router(
-    server: AuthorizationServer | None, *, home: Path | None = None
+    server: AuthorizationServer | None,
+    *,
+    home: Path | None = None,
+    session_ttl: int = DEFAULT_SESSION_TTL_SECONDS,
 ) -> APIRouter:
     """Build the owner-account router, backed by ``server``'s store.
 
     ``server`` is ``None`` on a hub whose sign-in server is off: the router
-    then opens the store under ``home`` itself, on first use.
+    then opens the store under ``home`` itself, on first use, and signs the
+    creating browser in for ``session_ttl`` seconds.
     """
     if server is None and home is None:
         raise ValueError("build_owner_router needs a server or a home directory")
@@ -169,25 +176,27 @@ def build_owner_router(
         """
         if store().get_owner() is not None:
             raise _already_has_owner()
+        now = server.now() if server is not None else now_seconds()
         try:
             await asyncio.to_thread(
-                create_owner_password,
-                store(),
-                body.username,
-                body.password,
-                now=server.now() if server is not None else now_seconds(),
+                create_owner_password, store(), body.username, body.password, now=now
             )
             if server is None:
-                logger.info("owner account created from the first-run wizard (sign-in off)")
-                return OwnerAccountState(configured=True)
-            session, expires_at = await asyncio.to_thread(
-                server.sign_in, body.username.strip(), body.password
-            )
+                session, expires_at = await asyncio.to_thread(
+                    store().create_login_session,
+                    body.username.strip(),
+                    now=now,
+                    ttl=session_ttl,
+                )
+            else:
+                session, expires_at = await asyncio.to_thread(
+                    server.sign_in, body.username.strip(), body.password
+                )
         except OwnerExistsError as exc:
             raise _already_has_owner() from exc
         except OAuthError as exc:
             raise HTTPException(status_code=400, detail=exc.human()) from exc
-        max_age = max(0, expires_at - server.now())
+        max_age = max(0, expires_at - now)
         response.set_cookie(
             SESSION_COOKIE,
             session,

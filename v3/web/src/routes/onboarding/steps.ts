@@ -29,15 +29,14 @@ export function goalOf(status: SetupStatus): Goal {
   return status.goal ?? "cloud";
 }
 
-/** A private hub's account exists and its sign-in is saved, but the running
- * palaia does not ask for it yet: the account step's restart is still to
- * do, so the step stays open until the hub confirms sign-in is active. */
+/** The account exists and the dashboard is set to ask for it, but the running
+ * palaia does not yet: the account step's restart is still to do, so the step
+ * stays open until the hub confirms it. For every goal, because the dashboard
+ * is open to anyone until then, whatever becomes of the cloud step (issue
+ * 1364). */
 export function signInPending(status: SetupStatus): boolean {
   return (
-    goalOf(status) === "private" &&
-    status.owner_configured &&
-    status.configured_sign_in &&
-    !status.sign_in_active
+    status.owner_configured && status.configured_dashboard_sign_in && !status.dashboard_sign_in
   );
 }
 

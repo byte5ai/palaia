@@ -20,6 +20,8 @@ export const aboutMessages = defineMessages("about", {
     noSignIn: "No sign-in configured",
     noSignInDetail: "No owner account can sign in yet. Create one in setup.",
     noSignInShort: "No owner account can sign in yet.",
+    accountUnused:
+      "The owner account is set up, but this dashboard doesn't ask for it. Anyone who can open this address can use it.",
     signInRequired: "This dashboard asks you to sign in.",
     signInNotRequired: "This dashboard doesn't ask anyone to sign in.",
   },
@@ -42,6 +44,8 @@ export const aboutMessages = defineMessages("about", {
     noSignIn: "Keine Anmeldung eingerichtet",
     noSignInDetail: "Noch kann sich kein Inhaber-Konto anmelden. Lege eins in der Einrichtung an.",
     noSignInShort: "Noch kann sich kein Inhaber-Konto anmelden.",
+    accountUnused:
+      "Das Inhaber-Konto ist eingerichtet, aber dieses Dashboard fragt nicht danach. Wer diese Adresse öffnen kann, kann es nutzen.",
     signInRequired: "Dieses Dashboard verlangt eine Anmeldung.",
     signInNotRequired: "Dieses Dashboard verlangt von niemandem eine Anmeldung.",
   },
@@ -64,6 +68,8 @@ export const aboutMessages = defineMessages("about", {
     noSignIn: "Sin inicio de sesión configurado",
     noSignInDetail: "Todavía ninguna cuenta de propietario puede iniciar sesión. Crea una en la configuración.",
     noSignInShort: "Todavía ninguna cuenta de propietario puede iniciar sesión.",
+    accountUnused:
+      "La cuenta de propietario está configurada, pero este panel no la pide. Cualquiera que pueda abrir esta dirección puede usarlo.",
     signInRequired: "Este panel te pide iniciar sesión.",
     signInNotRequired: "Este panel no le pide a nadie que inicie sesión.",
   },
@@ -86,6 +92,8 @@ export const aboutMessages = defineMessages("about", {
     noSignIn: "Aucune connexion configurée",
     noSignInDetail: "Aucun compte propriétaire ne peut encore se connecter. Crées-en un dans la configuration.",
     noSignInShort: "Aucun compte propriétaire ne peut encore se connecter.",
+    accountUnused:
+      "Le compte propriétaire est configuré, mais ce tableau de bord ne le demande pas. Quiconque peut ouvrir cette adresse peut l'utiliser.",
     signInRequired: "Ce tableau de bord te demande de te connecter.",
     signInNotRequired: "Ce tableau de bord ne demande à personne de se connecter.",
   },
@@ -108,6 +116,8 @@ export const aboutMessages = defineMessages("about", {
     noSignIn: "Nessun accesso configurato",
     noSignInDetail: "Nessun account del proprietario può ancora accedere. Creane uno nella configurazione.",
     noSignInShort: "Nessun account del proprietario può ancora accedere.",
+    accountUnused:
+      "L'account del proprietario è configurato, ma questa dashboard non lo chiede. Chiunque possa aprire questo indirizzo può usarla.",
     signInRequired: "Questa dashboard ti chiede di accedere.",
     signInNotRequired: "Questa dashboard non chiede a nessuno di accedere.",
   },

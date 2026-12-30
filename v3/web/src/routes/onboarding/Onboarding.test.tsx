@@ -43,6 +43,9 @@ function freshStatus(overrides: Partial<SetupStatus> = {}): SetupStatus {
     configured_mode: "locked",
     configured_sign_in: false,
     configured_issuer: null,
+    // As a set-up palaia has it: the dashboard asks once sign-in runs.
+    dashboard_sign_in: overrides.sign_in_active ?? false,
+    configured_dashboard_sign_in: overrides.configured_sign_in ?? false,
     public_url: null,
     cloud_url_hint: PUBLIC,
     restart_required: false,
@@ -109,6 +112,9 @@ function fakeHub(initial: SetupStatus) {
           configured_mode: body.mode ?? s.configured_mode,
           configured_sign_in: body.oauth_enabled ?? s.configured_sign_in,
           configured_issuer: body.oauth_issuer ?? s.configured_issuer,
+          configured_dashboard_sign_in:
+            body.dashboard_require_sign_in ??
+            (body.mode === "cloud" ? true : s.configured_dashboard_sign_in),
           public_url: body.public_url ?? s.public_url,
           restart_required: true,
         };
@@ -324,7 +330,7 @@ describe("first-run setup", () => {
     const hub = fakeHub(
       freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }),
     );
-    renderWizard();
+    const first = renderWizard();
 
     await screen.findByRole("heading", { name: /create your account/i });
     fireEvent.change(screen.getByLabelText(/^username/i), {
@@ -339,12 +345,34 @@ describe("first-run setup", () => {
     fireEvent.click(screen.getByRole("button", { name: /create account/i }));
 
     expect(
+      await screen.findByRole("heading", { name: /restart palaia to turn on sign-in/i }),
+    ).toBeInTheDocument();
+    // The dashboard is set to ask for the account before the account exists,
+    // so nothing that happens later leaves an account nobody is asked for.
+    expect(hub.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+      "/api/mode",
+      "/api/auth/owner",
+    ]);
+    expect(hub.calls.find((c) => c.path === "/api/mode")?.body).toEqual({
+      oauth_enabled: true,
+      oauth_issuer: window.location.origin,
+      dashboard_require_sign_in: true,
+    });
+    first.unmount();
+
+    // The restart applied it; the browser is still signed in.
+    hub.state.status = {
+      ...hub.state.status,
+      sign_in_active: true,
+      dashboard_sign_in: true,
+      restart_required: false,
+    };
+    hub.calls.length = 0;
+    renderWizard();
+    expect(
       await screen.findByRole("heading", { name: /turn on cloud access/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/public address/i)).toHaveValue(PUBLIC);
-    // The account was created without turning the sign-in server on first:
-    // no restart, no trip back to an earlier step.
-    expect(hub.calls.filter((c) => c.path === "/api/mode")).toHaveLength(0);
 
     fireEvent.click(
       screen.getByRole("button", { name: /turn on cloud access/i }),
@@ -372,6 +400,49 @@ describe("first-run setup", () => {
       ).toBe(true),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("still wants the sign-in restart after Not now for cloud access (issue 1364)", async () => {
+    fakeHub(
+      freshStatus({
+        goal: "cloud",
+        vaults: ["work"],
+        profiles: ["default"],
+        owner_configured: true,
+        configured_sign_in: true,
+        restart_required: true,
+      }),
+    );
+    renderWizard("/onboarding?step=cloud");
+
+    fireEvent.click(await screen.findByRole("button", { name: /not now/i }));
+    expect(
+      await screen.findByRole("heading", { name: /restart palaia to turn on sign-in/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("says when an account exists that the dashboard doesn't ask for, and offers the switch (issue 1364)", async () => {
+    const hub = fakeHub(
+      freshStatus({
+        goal: "cloud",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["cloud", "client"],
+        owner_configured: true,
+      }),
+    );
+    renderWizard();
+
+    // The last page doesn't call it done, and nothing was switched silently.
+    const row = (await screen.findByText(/set up, but the dashboard doesn't ask for it/i)).closest("li")!;
+    expect(within(row).queryByText("Done")).not.toBeInTheDocument();
+    expect(hub.calls.some((c) => c.path === "/api/mode")).toBe(false);
+
+    fireEvent.click(rail().getByRole("button", { name: /your account/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /turn on dashboard sign-in/i }));
+    expect(
+      await screen.findByRole("heading", { name: /restart palaia to turn on sign-in/i }),
+    ).toBeInTheDocument();
   });
 
   it("refuses a plain http address before sending anything", async () => {
@@ -1071,7 +1142,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
   it("speaks German to a German browser, step after step", async () => {
     prefer(["de-DE", "de", "en-US", "en"]);
     const hub = fakeHub(freshStatus());
-    renderWizard();
+    const first = renderWizard();
 
     expect(
       await screen.findByRole("heading", { name: "Wie willst du palaia nutzen?" }),
@@ -1104,6 +1175,20 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /konto anlegen/i }));
 
+    expect(
+      await screen.findByRole("heading", {
+        name: "Starte palaia neu, um die Anmeldung einzuschalten",
+      }),
+    ).toBeInTheDocument();
+    expectNoEnglish();
+    first.unmount();
+    hub.state.status = {
+      ...hub.state.status,
+      sign_in_active: true,
+      dashboard_sign_in: true,
+      restart_required: false,
+    };
+    renderWizard();
     expect(
       await screen.findByRole("heading", { name: "Cloud-Zugang einschalten" }),
     ).toBeInTheDocument();
@@ -1477,7 +1562,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
 
     fireEvent.change(screen.getByLabelText(/^username/i), { target: { value: "owner" } });
     fireEvent.click(screen.getByRole("button", { name: /create account/i }));
-    await screen.findByRole("heading", { name: /turn on cloud access/i });
+    await screen.findByRole("heading", { name: /restart palaia to turn on sign-in/i });
     expect(hub.calls.find((c) => c.path === "/api/auth/owner")?.body).toEqual({
       username: "owner",
       password: used,
