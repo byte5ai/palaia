@@ -209,6 +209,8 @@ export interface ImportJob {
   /** The file's `File.lastModified` the job was created with (issue 957). */
   upload_last_modified: number | null;
   staged: boolean;
+  /** A service is read with an access key (which never comes back). */
+  keyed?: boolean;
   /** Every file of the upload is staged, so its source may still change. */
   staged_all: boolean;
   staged_files: number;
@@ -2776,6 +2778,10 @@ export const api = {
     body: { source: string } & LiveFrom,
   ) =>
     postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/live`, body),
+  /** Issue 1340: another access key for an import that still reads its
+   * service; its next preview goes on where the last one stopped. */
+  replaceImportKey: (jobId: string, access_key: string) =>
+    putJson<ImportJob>(`/api/import/jobs/${seg(jobId)}/access-key`, { access_key }),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */
   uploadImportChunk: (jobId: string, offset: number, chunk: Blob) =>

@@ -364,10 +364,13 @@ export function Trouble({
   title,
   text,
   when,
+  field,
   children,
 }: {
   title: string;
   text: ReactNode;
+  /** What the person may enter before it goes on. */
+  field?: ReactNode;
   /** When it went wrong: an old trouble must not read like a new one. */
   when?: string;
   children: ReactNode;
@@ -377,6 +380,7 @@ export function Trouble({
       <h2 className="import-stage__title">{title}</h2>
       <p className="t-muted import-stage__text">{text}</p>
       {when ? <p className="t-meta">{when}</p> : null}
+      {field ? <div className="import-stage__field">{field}</div> : null}
       <div className="row row--wrap import-stage__actions">{children}</div>
     </div>
   );

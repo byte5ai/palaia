@@ -486,6 +486,34 @@ async def test_a_service_that_goes_down_while_reading_imports_nothing(
     assert job.error is not None and "Nothing was imported" in job.error
 
 
+async def test_a_reading_that_was_cut_off_goes_on_where_it_stopped(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """Issue #1340: also after a restart of the hub in between."""
+    service = FakeBasicMemory("current")
+    read: list[str] = []
+
+    def fail(path: str) -> None:
+        if len(read) == 4:
+            raise OSError("signed out")
+        read.append(path)
+
+    service.on_read = fail
+    jobs = _jobs(tmp_path, engine, service)
+    job = await _preview(jobs)
+    assert (job.staged, len(read)) == (False, 4)
+
+    first = list(read)
+    read.clear()
+    service.on_read = read.append
+    restarted = _jobs(tmp_path, engine, service)
+    await restarted.start()
+    job = await _preview(restarted, restarted.get(job.id))
+    assert job.staged, job.error
+    assert _staged(restarted, job) == NOTES
+    assert sorted(first + read) == sorted(NOTES)
+
+
 async def test_a_note_the_service_says_is_not_there_is_reported(
     tmp_path: Path, engine: VaultEngine
 ) -> None:

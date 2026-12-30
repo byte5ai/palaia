@@ -174,6 +174,7 @@ from .live import (
     get_reader,
     open_reader,
 )
+from .live_answers import KeptAnswers
 from .live_messages import LIVE_MESSAGES
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
@@ -187,7 +188,9 @@ _T = define_messages(
             "no_live": "this palaia cannot read from connected services. Fix: import an export "
             "file instead.",
             "key_gone": "palaia no longer has the access key you entered for this import. Fix: "
-            "cancel it and start a new import.",
+            "enter it again, then check again.",
+            "no_key_needed": "this import needs no access key any more, or never did. Fix: go on "
+            "without one.",
             "not_fetched": "palaia has not read anything from the service yet. Fix: check first, "
             "then import.",
             "source_locked_live": "this import reads from a connected service, so its source "
@@ -282,7 +285,9 @@ _T = define_messages(
             "no_live": "Dieses palaia kann nicht aus verbundenen Diensten lesen. Lösung: "
             "importiere stattdessen eine Export-Datei.",
             "key_gone": "palaia hat den Zugangsschlüssel nicht mehr, den du für diesen Import "
-            "eingegeben hast. Lösung: brich ihn ab und starte einen neuen Import.",
+            "eingegeben hast. Lösung: gib ihn noch einmal ein, dann prüf noch einmal.",
+            "no_key_needed": "Dieser Import braucht keinen Zugangsschlüssel mehr oder hat nie "
+            "einen gebraucht. Lösung: mach ohne einen weiter.",
             "not_fetched": "palaia hat noch nichts aus dem Dienst gelesen. Lösung: prüf zuerst, "
             "dann importiere.",
             "source_locked_live": "Dieser Import liest aus einem verbundenen Dienst, deshalb lässt "
@@ -389,7 +394,9 @@ _T = define_messages(
             "no_live": "Este palaia no puede leer de servicios conectados. Solución: importa un "
             "archivo de exportación.",
             "key_gone": "palaia ya no tiene la clave de acceso que introdujiste para esta "
-            "importación. Solución: cancélala e inicia una nueva importación.",
+            "importación. Solución: introdúcela otra vez y vuelve a comprobar.",
+            "no_key_needed": "Esta importación ya no necesita una clave de acceso o nunca la "
+            "necesitó. Solución: continúa sin ella.",
             "not_fetched": "palaia aún no ha leído nada del servicio. Solución: comprueba primero "
             "y luego importa.",
             "source_locked_live": "Esta importación lee de un servicio conectado, así que su "
@@ -493,7 +500,9 @@ _T = define_messages(
             "no_live": "Ce palaia ne peut pas lire depuis des services connectés. Solution : "
             "importe plutôt un fichier d'export.",
             "key_gone": "palaia n'a plus la clé d'accès que tu as saisie pour cet import. "
-            "Solution : annule-le et démarre un nouvel import.",
+            "Solution : saisis-la à nouveau, puis vérifie encore une fois.",
+            "no_key_needed": "Cet import n'a plus besoin de clé d'accès, ou n'en a jamais eu "
+            "besoin. Solution : continue sans clé.",
             "not_fetched": "palaia n'a encore rien lu dans le service. Solution : vérifie d'abord, "
             "puis importe.",
             "source_locked_live": "Cet import lit depuis un service connecté, sa source ne peut "
@@ -597,7 +606,9 @@ _T = define_messages(
             "no_live": "Questo palaia non può leggere da servizi collegati. Soluzione: importa "
             "invece un file di esportazione.",
             "key_gone": "palaia non ha più la chiave di accesso che hai inserito per questa "
-            "importazione. Soluzione: annullala e avvia una nuova importazione.",
+            "importazione. Soluzione: inseriscila di nuovo, poi controlla ancora una volta.",
+            "no_key_needed": "Questa importazione non ha più bisogno di una chiave di accesso, o "
+            "non ne ha mai avuto bisogno. Soluzione: continua senza.",
             "not_fetched": "palaia non ha ancora letto nulla dal servizio. Soluzione: prima "
             "controlla, poi importa.",
             "source_locked_live": "Questa importazione legge da un servizio collegato, quindi la "
@@ -747,6 +758,8 @@ MAX_CHUNK_BYTES = 8 * 1024 * 1024
 
 _UPLOAD = "upload.part"
 _FILES = "files"
+#: What a service answered so far (:mod:`.live_answers`).
+_ANSWERS = "answers"
 _STAGED_SKIPPED = "staged-skipped.json"
 _UNTIMED = "staged-untimed.json"
 _ITEMS = "items.jsonl"
@@ -1578,6 +1591,25 @@ class ImportJobManager:
         if reader.key_required and not access_key:
             raise LiveImportError(LIVE_MESSAGES.later("key_missing", tool=get_source(source).label))
 
+    async def set_access_key(self, job_id: str, access_key: str) -> ImportJob:
+        """Another access key for a service that is not read yet: the one the
+        job has ran out or was refused."""
+        return await _to_end(self._locked(job_id, self._set_access_key, access_key))
+
+    async def _set_access_key(self, job_id: str, access_key: str) -> ImportJob:
+        job = self.get(job_id)
+        self._require_open(job)
+        if job.source not in api_readers() or job.staged or self.access_keys is None:
+            raise ImportJobError(_T("no_key_needed"))
+        if not access_key:
+            tool = get_source(job.source).label
+            raise LiveImportError(LIVE_MESSAGES.later("key_missing", tool=tool))
+        self.access_keys.put(_key_name(job), access_key)
+        with self._published_on_failure(job):
+            job.keyed = True
+            self._save(job)
+        return job
+
     def _forget_key(self, job: ImportJob) -> None:
         """Remove the job's access key: it is needed for reading only. One
         that cannot be removed now goes at the hub's next start."""
@@ -1590,10 +1622,10 @@ class ImportJobManager:
 
     @contextlib.asynccontextmanager
     async def _reading(
-        self, job: ImportJob, progress: Progress
+        self, job: ImportJob, answers: KeptAnswers, progress: Progress
     ) -> AsyncIterator[AsyncIterator[LiveItem]]:
         """What the job's service holds, over a connection that is closed
-        when this ends."""
+        when this ends. What it answered before is taken from ``answers``."""
         api = api_readers().get(job.source)
         if api is not None:
             store = self.access_keys
@@ -1602,21 +1634,25 @@ class ImportJobManager:
                 # The hub stopped before it was stored.
                 raise ImportJobError(_T.later("key_gone"))
             async with open_service(api, job.server, key or "", name=job.origin) as service:
+                service.answers = answers
                 yield api.read(service, progress)
             return
         if self.connect is None:
             raise ImportJobError(_T.later("no_live"))
         async with self.connect(job.server) as server:
+            server.answers = answers
             yield open_reader(job.source, server).read(server, progress)
 
     async def _fetch(self, job: ImportJob) -> None:
         """Read everything a live import's server holds into ``files/`` (once).
 
         All or nothing: a fetch that stops on the way leaves the job without
-        staged files, and the next run reads from the start again (the
-        service may have changed meanwhile). The job counts as staged only
-        once every file and record is on stable storage. A cancel stops it
-        between two writes: each one runs to its end first.
+        staged files. When the access ran out, the connection failed or the
+        hub stopped, the next run goes on with the answers the service gave
+        until then (:mod:`.live_answers`), else it reads from the start
+        again. The job counts as staged only once every file and record is on
+        stable storage. A cancel stops it between two writes: each one runs
+        to its end first.
         """
         if job.staged or job.transport != "live":
             return
@@ -1640,7 +1676,8 @@ class ImportJobManager:
             with item.open() as source:
                 sizes[item.path] = state_fs.write_new_from(target, source, mtime=stamp)
 
-        async with self._reading(job, progress) as items:
+        async def staged(items: AsyncIterator[LiveItem]) -> None:
+            nonlocal total
             async for live in items:
                 name = PurePosixPath(live.path)
                 if name.suffix == ".md":  # other files are the service's records, by number
@@ -1673,6 +1710,15 @@ class ImportJobManager:
                 if item.mtime is None:
                     untimed.append(item.path)
 
+        answers = KeptAnswers(folder / _ANSWERS, lambda size: self._check_disk(size, job))
+        await answers.open()
+        async with self._reading(job, answers, progress) as items:
+            try:
+                await staged(items)
+            except Exception as exc:
+                await answers.ended(exc)
+                raise
+
         def record() -> None:
             _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
             _write_json(folder / _UNTIMED, sorted(untimed))
@@ -1688,6 +1734,7 @@ class ImportJobManager:
             job.exported_at = _now()[:10]
         self._save(job)
         self._forget_key(job)
+        await _to_end(answers.remove())
 
     # ---------------------------------------------------------- run control
 
@@ -2319,7 +2366,7 @@ def _read_untimed(folder: Path) -> set[str]:
 
 def _drop_staging(folder: Path) -> None:
     """Remove what only the run needed; the job, journal and reports stay."""
-    for name in (_FILES, _WORK, _INCOMING):
+    for name in (_FILES, _ANSWERS, _WORK, _INCOMING):
         state_fs.remove_tree(folder / name)
     state_fs.remove(folder / _UPLOAD)
 

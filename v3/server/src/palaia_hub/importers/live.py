@@ -47,6 +47,7 @@ from .live_messages import LIVE_MESSAGES as _T
 
 if TYPE_CHECKING:
     from .api_live import ApiReader
+    from .live_answers import KeptAnswers
 
 logger = logging.getLogger("palaia_hub.importers.live")
 
@@ -74,7 +75,17 @@ class LiveImportError(ValueError):
         super().__init__(message)
 
 
-class ToolAnswerError(LiveImportError):
+class LiveInterruptedError(LiveImportError):
+    """The reading ended on the way: the access ran out or was refused, or
+    the connection failed. What was read until then still holds."""
+
+
+class LiveServiceError(LiveImportError):
+    """The service answered with an error: it may be passing, or the
+    question may be one it cannot answer any more."""
+
+
+class ToolAnswerError(LiveServiceError):
     """The service answered a call with an error, in its own words."""
 
     @property
@@ -121,6 +132,8 @@ class LiveServer:
     offered: Mapping[str, frozenset[str]]
     #: The tools the reader may call; set by :func:`open_reader`.
     allowed: frozenset[str] = field(default_factory=frozenset)
+    #: Where the answers are kept for a reading that has to go on later.
+    answers: KeptAnswers | None = None
 
     def accepts(self, tool: str, argument: str) -> bool:
         return argument in self.offered.get(tool, frozenset())
@@ -129,6 +142,15 @@ class LiveServer:
         """The tool's answer; a failed call is tried again."""
         if tool not in self.allowed:
             raise AssertionError(f"{tool!r} is not one of this reader's tools")
+        if self.answers is None:
+            return await self._call(tool, arguments)
+
+        async def fetch() -> bytes:
+            return json.dumps(await self._call(tool, arguments)).encode()
+
+        return json.loads(await self.answers.ask([tool, arguments], fetch))
+
+    async def _call(self, tool: str, arguments: dict[str, Any]) -> Any:
         for attempt in range(CALL_ATTEMPTS):
             try:
                 return await self.call_tool(tool, arguments)
@@ -141,7 +163,7 @@ class LiveServer:
                 raise
             except Exception as exc:  # noqa: BLE001 - any transport failure
                 if attempt + 1 == CALL_ATTEMPTS:
-                    raise LiveImportError(
+                    raise LiveInterruptedError(
                         _T.later("connection_failed", name=self.name, reason=type(exc).__name__)
                     ) from exc
                 logger.warning("live import: %s failed (%s), trying again", tool, type(exc))

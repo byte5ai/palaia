@@ -832,6 +832,24 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(calls.create).not.toHaveBeenCalled();
     });
 
+    it("goes on with an import that was cut off when its server is read again", async () => {
+      setLanguages(["en-US"]);
+      const calls = live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: false }], [SERVER]);
+      const cut = calls.set({
+        source: "basic-memory",
+        state: "open",
+        staged: false,
+        error: "signed out",
+        preview_counts: null,
+      });
+      vi.spyOn(api, "importJobs").mockResolvedValue([cut]);
+      mount("/memories/import?new=1");
+      fireEvent.click((await screen.findAllByRole("button", { name: "Read notes" }))[0]!);
+      await waitFor(() => expect(calls.preview).toHaveBeenCalledOnce());
+      expect(calls.preview.mock.calls[0]?.[0]).toBe(cut.id);
+      expect(calls.create).not.toHaveBeenCalled();
+    });
+
     it("leaves an earlier connection alone whose sign-in cannot be opened", async () => {
       setLanguages(["en-US"]);
       live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: true }], [NEEDS_SIGN_IN]);
@@ -984,6 +1002,31 @@ describe("Memories › Import (issue 739, 782)", () => {
         });
         expect(calls.servers).not.toHaveBeenCalled();
         expect(calls.store).not.toHaveBeenCalled();
+      });
+
+      it("reads on with a new key when the old one ran out", async () => {
+        setLanguages(["en-US"]);
+        const calls = live();
+        calls.set({
+          source: "zep",
+          server: ZEP,
+          state: "open",
+          staged: false,
+          keyed: true,
+          error: "The tool refused the access key.",
+          preview_counts: null,
+        });
+        const replace = vi
+          .spyOn(api, "replaceImportKey")
+          .mockImplementation(async () => calls.set({}));
+        mount("/memories/import?job=j1");
+        const key = await screen.findByLabelText<HTMLInputElement>(/^New access key/);
+        expect(key.type).toBe("password");
+        fireEvent.change(key, { target: { value: " second " } });
+        fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+        await waitFor(() => expect(calls.preview).toHaveBeenCalledOnce());
+        expect(replace).toHaveBeenCalledExactlyOnceWith("j1", "second");
+        expect(calls.create).not.toHaveBeenCalled();
       });
 
       it("asks for the address of a service without a hosted one, the key being optional", async () => {
