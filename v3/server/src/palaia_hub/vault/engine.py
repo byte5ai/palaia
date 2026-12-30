@@ -1224,7 +1224,7 @@ class VaultEngine:
         if must_create and exists:
             raise NoteExistsError(
                 f"note {relative!r} already exists in vault {self.name!r}. "
-                f"Fix: call edit_note(), or write without must_create=True to replace it."
+                f"Fix: edit that note, or give this one another title or folder."
             )
         if expected_checksum is not None:
             if existing is None:

@@ -55,10 +55,10 @@ from ..messenger.service import MessengerService
 from ..stash.service import StashService
 from ..telegram.service import TelegramService
 from ..upstream.models import UpstreamConfig
-from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
-from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
+from .apps.shell import PANEL_PAGE
+from .argument_errors import PlainArgumentErrors
 from .config import (
     CONSOLIDATION_PROFILE_PATH,
     MODEL_SESSION_PROFILE_PATHS,
@@ -500,6 +500,7 @@ def _build_profile_server(
     # with. Empty (the default) leaves the server exactly as before.
     for item in middleware:
         server.add_middleware(item)
+    server.add_middleware(PlainArgumentErrors())
     # Issue #524: count this profile's memory lookups and saves per client,
     # so the owner can see whether agents use their memory at all.
     if (
@@ -641,34 +642,26 @@ def _build_profile_server(
         # own, but the skill (#1074) is served on it all the same.
         if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
             register_usage_skill(router)
+        router.add_middleware(PlainArgumentErrors())
         return router
     return server
 
 
 def _attach_app_resources(server: FastMCP) -> None:
-    """Register the recall-explorer/review-queue MCP App pages once per
-    profile (SPEC-208 deliverable #1).
+    """Register the review-queue panel once per profile (SPEC-208).
 
-    Every vault mounted into this profile shares the exact same two ``ui://``
-    resources (their ``search``/``recall``/``review_queue`` tools all point
-    at the same literal URI, set in :mod:`palaia_hub.gateway.memory_tools` —
-    the per-call data, not the static page, is what varies per vault; see
-    ``gateway/apps/recall_app.py``'s docstring). Registering them here,
-    once per profile, rather than inside :func:`~.memory_tools.
-    build_vault_server` (called once per *vault*), is what avoids mounting
-    the identical resource URI twice when a profile includes more than one
-    vault — ``server.mount()`` would otherwise aggregate two providers each
-    claiming the same URI.
+    Every vault of this profile points its ``review_queue`` tool at the same
+    ``ui://`` page (what varies per vault is the data, not the page).
+    Registering it here rather than in :func:`~.memory_tools.
+    build_vault_server`, which runs once per *vault*, is what keeps a profile
+    with several vaults from claiming the same URI twice.
 
-    The two functions are module-level, so a rebuilt profile registers the
-    same two again (see the module docstring's last bullet).
+    The function behind it is module-level, so a rebuilt profile registers
+    the same one again (see the module docstring's last bullet).
     """
-    server.resource(RECALL_EXPLORER_URI, name="recall_explorer_app")(_recall_explorer_resource)
-    server.resource(REVIEW_QUEUE_URI, name="review_queue_app")(_review_queue_resource)
-
-
-def _recall_explorer_resource() -> str:
-    return render_recall_explorer_html()
+    server.resource(REVIEW_QUEUE_URI, name="review_queue_app", app=PANEL_PAGE)(
+        _review_queue_resource
+    )
 
 
 def _review_queue_resource() -> str:

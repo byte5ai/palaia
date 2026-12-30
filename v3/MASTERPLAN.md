@@ -455,10 +455,8 @@ make it strategic for palaia rather than cosmetic:
 - **Bidirectional bridge:** the app can call palaia's tools (through the host,
   under the same per-client token and scopes — no second auth surface) and the
   host pushes fresh results in. Live views, forms and action buttons work inline.
-- **Selective context:** the app can update the model's context deliberately.
-  Search results render as a browsable panel and only what the user *picks* enters
-  the context window — instead of dumping twenty notes into the conversation.
-  Token discipline as a UI property.
+- **A word to the assistant:** the app can tell the model what the user did in it
+  (a proposal approved, say), so the conversation goes on from there.
 
 **Division of labor:** the dashboard (P7) administers the *system*; MCP Apps put
 palaia's *content* where the user already is — including the phone, where no
@@ -470,19 +468,21 @@ Planned apps, by value:
 | App | What it renders inline | Why an app (not text) | Phase |
 |---|---|---|---|
 | **Review queue** | Curator proposals as a card stack: diff view, approve / reject / edit buttons | The killer use case — multi-step workflow with actions; approving memory curation from the phone in Claude instead of via Obsidian frontmatter | 2 |
-| **Recall explorer** | Search/recall results as a filterable list + relation-graph drill-down | Explore-then-select: only picked notes enter context (selective context) | 2 |
 | **Hub status ("is everything okay?")** | Health, connected clients, vault overview, doctor findings with one-click fixes | Real-time monitoring; the first-tool-call welcome panel that orients a new user | 2 |
 | **Inbox peek** | Uncurated captures at a glance | Quick trust check on auto-capture | 2–3 |
 | **Marketplace** | Browse/install tools & skills as a card grid | Many-option configuration; install-with-consent flows | 3 |
-| **Session monitor / messenger** | Live agent directory + message flows; structured-message compose form | Real-time monitoring + form-based composing (schema-valid by construction) | 4 |
+| **Session monitor** | Live agent directory + message flows | Who works on what, at a glance | 4 |
 | **Stash browser** | Cache entries with TTL/size | Inspection utility | 4 |
 
 Deliberately **not** apps: security-sensitive administration (operating-mode
 changes, token revocation, exposure wizard) stays dashboard-only — a chat-embedded
-iframe is the wrong place for decisions that change the attack surface.
+iframe is the wrong place for decisions that change the attack surface. Nor search
+and recall: every client hands their answer to the model anyway, so a panel beside it
+decides nothing and only fills the chat. What keeps the context small is the answer
+itself, which quotes the best passages within a budget.
 
-Implementation notes: one shared app shell (design system = the dashboard's, so
-palaia looks like palaia everywhere); apps are versioned resources served by the
+Implementation notes: one shared app shell, set in the chat's own colours and typeface
+(`docs/design/system.md` §8); apps are versioned resources served by the
 gateway; hosts without the extension get the plain-text tool result — apps are
 progressive enhancement, never a requirement.
 

@@ -246,15 +246,15 @@ async def test_semantic_routing_documents_every_parameter() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "said"),
     [
-        {"body": "hello"},  # a required argument is missing
-        {"title": "Note", "body": "hello", "no_such_field": 1},  # an unknown one is passed
-        {"title": ["not", "a", "string"], "body": "hello"},  # the wrong type
+        ({"body": "hello"}, "The argument 'title' is missing."),
+        ({"title": "Note", "body": "hello", "no_such_field": 1}, "no argument 'no_such_field'"),
+        ({"title": ["not", "a", "string"], "body": "hello"}, "The argument 'title' does not fit"),
     ],
 )
 async def test_semantic_routing_invalid_arguments_come_back_as_an_error_result(
-    arguments: dict[str, object],
+    arguments: dict[str, object], said: str
 ) -> None:
     # invoke_tool's description promises an error result, so the router
     # itself has to turn the real tool's argument validation into one —
@@ -274,7 +274,10 @@ async def test_semantic_routing_invalid_arguments_come_back_as_an_error_result(
     assert result.is_error is True
     [message] = result.content
     assert isinstance(message, TextContent)
-    assert "validation error" in message.text
+    # Issue #1385: a sentence a model can act on, not pydantic's own report.
+    assert said in message.text
+    assert "This tool accepts: title, body, folder, type, tags." in message.text
+    assert "pydantic" not in message.text
     assert await services["work"].list_notes() == []
 
 

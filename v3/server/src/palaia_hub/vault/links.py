@@ -36,6 +36,9 @@ class WikiLink:
     embed: bool
     start: int
     end: int
+    escaped: bool = False
+    """Written ``[[target\\|display]]``: inside a table the pipe of a link is
+    escaped, as Obsidian does it."""
 
     @property
     def text(self) -> str:
@@ -44,18 +47,21 @@ class WikiLink:
         if self.anchor is not None:
             inner = f"{inner}#{self.anchor}"
         if self.display is not None:
-            inner = f"{inner}|{self.display}"
+            inner = f"{inner}{'\\' if self.escaped else ''}|{self.display}"
         return f"{'!' if self.embed else ''}[[{inner}]]"
 
 
-def _split_inner(inner: str) -> tuple[str, str | None, str | None]:
+def _split_inner(inner: str) -> tuple[str, str | None, str | None, bool]:
     display: str | None = None
     anchor: str | None = None
+    escaped = False
     if "|" in inner:
         inner, display = inner.split("|", 1)
+        escaped = inner.endswith("\\")
+        inner = inner.removesuffix("\\")
     if "#" in inner:
         inner, anchor = inner.split("#", 1)
-    return inner, anchor, display
+    return inner, anchor, display, escaped
 
 
 def _code_free_lines(text: str) -> Iterator[tuple[int, int, str]]:
@@ -86,7 +92,7 @@ def iter_links(text: str) -> Iterator[WikiLink]:
     """Yield every wikilink/embed in ``text`` outside code."""
     for number, offset, line in _code_free_lines(text):
         for match in _LINK_RE.finditer(_masked(line)):
-            target, anchor, display = _split_inner(match.group("inner"))
+            target, anchor, display, escaped = _split_inner(match.group("inner"))
             yield WikiLink(
                 line=number,
                 target=target.strip(),
@@ -95,6 +101,7 @@ def iter_links(text: str) -> Iterator[WikiLink]:
                 embed=match.group("embed") is not None,
                 start=offset + match.start(),
                 end=offset + match.end(),
+                escaped=escaped,
             )
 
 
@@ -119,6 +126,7 @@ def rewrite_targets(text: str, resolve: Callable[[str], str | None]) -> tuple[st
             embed=link.embed,
             start=link.start,
             end=link.end,
+            escaped=link.escaped,
         )
         replacements.append((link.start, link.end, rewritten.text))
     if not replacements:

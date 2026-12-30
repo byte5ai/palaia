@@ -55,7 +55,7 @@ def test_list_profiles_reports_the_live_shape(tmp_path: Path) -> None:
             # #744's guide and #782's session five plus `import_status`;
             # SPEC-702's `consolidate_run`) plus the profile's `memory_status`
             # (#524) and `about_palaia` (#746).
-            "tool_count": 27,
+            "tool_count": 26,
             # SPEC-302: external servers this profile mounts — empty until
             # one is connected, which is every hub until someone does.
             "upstreams": [],
@@ -295,7 +295,7 @@ def test_create_profile_with_hidden_tools_hides_them_live_and_persists(
         assert body["hidden_tools"] == ["work_memory_delete"]
         # 25 memory-family tools plus `memory_status` (#524) and
         # `about_palaia` (#746), one hidden.
-        assert body["tool_count"] == 26
+        assert body["tool_count"] == 25
 
         tools = client.get("/api/gateway/profiles/restricted/tools").json()
         hidden = {t["name"] for t in tools if t["hidden"]}

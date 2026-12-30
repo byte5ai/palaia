@@ -150,12 +150,14 @@ def nudged_result(
     vault_key: str = "",
     similar_notes: Sequence[SimilarNoteHit] = (),
     note_findings: Sequence[NoteFindingHit] = (),
+    structured: bool = True,
 ) -> ToolResult:
     """A successful tool result, carrying whatever guidance applies.
 
     With nothing to say (the overwhelmingly common case) this is exactly the
     ``ToolResult(content=..., structured_content=...)`` the tool would have
-    returned on its own.
+    returned on its own. ``structured=False`` is for a result whose text is
+    the whole answer (``recall``, issue #1379): no structured half at all.
     """
     nudges = engine.emit(
         signals_for(
@@ -167,14 +169,14 @@ def nudged_result(
         )
     )
     if not nudges:
-        return ToolResult(content=text, structured_content=payload)
+        return ToolResult(content=text, structured_content=payload if structured else None)
     lines = "\n".join(f"- {nudge.text}" for nudge in nudges)
-    structured: dict[str, Any] = payload.model_dump(mode="json")
-    structured["guidance"] = [nudge.text for nudge in nudges]
-    return ToolResult(
-        content=f"{text}\n\n{GUIDANCE_HEADING}\n{lines}",
-        structured_content=structured,
-    )
+    content = f"{text}\n\n{GUIDANCE_HEADING}\n{lines}"
+    if not structured:
+        return ToolResult(content=content)
+    answer: dict[str, Any] = payload.model_dump(mode="json")
+    answer["guidance"] = [nudge.text for nudge in nudges]
+    return ToolResult(content=content, structured_content=answer)
 
 
 __all__ = ["GUIDANCE_HEADING", "current_session_key", "nudged_result", "signals_for"]

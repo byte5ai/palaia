@@ -1,47 +1,19 @@
-"""The MCP App shell: self-containment (CSP), theme tokens, and the
-vendored bridge script (SPEC-208 deliverable #1 + the "zero external
-network requests" acceptance criterion).
+"""The in-chat panels' shared shell: self-containment (CSP), theme tokens,
+languages, and the vendored bridge script (SPEC-208 deliverable #1 + the
+"zero external network requests" acceptance criterion).
 
-**"Scripted harness" note** (documenting the approach the SPEC asks for):
-this repo has no browser-automation dependency (no Playwright/Selenium in
-either the Python or the ``v3/web`` toolchain), so full DOM-level
-rendering of these pages is not driven by an automated headless browser
-here. What *is* driven, automatically, in this file and in
-``test_apps_hub_status.py`` / ``test_apps_recall_explorer.py`` /
-``test_apps_review_queue.py``:
-
-1. The real MCP tool/resource protocol, end to end, through
-   :class:`fastmcp.Client` — every tool a page attaches to, the resource
-   URI it points at, and (for recall-explorer/review-queue) the callback
-   tool an "Add to context"/"Approve" click would invoke — proven against
-   the real gateway mount, not a mock.
-2. The vendored MCP Apps view SDK bundle itself (below): loaded and
-   exercised in a real Node process (this repo already depends on Node for
-   ``v3/web``), confirming the exact classes the pages' own script expects
-   (``App``, ``PostMessageTransport``) are present and constructible from
-   the byte-for-byte file every page embeds.
-3. This module's CSP scan: a static analysis of the produced HTML for the
-   handful of constructs that actually cause a browser to make a network
-   request (``<script src=``, ``<link href=``, ``@import url(``,
-   ``fetch(``, ``XMLHttpRequest``, ``new WebSocket(``) — deliberately not a
-   blanket scan for the substring ``"https://"``, which would also flag
-   inert string literals already present in the vendored library (URL
-   constructor calls used for IPv6 validation, JSON-Schema ``$schema``
-   comparison strings) that never cause a request.
-
-What is not covered: a click actually re-rendering the DOM inside a real
-iframe. Given no browser-automation tool exists in this environment/repo,
-closing that gap would mean adding a new dependency (e.g. Playwright) —
-judged out of proportion for this SPEC; the page scripts are deliberately
-simple, template-string-and-innerHTML renderers with no logic of their own
-beyond string concatenation, and the one piece of real behavioral risk —
-selective context's exact payload — is covered by a pure function
-(:func:`~palaia_hub.gateway.apps.recall_app.build_context_update`) asserted
-directly in ``test_apps_recall_explorer.py``.
+What the panels show is in ``test_apps_render.py``, which draws each of them
+in a Node process. The CSP scan here is a static analysis of the produced
+HTML for the constructs that cause a browser to make a network request
+(``<script src=``, ``<link href=``, ``@import url(``, ``fetch(``,
+``XMLHttpRequest``, ``new WebSocket(``) — deliberately not a blanket scan for
+the substring ``"https://"``, which would also flag inert string literals in
+the vendored library.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -49,23 +21,30 @@ from pathlib import Path
 import pytest
 
 from palaia_hub.gateway.apps.hub_status_app import render_hub_status_html
-from palaia_hub.gateway.apps.recall_app import render_recall_explorer_html
+from palaia_hub.gateway.apps.market_app import render_marketplace_html
 from palaia_hub.gateway.apps.review_app import render_review_queue_html
-from palaia_hub.gateway.apps.shell import render_app_page
+from palaia_hub.gateway.apps.shell import (
+    APP_CSS,
+    COLORS,
+    HOST_VARIABLES,
+    PANEL_LOCALES,
+    render_app_page,
+)
 from palaia_hub.gateway.apps.stash_browser_app import render_stash_browser_html
 from palaia_hub.gateway.apps.team_app import render_team_html
+from palaia_hub.i18n import define_messages
 
 _PAGES = {
     "hub_status": render_hub_status_html,
-    "recall_explorer": render_recall_explorer_html,
+    "marketplace": render_marketplace_html,
     "review_queue": render_review_queue_html,
-    # SPEC-405's two apps — the same "scripted harness" this module's own
-    # docstring documents (real MCP protocol via fastmcp.Client, elsewhere
-    # in test_apps_team.py/test_apps_stash_browser.py; the shared shell
-    # properties — CSP, theme tokens, self-containment — here).
     "team": render_team_html,
     "stash_browser": render_stash_browser_html,
 }
+
+_TOKENS = json.loads(
+    (Path(__file__).resolve().parents[3] / "design" / "tokens.json").read_text(encoding="utf-8")
+)
 
 # Constructs that cause a browser to make a network request. Not "https://"
 # as a bare substring — see the module docstring for why.
@@ -94,8 +73,9 @@ def test_page_is_one_self_contained_document_with_a_csp_meta_tag(name: str) -> N
     assert html.startswith("<!doctype html>")
     assert '<meta http-equiv="Content-Security-Policy"' in html
     assert "default-src 'none'" in html
-    # Fonts and the bridge script are inline, not referenced.
-    assert "data:font/woff2;base64," in html
+    # The bridge script is inline, not referenced, and the page brings no
+    # typeface: it is set in the chat's own.
+    assert "@font-face" not in html
     assert "window.McpAppLib" in html
 
 
@@ -106,10 +86,23 @@ def test_page_carries_theme_aware_tokens_for_both_color_schemes(name: str) -> No
     assert '[data-theme="dark"]' in html
 
 
-def test_render_app_page_escapes_a_hostile_title() -> None:
-    html = render_app_page(body_html="<div></div>", script_js="", title="<script>alert(1)</script>")
+@pytest.mark.parametrize("name", sorted(_PAGES))
+def test_page_speaks_every_language(name: str) -> None:
+    html = _PAGES[name]()
+    match = re.search(r"window\.PALAIA_TEXTS=(.*?);</script>", html)
+    assert match is not None
+    texts = json.loads(match.group(1))
+    assert set(texts) == set(PANEL_LOCALES)
+
+
+def test_render_app_page_escapes_a_hostile_title_and_text() -> None:
+    messages = define_messages(
+        "test_panel", {locale: {"word": "</script><b>"} for locale in PANEL_LOCALES}
+    )
+    html = render_app_page(title="<script>alert(1)</script>", messages=messages, script_js="")
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
+    assert "</script><b>" not in html
 
 
 def test_vendored_bridge_exposes_the_expected_view_sdk_classes() -> None:
@@ -141,17 +134,12 @@ def test_vendored_bridge_exposes_the_expected_view_sdk_classes() -> None:
     assert result.stdout.strip() == "ok"
 
 
-def test_the_app_colours_are_the_design_tokens_of_the_same_name() -> None:
+def test_the_panel_colours_are_the_design_tokens_of_the_same_name() -> None:
     """The panels carry the token values inline (an MCP App loads nothing);
     they must stay equal to ``v3/design/tokens.json`` (issue 570)."""
-    import json
-
-    from palaia_hub.gateway.apps.shell import APP_CSS, COLORS
-
-    tokens_file = Path(__file__).resolve().parents[3] / "design" / "tokens.json"
     tokens = {
         token["name"]: (token["value"]["light"], token["value"]["dark"])
-        for token in json.loads(tokens_file.read_text(encoding="utf-8"))["color"]["tokens"]
+        for token in _TOKENS["color"]["tokens"]
     }
     for name, (light, dark) in COLORS.items():
         assert tokens.get(name) == (light, dark), name
@@ -159,18 +147,15 @@ def test_the_app_colours_are_the_design_tokens_of_the_same_name() -> None:
         assert f"--{name}:{dark};" in APP_CSS
 
 
-def test_the_app_typeface_and_radii_are_the_design_tokens() -> None:
-    """Same reason as the colours: the panels state the typeface and the
-    radii themselves, so they must be the ones ``tokens.json`` names."""
-    import json
+def test_the_panel_radii_are_the_design_tokens() -> None:
+    radii = {token["name"]: token["value"] for token in _TOKENS["radius"]["tokens"]}
+    for name in ("radius-xs", "radius-sm"):
+        assert f"--{name}:{radii[name]};" in APP_CSS
 
-    from palaia_hub.gateway.apps.shell import APP_CSS, _fonts_css
 
-    tokens_file = Path(__file__).resolve().parents[3] / "design" / "tokens.json"
-    tokens = json.loads(tokens_file.read_text(encoding="utf-8"))
-    typeface = tokens["type"]["families"]["sans"].split(",")[0].strip().strip('"')
-    assert f"--font-sans:'{typeface}'," in APP_CSS
-    assert f"font-family: '{typeface}';" in _fonts_css()
-    for radius in tokens["radius"]["tokens"]:
-        if radius["name"] in ("radius-sm", "radius-md", "radius-pill"):
-            assert f"--{radius['name']}:{radius['value']};" in APP_CSS, radius["name"]
+def test_the_chat_sets_text_dividers_and_typeface() -> None:
+    """A panel looks like the chat it is in, with the tokens as fallback."""
+    for name, host in HOST_VARIABLES.items():
+        assert f"--p-{name}:var({host},var(--{name}));" in APP_CSS
+    assert "--font:var(--font-sans," in APP_CSS
+    assert "background:transparent" in APP_CSS
