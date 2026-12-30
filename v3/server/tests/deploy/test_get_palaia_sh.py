@@ -309,6 +309,24 @@ def test_a_tunnel_on_the_server_gets_a_door_of_its_own(
     assert result.stdout.strip() == publish, result.stderr
 
 
+@pytest.mark.parametrize(("bind", "door"), [("100.64.0.7", "1"), ("0.0.0.0", "0")])
+def test_the_hub_learns_whether_a_tunnel_has_a_door_of_its_own(
+    tmp_path: Path, bind: str, door: str
+) -> None:
+    _stub(tmp_path, "docker", f'for a in "$@"; do echo "$a"; done >> "{tmp_path / "docker.log"}"\n')
+    result = _run(
+        HELPERS
+        + _function("rerun_options")
+        + _function("choose_loopback_publish")
+        + _function("run_hub")
+        + "choose_loopback_publish; run_hub\n",
+        {**HUB_ENV, "HTTP_PUBLISH": "", "BIND_ADDR": bind},
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"PALAIA_TUNNEL_DOOR={door}" in (tmp_path / "docker.log").read_text().splitlines()
+
+
 HUB_ENV = {
     "SUDO": "",
     "DOCKER": "docker",
@@ -320,6 +338,7 @@ HUB_ENV = {
     "VOLUME": "palaia_home",
     "IMAGE": "ghcr.io/byte5ai/palaia:beta",
     "LOOPBACK_PUBLISH": "-p 127.0.0.1:8420:8420",
+    "TUNNEL_DOOR": "1",
 }
 
 

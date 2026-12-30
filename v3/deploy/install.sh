@@ -19,6 +19,8 @@ CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"
 PORT="${PALAIA_INSTALL_PORT:-8420}"
 # The cloud entry's port on this computer, named as in get-palaia.sh.
 CLOUD_PORT="${PALAIA_CLOUD_PORT:-8422}"
+# The hub's internal port. On Linux it is a port of this computer too.
+HUB_PORT="${PALAIA_HUB_PORT:-8421}"
 VOLUME="${PALAIA_VOLUME:-palaia_home}"
 # The add-on supervisor and the volume it shares with the hub, named as in
 # get-palaia.sh.
@@ -74,6 +76,7 @@ else
     [ "${PORT}" = "8420" ] || NETWORK_ARGS+=(-e "PUBLIC_PORT=${PORT}")
     [ "${CLOUD_PORT}" = "8422" ] \
         || NETWORK_ARGS+=(-e "CLOUD_PORT=${CLOUD_PORT}" -e "PALAIA_CLOUD_HOST_PORT=${CLOUD_PORT}")
+    [ "${HUB_PORT}" = "8421" ] || NETWORK_ARGS+=(-e "PALAIA_PORT=${HUB_PORT}")
 fi
 
 # A port another program holds (#1431): said before anything is started. A
@@ -100,7 +103,8 @@ fi
 # links the update guide instead.
 INSTALL_KIND_ARGS=()
 if [ "${CONTAINER_NAME}" = "palaia" ] && [ "${PORT}" = "8420" ] && [ "${CLOUD_PORT}" = "8422" ] \
-    && [ "${VOLUME}" = "palaia_home" ] && [ "${IMAGE#ghcr.io/byte5ai/palaia:}" != "${IMAGE}" ]; then
+    && [ "${HUB_PORT}" = "8421" ] && [ "${VOLUME}" = "palaia_home" ] \
+    && [ "${IMAGE#ghcr.io/byte5ai/palaia:}" != "${IMAGE}" ]; then
     INSTALL_KIND_ARGS=(-e PALAIA_INSTALL=docker)
 fi
 

@@ -108,6 +108,10 @@ MAX_HEALTH_OUTPUT = 4096
 
 #: Stopped runs remembered per job owner (a run has at most a few steps).
 STOPPED_RUNS_KEPT = 32
+
+#: How often the add-on networks are checked for changes made without the supervisor.
+NETWORKS_REPORT_SECONDS = 30.0
+
 #: What a job of a stopped run answers instead of running.
 _STOPPED_BEFORE_START = JobResult(
     exit_code=-1, errors="the run this step belonged to was stopped before the step started."
@@ -299,6 +303,8 @@ class AddonSupervisor:
         self._own_ids = own_ids
         self._on_networks = on_networks
         self._networks_lock = asyncio.Lock()
+        #: What :attr:`_on_networks` was told last; ``None`` until it was.
+        self._reported_networks: list[AddonNetwork] | None = None
         self._own_image: str | None = None
         # The gateway, and joining it to a network or leaving one, one at a
         # time: a gateway created meanwhile joins exactly the routed networks.
@@ -325,8 +331,28 @@ class AddonSupervisor:
 
     # -------------------------------------------------------- networks
 
+    async def keep_networks_reported(self, interval: float = NETWORKS_REPORT_SECONDS) -> None:
+        """Report again and again, until cancelled.
+
+        Networks also go without the supervisor (``docker network prune``),
+        and Docker then gives their addresses to somebody else's network. A
+        failure is logged once and the next round tries again.
+        """
+        failing = False
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await self._report_networks()
+            except Exception as exc:
+                if not failing:
+                    logger.warning("could not check the add-on networks, still trying: %s", exc)
+                failing = True
+            else:
+                failing = False
+
     async def _report_networks(self) -> None:
-        """Tell :attr:`_on_networks` which networks there are now.
+        """Tell :attr:`_on_networks` which networks there are now, if that
+        is not what it was told last.
 
         Docker is asked each time, one report after the other, so the last
         report is never older than the last change.
@@ -345,7 +371,10 @@ class AddonSupervisor:
                                 subnet=str(entry["Subnet"]), gateway=str(entry.get("Gateway") or "")
                             )
                         )
-            self._on_networks(found)
+            found.sort(key=lambda network: (network.subnet, network.gateway))
+            if found != self._reported_networks:
+                self._on_networks(found)
+                self._reported_networks = found
 
     async def _create_network(self, body: dict[str, Any]) -> None:
         await self.engine.create_network(body)

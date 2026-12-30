@@ -55,6 +55,7 @@ from .events import EventBus, publish_event
 from .funnel import FunnelStore
 from .gateway.config import MODEL_SESSION_PROFILE_PATHS
 from .i18n import define_messages
+from .modes.tunnel import default_local_port
 from .security.files import harden_file
 from .startup import Problem
 from .update import cloud_port_commands
@@ -156,6 +157,8 @@ class SetupStatus(BaseModel):
     #: palaia again with it (issue #1395), as steps, each only once the one
     #: before worked (issue #1431). ``None`` everywhere else.
     cloud_port_commands: tuple[str, ...] | None = None
+    #: The cloud entry's port on this server, where a tunnel points at.
+    cloud_port: int
     #: The running hub uses something else than config.yaml says — or its
     #: sign-in server cannot grant access to a memory created since it started.
     restart_required: bool
@@ -399,6 +402,7 @@ def build_setup_router(
                 if config.deployment == "docker"
                 else None
             ),
+            cloud_port=default_local_port("cloud"),
             restart_required=_restart_required(config, configured)
             or _scopes_missing(configured, keys),
             restart_supported=os.environ.get(SELF_RESTART_ENV) == "1",

@@ -343,11 +343,10 @@ def _tunnel_block() -> str:
 def test_each_door_believes_only_its_own_local_hops() -> None:
     """The hub counts failed sign-ins per caller. A door takes the caller from
     X-Forwarded-For only when a local hop connected to it: on the private door
-    that is loopback alone, because Docker's gateway may be anybody there
-    (issue #1449)."""
+    that is loopback and the one hop entrypoint.sh names (issue #1449)."""
     text = TEMPLATE.read_text(encoding="utf-8")
     private = text[: text.index("listen ${TUNNEL_LISTEN};")]
-    assert _trusted_hops(private) == {"127.0.0.0/8", "::1"}
+    assert _trusted_hops(private) == {"127.0.0.0/8", "::1", "${PRIVATE_HOP}"}
     assert _trusted_hops(_tunnel_block()) == {"127.0.0.0/8", "${TUNNEL_HOP}"}
     assert _trusted_hops(_cloud_block()) == {"127.0.0.0/8", "::1", "172.16.0.0/12"}
 
@@ -397,21 +396,30 @@ def test_on_the_host_network_the_cloud_entry_listens_on_loopback_only() -> None:
     )
 
 
-def _tunnel_settings(tmp_path: Path, routes: str, env: dict[str, str]) -> tuple[str, str]:
-    """TUNNEL_LISTEN and TUNNEL_HOP as entrypoint.sh computes them."""
+def _tunnel_settings(tmp_path: Path, routes: str, env: dict[str, str]) -> tuple[str, str, str]:
+    """TUNNEL_LISTEN, TUNNEL_HOP and PRIVATE_HOP as entrypoint.sh computes them."""
     table = tmp_path / "route"
     table.write_text(routes, encoding="utf-8")
     text = ENTRYPOINT.read_text(encoding="utf-8")
     block = text[text.index(': "${PUBLIC_PORT:=8420}"') : text.index("export PUBLIC_PORT")]
     result = subprocess.run(  # noqa: S603 - fixed argv, the script's own text
-        ["bash", "-c", f'set -euo pipefail\n{block}\necho "$TUNNEL_LISTEN $TUNNEL_HOP"'],  # noqa: S607
-        env={"PATH": "/usr/bin:/bin", "ROUTE_TABLE": str(table), **env},
+        [
+            "bash",
+            "-c",
+            f'set -euo pipefail\n{block}\necho "$TUNNEL_LISTEN $TUNNEL_HOP $PRIVATE_HOP"',
+        ],  # noqa: S607
+        env={
+            "PATH": "/usr/bin:/bin",
+            "ROUTE_TABLE": str(table),
+            "NET_CLASS": str(tmp_path / "net"),
+            **env,
+        },
         capture_output=True,
         text=True,
         check=True,
     )
-    listen, hop = result.stdout.split()
-    return listen, hop
+    listen, hop, private = result.stdout.split()
+    return listen, hop, private
 
 
 ROUTES = (
@@ -422,12 +430,39 @@ ROUTES = (
 
 
 def test_the_tunnel_door_knows_the_gateway_of_its_bridge(tmp_path: Path) -> None:
-    assert _tunnel_settings(tmp_path, ROUTES, {}) == ("8423", "172.17.0.1")
-    assert _tunnel_settings(tmp_path, "", {}) == ("8423", "127.0.0.1")
+    assert _tunnel_settings(tmp_path, ROUTES, {})[:2] == ("8423", "172.17.0.1")
+    assert _tunnel_settings(tmp_path, "", {})[:2] == ("8423", "127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    ("env", "hop"),
+    [
+        # No tunnel door: a tunnel comes in where everybody does.
+        ({}, "172.17.0.1"),
+        ({"PALAIA_INSTALL": "docker"}, "172.17.0.1"),
+        ({"PALAIA_INSTALL": "installer", "PALAIA_TUNNEL_DOOR": "0"}, "172.17.0.1"),
+        # get-palaia.sh publishes the door, and says so since issue #1449.
+        ({"PALAIA_INSTALL": "installer", "PALAIA_TUNNEL_DOOR": "1"}, "127.0.0.1"),
+        ({"PALAIA_INSTALL": "installer"}, "127.0.0.1"),
+        ({"PALAIA_HUB_HOST_PORT": "8420"}, "127.0.0.1"),
+        # The host network: the gateway is the network's router.
+        ({"PALAIA_CLOUD_BIND": "127.0.0.1"}, "127.0.0.1"),
+    ],
+)
+def test_the_private_door_believes_the_gateway_only_without_a_tunnel_door(
+    tmp_path: Path, env: dict[str, str], hop: str
+) -> None:
+    assert _tunnel_settings(tmp_path, ROUTES, env)[2] == hop
+
+
+def test_a_router_of_the_network_is_no_hop(tmp_path: Path) -> None:
+    """The host network without PALAIA_CLOUD_BIND: Docker's bridge is in sight."""
+    (tmp_path / "net" / "docker0").mkdir(parents=True)
+    assert _tunnel_settings(tmp_path, ROUTES, {})[1:] == ("127.0.0.1", "127.0.0.1")
 
 
 def test_on_the_host_network_the_tunnel_door_takes_no_port(tmp_path: Path) -> None:
-    listen, _ = _tunnel_settings(tmp_path, ROUTES, {"PALAIA_CLOUD_BIND": "127.0.0.1"})
+    listen, _, _ = _tunnel_settings(tmp_path, ROUTES, {"PALAIA_CLOUD_BIND": "127.0.0.1"})
     assert listen.startswith("unix:")
 
 

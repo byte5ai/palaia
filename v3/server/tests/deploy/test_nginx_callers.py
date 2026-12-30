@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -84,8 +85,19 @@ class Doors:
 
 @pytest.fixture(scope="module")
 def doors(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Doors]:
+    with _running(tmp_path_factory.mktemp("nginx"), private_hop="127.0.0.1") as ports:
+        yield ports
+
+
+@pytest.fixture(scope="module")
+def without_tunnel_door(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Doors]:
+    with _running(tmp_path_factory.mktemp("nginx"), private_hop=GATEWAY) as ports:
+        yield ports
+
+
+@contextmanager
+def _running(folder: Path, private_hop: str) -> Iterator[Doors]:
     assert NGINX is not None
-    folder = tmp_path_factory.mktemp("nginx")
     hub = ThreadingHTTPServer(("127.0.0.1", 0), _Hub)
     threading.Thread(target=hub.serve_forever, daemon=True).start()
     ports = Doors(_free_port(), _free_port(), _free_port())
@@ -94,6 +106,7 @@ def doors(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Doors]:
         "${PUBLIC_PORT}": str(ports.private),
         "${TUNNEL_LISTEN}": f"127.0.0.1:{ports.tunnel}",
         "${TUNNEL_HOP}": GATEWAY,
+        "${PRIVATE_HOP}": private_hop,
         "${CLOUD_LISTEN}": f"127.0.0.1:{ports.cloud}",
         "${PALAIA_HOST}": "127.0.0.1",
         "${PALAIA_PORT}": str(hub.server_address[1]),
@@ -142,6 +155,20 @@ def test_a_direct_caller_is_counted_by_its_connection(doors: Doors, source: str)
             doors.private, source, X_Forwarded_For=claimed, X_Real_IP=claimed, X_Palaia_Peer=claimed
         )
         assert (seen["counted"], seen["peer"]) == (source, source)
+
+
+def test_without_a_tunnel_door_the_private_door_knows_the_tunnel(
+    without_tunnel_door: Doors,
+) -> None:
+    """Callers are counted apart, and the peer stays the connection's (issue #1449)."""
+    port = without_tunnel_door.private
+    for caller in ("203.0.113.5", "203.0.113.6"):
+        seen = without_tunnel_door.ask(
+            port, GATEWAY, X_Forwarded_For=f"198.51.100.1, {caller}", X_Palaia_Peer=caller
+        )
+        assert (seen["counted"], seen["peer"]) == (caller, GATEWAY)
+    seen = without_tunnel_door.ask(port, DEVICE, X_Forwarded_For="203.0.113.5")
+    assert (seen["counted"], seen["peer"]) == (DEVICE, DEVICE)
 
 
 def test_the_tunnel_door_believes_nobody_but_the_tunnel(doors: Doors) -> None:

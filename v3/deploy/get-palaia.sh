@@ -7673,7 +7673,11 @@ fi
 # image from before that door has the whole hub on 8420 alone.
 choose_loopback_publish() {
     LOOPBACK_PUBLISH=""
+    # Tells the hub whether a tunnel on this server has a door of its own.
+    # Without one it comes in where everybody does (deploy/entrypoint.sh).
+    TUNNEL_DOOR=0
     [ "$BIND_ADDR" != "0.0.0.0" ] || return 0
+    TUNNEL_DOOR=1
     case "$($DOCKER image inspect --format '{{json .Config.ExposedPorts}}' "${IMAGE}" 2>/dev/null)" in
         *'"8423/tcp"'*) LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8423" ;;
         *) LOOPBACK_PUBLISH="-p 127.0.0.1:${PORT}:8420" ;;
@@ -7702,6 +7706,7 @@ run_hub() {
         -e PALAIA_CLOUD_URL_HINT="${CLOUD_URL}" \
         -e PALAIA_CLOUD_HOST_PORT="${CLOUD_PORT}" \
         -e PALAIA_HUB_HOST_PORT="${PORT}" \
+        -e PALAIA_TUNNEL_DOOR="${TUNNEL_DOOR}" \
         -e PALAIA_SELF_RESTART=1 \
         -e PALAIA_INSTALL=installer \
         -e PALAIA_INSTALL_OPTIONS="$(rerun_options | grep -v '^PALAIA_VOLUME=' | tr '\n' ' ')" \
