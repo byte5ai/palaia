@@ -27,7 +27,7 @@ import time
 import uuid
 from collections.abc import Callable, Collection
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from ..events.schema import Envelope, HubEventHook
 from ..gateway.vault_protocol import VaultServiceError
@@ -435,14 +435,14 @@ class AutomationDispatcher:
             self._outbox.mark_interrupted(row.id)
         automation = self._store.get(row.automation_id)
         if automation is None:
-            self._give_up(row, None, T.later("removed"))
+            self._give_up(row, None, T.later("removed"), ended="not_run")
             return
         if not automation.enabled:
             # Disabled is not deleted (issue #367): the delivery waits, and
             # runs when the automation is switched back on — unless it has
             # been waiting so long that running it would be a surprise.
             if _age_seconds(row.created_at) > DISABLED_DEAD_LETTER_SECONDS:
-                self._give_up(row, automation, T.later("off_too_long"))
+                self._give_up(row, automation, T.later("off_too_long"), ended="not_run")
             else:
                 self._outbox.defer(
                     row.id,
@@ -453,7 +453,9 @@ class AutomationDispatcher:
         attempt = row.attempts + 1
         if interrupted and not self._may_resend(row):
             target = row.rendered_action.get("target", "?")
-            self._give_up(row, automation, T.later("interrupted", target=str(target)), unclear=True)
+            self._give_up(
+                row, automation, T.later("interrupted", target=str(target)), ended="unclear"
+            )
             return
         # Durable before anything is sent: a stop during the call leaves the
         # row marked, never looking untried (issue #1153).
@@ -554,19 +556,21 @@ class AutomationDispatcher:
         automation: AutomationRecord | None,
         error: str | Text,
         *,
-        unclear: bool = False,
+        ended: Literal["dead", "unclear", "not_run"] = "dead",
     ) -> None:
-        """End ``row`` as failed: in its history, as an event, and with one
+        """End ``row`` without success: in its history, as an event, and with one
         notification when the automation starts to fail (issue #1389), not
         one per delivery."""
         starts = (
             automation is not None
             # Its owner switched it off: nothing broke.
-            and automation.enabled
+            and ended != "not_run"
             and self._outbox.failure_of(automation.id) is None
         )
-        if unclear:
+        if ended == "unclear":
             self._outbox.mark_unclear(row.id, error=error)
+        elif ended == "not_run":
+            self._outbox.mark_not_run(row.id, error=error)
         else:
             self._outbox.mark_dead(row.id, error=error)
         self._emit_event("automation.failed", row, automation=automation, error=str(error))

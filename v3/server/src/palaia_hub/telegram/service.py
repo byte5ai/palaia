@@ -492,6 +492,7 @@ class TargetSink(Protocol):
         rule_limit: int | None,
         on_reply: Any = None,
         on_failure: Any = None,
+        on_success: Any = None,
     ) -> HandOverOutcome: ...
 
 
@@ -1059,7 +1060,6 @@ class TelegramService:
         call_id = _update_id(message)
 
         async def relay(answer: str) -> None:
-            self._failing_targets.discard(name)
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
 
         async def failed(reason: str | Text) -> None:
@@ -1087,6 +1087,7 @@ class TelegramService:
             rule_limit=destination.max_calls_per_hour,
             on_reply=relay if can_reply else None,
             on_failure=failed,
+            on_success=lambda: self._failing_targets.discard(name),
         )
         if not handed.accepted:
             # The target's own sentence: it names the target and the limit,

@@ -195,6 +195,12 @@ class ConsolidationService:
                     options=", ".join(sorted(str(o) for o in options if o)),
                 )
             )
+        previous = self.store.settings(vault)
+        if settings.runs and (not previous.runs or settings.schedule != previous.schedule):
+            # The schedule counts from now (issue #1434, as for agents in
+            # #1388): a time that already passed is done, one still to come
+            # is not, also when the old time ran in the same day or week.
+            self.store.set_state(vault, "last_slot", due_slot(settings, self._clock()))
         self.store.save_settings(vault, settings)
         return settings
 

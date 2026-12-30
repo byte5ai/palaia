@@ -188,9 +188,10 @@ async def test_a_schedule_runs_once_per_slot(
 ) -> None:
     await _seed(engine)
     tz = ZoneInfo("Europe/Berlin")
-    now = [datetime(2026, 12, 16, 3, 30, tzinfo=tz)]
+    now = [datetime(2026, 12, 16, 2, 30, tzinfo=tz)]
     harness = _make(engine, store, _merge, clock=lambda: now[0])
     harness.service.update_settings("work", _auto(schedule=Schedule(kind="daily", time="03:00")))
+    now[0] += timedelta(hours=1)
 
     started = await harness.service.tick()
     assert [run.trigger for run in started] == ["schedule"]
@@ -201,6 +202,41 @@ async def test_a_schedule_runs_once_per_slot(
     again = await harness.service.tick()
     assert [run.trigger for run in again] == ["schedule"]
     await harness.service.wait("work")
+
+
+async def test_a_new_time_makes_up_for_no_run(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    """Issue #1434: a time already past today started a run at once."""
+    await _seed(engine)
+    now = [datetime(2026, 12, 16, 12, 0, tzinfo=ZoneInfo("Europe/Berlin"))]
+    harness = _make(engine, store, _merge, clock=lambda: now[0])
+
+    async def runs() -> bool:
+        started = await harness.service.tick()
+        await harness.service.wait("work")
+        return bool(started)
+
+    def save(time: str, **changes: Any) -> None:
+        schedule = Schedule(kind="daily", time=time)
+        harness.service.update_settings("work", _auto(schedule=schedule, **changes))
+
+    save("03:00")
+    assert not await runs()
+    # Corrected to a time still to come: today counts.
+    save("14:00")
+    assert not await runs()
+    now[0] = now[0].replace(hour=14, minute=1)
+    # Another setting does not swallow a run that is due.
+    save("14:00", max_changes_per_run=7)
+    assert await runs()
+    # Off at its time and on again afterwards: not made up for.
+    harness.service.update_settings("work", ConsolidationSettings(mode="off"))
+    now[0] += timedelta(days=1)
+    save("14:00")
+    assert not await runs()
+    now[0] += timedelta(days=1)
+    assert await runs()
 
 
 async def test_another_time_zone_starts_no_run_at_once(

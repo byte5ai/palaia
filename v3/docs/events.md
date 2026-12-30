@@ -398,7 +398,8 @@ delivered:
   "event happened" and "delivery succeeded" loses nothing.
 - **Retried with backoff**, capped, and **dead-lettered** after a fixed
   number of attempts — a dead letter stays queryable via
-  `GET /api/hooks/{id}/dead_letters`.
+  `GET /api/hooks/{id}/dead_letters`. An event still waiting when its hook is
+  switched off is listed there too, but does not mark the hook as failing.
 - **Never logged.** A hook's secret is stored in `hooks.yaml` (plain text —
   unlike a client token, HMAC signing needs the raw key back, so it cannot
   be hashed at rest) and appears in no log line anywhere in
@@ -519,7 +520,10 @@ crashing the worker.
 
 Every delivery outcome fires `automation.fired` (delivered) or
 `automation.failed` (dead-lettered), `origin: "automations"` — additive to
-the v1 vocabulary, same as the curator's own events.
+the v1 vocabulary, same as the curator's own events. An event whose
+automation was removed, or stayed off for more than 7 days, also ends with
+`automation.failed`. Its status in the history is `not_run`, and it does not
+mark the automation as failing.
 
 The first failure after a success also posts one notification to the
 notification center, and `GET /api/automations` carries the reason as

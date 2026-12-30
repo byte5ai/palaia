@@ -18,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 
 from palaia_hub.agents.api import build_agents_router
+from palaia_hub.agents.models import AgentSpec
 from palaia_hub.agents.runtime import AskingChat
 from palaia_hub.agents.service import MAX_WAITING_RUNS, AgentService
 from palaia_hub.agents.store import AgentError, AgentJournal, AgentStore
@@ -257,6 +258,24 @@ async def test_messages_from_one_chat_merge_into_the_queued_run(harness: Harness
     assert "reply_to_message_id=2" in prompt
 
 
+async def test_every_message_of_a_waiting_run_is_refused_when_it_is_dropped(
+    harness: Harness,
+) -> None:
+    """Issue #1437: only the last one stopped saying "Delivered"."""
+    gate, service = _blocked(harness), harness.service
+    refused: list[int] = []
+    service.message_refused = lambda bot, chat, message_id, reason: refused.append(message_id)
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    for number in (1, 2, 3):
+        await service.on_telegram_message(["watcher"], _message("hi", message_id=number))
+    await service.set_enabled("watcher", False)
+    gate.set()
+    await until(lambda: _idle(service))
+    assert refused == [1, 2, 3]
+
+
 async def test_the_runs_per_day_limit_skips_and_says_why(harness: Harness) -> None:
     service = harness.service
     await service.create("watcher", spec(limits={"max_runs_per_day": 1}))
@@ -474,6 +493,39 @@ async def test_switching_on_or_a_new_time_makes_up_for_nothing(harness: Harness)
     clock.now = datetime(2026, 3, 3, 2, 18, 5, tzinfo=UTC)
     changed = spec(purpose="Other", triggers={"schedule": ["18 2 * * *"]}, timezone="UTC")
     await service.update("watcher", changed)
+    assert await service.tick() == ["watcher"]
+
+
+async def test_a_scheduler_pass_during_a_save_sees_the_new_time_as_new(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1438: the schedule counted from now only once the profile was
+    mounted; a pass before that ran the agent."""
+    service, clock = harness.service, harness.clock
+    clock.now = datetime(2026, 3, 2, 1, 0, tzinfo=UTC)
+
+    def at(schedule: str) -> AgentSpec:
+        return spec(triggers={"schedule": [schedule]}, timezone="UTC")
+
+    await service.create("watcher", at("16 2 * * *"))
+    clock.now = datetime(2026, 3, 2, 2, 0, tzinfo=UTC)
+    passes: list[list[str]] = []
+
+    async def slow(profile: object, guard: object) -> None:
+        passes.append(await service.tick())
+
+    monkeypatch.setattr(harness.host, "upsert", slow)
+    await service.update("watcher", at("30 1 * * *"))
+    assert passes == [[]]
+
+    async def broken(profile: object, guard: object) -> None:
+        raise RuntimeError("no room")
+
+    # A change that is taken back does not swallow what was due before it.
+    clock.now = datetime(2026, 3, 3, 1, 31, tzinfo=UTC)
+    monkeypatch.setattr(harness.host, "upsert", broken)
+    with pytest.raises(AgentError):
+        await service.update("watcher", at("0 1 * * *"))
     assert await service.tick() == ["watcher"]
 
 
