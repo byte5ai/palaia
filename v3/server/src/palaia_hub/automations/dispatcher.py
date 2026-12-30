@@ -671,8 +671,8 @@ class AutomationDispatcher:
         if result.ok:
             return
         if result.retryable:
-            raise RetryLaterActionError(result.detail, retry_after=result.retry_after)
-        raise PermanentActionError(result.detail)
+            raise RetryLaterActionError(str(result.detail), retry_after=result.retry_after)
+        raise PermanentActionError(str(result.detail))
 
     async def _execute_agent(
         self, automation: AutomationRecord, rendered: dict[str, Any], *, delivery: str

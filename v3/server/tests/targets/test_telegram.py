@@ -17,7 +17,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from palaia_hub.app import _target_users
+from palaia_hub.app import _hands_work_to
 from palaia_hub.targets.service import TargetService
 from palaia_hub.targets.store import parse_target
 from palaia_hub.telegram.models import (
@@ -180,7 +180,7 @@ async def test_the_answer_comes_back_into_the_chat_as_a_reply(tmp_path: Path) ->
 
     outcome = await telegram.handle_update("ops", _update(1, "Where is order 1234?", 77))
     assert outcome.delivered, outcome.detail
-    assert "support" in outcome.detail
+    assert "support" in str(outcome.detail)
     await _settle(targets)
 
     sent_to_agent = json.loads(agent.requests[1].content)["events"][0]["content"][0]["text"]
@@ -304,8 +304,8 @@ async def test_an_unknown_target_is_not_delivered_and_named(tmp_path: Path) -> N
     outcome = await telegram.handle_update("ops", _update(1, "secret plan", 1))
 
     assert not outcome.delivered
-    assert "'gone'" in outcome.detail
-    assert "secret plan" not in outcome.detail
+    assert "agent gone does not exist" in str(outcome.detail)
+    assert "secret plan" not in str(outcome.detail)
     assert hook.requests == []
     await targets.aclose()
 
@@ -317,7 +317,34 @@ async def test_a_hub_without_targets_refuses_the_rule() -> None:
     outcome = await telegram.handle_update("ops", _update(1, "hi", 1))
 
     assert not outcome.delivered
-    assert "no agent targets" in outcome.detail
+    assert "no external agents" in str(outcome.detail)
+
+
+@pytest.mark.anyio
+async def test_a_call_that_fails_later_is_shown_told_and_answered(tmp_path: Path) -> None:
+    """Issue #1387: the call runs in the background, so its refusal came
+    after the message was already shown as delivered, and nobody heard."""
+    targets, _ = target_service(tmp_path, lambda _: httpx.Response(401))
+    telegram, bot, events = _telegram({"kind": "target", "target": "n8n"}, targets)
+    targets.store.create(
+        parse_target({"kind": "http", "name": "n8n", "url": "https://hooks.example.test/in"})
+    )
+    notes: list[tuple[str, str]] = []
+    telegram.notify = lambda title, body: notes.append((str(title), str(body)))
+
+    await telegram.handle_update("ops", _update(1, "secret plan", 1))
+    await _settle(targets)
+    await telegram.handle_update("ops", _update(2, "again", 2))
+    await _settle(targets)
+
+    recent = telegram.recent_messages()
+    assert [m.delivered for m in recent] == [False, False]
+    assert "401" in recent[0].detail
+    assert "secret plan" not in repr(notes) + repr(recent) + repr(events)
+    # One notification for the whole streak, one answer in the chat.
+    assert len(notes) == 1 and "n8n" in notes[0][0]
+    assert len(bot.sent) == 1 and bot.sent[0]["reply_to"] is not None
+    await targets.aclose()
 
 
 # ------------------------------------------------------ users and warnings
@@ -328,8 +355,8 @@ def test_a_target_in_use_by_a_telegram_rule_names_it(tmp_path: Path) -> None:
     telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
     runtime: Any = SimpleNamespace(service=telegram)
 
-    assert _target_users("n8n", None, runtime) == [f"Telegram rule ops/{CHAT}"]
-    assert _target_users("other", None, runtime) == []
+    assert _hands_work_to("target", "n8n", None, runtime) == [f"Telegram rule ops/{CHAT}"]
+    assert _hands_work_to("target", "other", None, runtime) == []
 
 
 def test_a_rule_to_a_missing_target_is_warned_about_at_startup(tmp_path: Path) -> None:

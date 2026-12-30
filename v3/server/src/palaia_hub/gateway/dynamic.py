@@ -651,6 +651,11 @@ class DynamicGateway:
         return dict(self._profile_servers)
 
     @property
+    def vault_services(self) -> Mapping[str, VaultService]:
+        """The memories served right now; another mapping after each change."""
+        return self._vault_services
+
+    @property
     def config(self) -> GatewayConfig:
         """The gateway's current shape — a snapshot, safe to read from
         anywhere (SPEC-301's ``GET /api/gateway/profiles`` reads this)."""

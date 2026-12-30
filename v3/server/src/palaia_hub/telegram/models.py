@@ -1000,6 +1000,8 @@ class InboundMessage(BaseModel):
     sender_id: int | None = None
     sender_username: str | None = None
     sender_name: str | None = None
+    #: The language of the sender's Telegram app: what palaia itself answers in.
+    sender_language: str | None = None
     #: The message text (or a media caption). Empty for a media-only message.
     text: str = ""
     attachments: list[Attachment] = Field(default_factory=list)
@@ -1119,6 +1121,9 @@ class DispatchOutcome(BaseModel):
     #: One line naming what happened, in the operator's language. Never a
     #: stack trace and never a credential.
     detail: str = ""
+    #: The same line as a :class:`~palaia_hub.i18n.Text`, where it is one, for
+    #: the dashboard to say in the reader's language. Never sent on.
+    text: Any = Field(default=None, exclude=True)
 
 
 class ChatInfo(BaseModel):
@@ -1184,6 +1189,20 @@ class RecentMessage(BaseModel):
     detail: str = ""
     #: A dropped message only: the chat keys tried, most specific first.
     candidates: list[str] | None = None
+    _detail_text: Text | None = PrivateAttr(default=None)
+
+    def explain(self, detail: str | Text) -> RecentMessage:
+        """Set the outcome's line; a ``Text`` is said in the reader's language."""
+        self.detail = str(detail)
+        self._detail_text = detail if isinstance(detail, Text) else None
+        return self
+
+    @model_serializer(mode="wrap")
+    def _in_the_readers_language(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data: dict[str, object] = handler(self)
+        if self._detail_text is not None:
+            data["detail"] = str(self._detail_text)
+        return data
 
 
 class BotCheck(BaseModel):
@@ -1244,6 +1263,20 @@ class TelegramError(Exception):
         return first if isinstance(first, str | Text) else str(self)
 
 
+class MessageRefusedError(TelegramError):
+    """The rule's destination does not take this message (issue #1387): an
+    agent that is off, a memory that is gone. Its words never quote the
+    message, so the dashboard shows them as they are.
+
+    ``answer`` is what the person who wrote is told in the chat, or ``None``
+    when only the owner can do something about it.
+    """
+
+    def __init__(self, reason: Text, *, answer: Text | None = None) -> None:
+        super().__init__(reason)
+        self.answer = answer
+
+
 class UnknownBotError(TelegramError):
     """No bot is configured under that key (or it is switched off)."""
 
@@ -1276,6 +1309,7 @@ class NotOurMessageError(TelegramError):
 
 
 __all__ = [
+    "MessageRefusedError",
     "ALLOWED_UPDATES",
     "CHAT_WILDCARD",
     "DEFAULT_RECENT_SIZE",

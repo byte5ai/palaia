@@ -272,8 +272,21 @@ def test_an_inbox_route_to_a_vault_the_hub_lacks_is_named() -> None:
     service = _mixed(FakeBotApi(), messenger=FakeMessenger(), vaults={"work": FakeVault()})
     warnings = TelegramRuntime(service, FakeBotApi(), mode="cloud").startup_warnings()
     assert len(warnings) == 1
-    assert "'later'" in warnings[0]
-    assert "after a restart" in warnings[0]
+    assert "memory later, which does not exist" in warnings[0]
+
+
+def test_a_memory_created_or_deleted_while_palaia_runs_counts_at_once() -> None:
+    """Issue #1392: the rules saw the memories of the start only, and asked
+    for a restart nobody else needs."""
+    live: dict[str, Any] = {"work": FakeVault()}
+    service = _mixed(FakeBotApi(), messenger=FakeMessenger())
+    service.vaults = lambda: live
+    runtime = TelegramRuntime(service, FakeBotApi(), mode="cloud")
+    assert len(runtime.startup_warnings()) == 1
+    live["later"] = FakeVault()
+    assert runtime.startup_warnings() == []
+    del live["work"]
+    assert "memory work, which does not exist" in runtime.startup_warnings()[0]
 
 
 def test_a_messenger_route_with_no_messenger_is_named() -> None:
@@ -476,7 +489,7 @@ async def test_the_edit_answers_with_the_configuration_check(secrets: FakeSecret
             }
         )
     )
-    assert len(warnings) == 1 and "'elsewhere'" in warnings[0]
+    assert len(warnings) == 1 and "memory elsewhere" in warnings[0]
 
 
 async def test_a_stored_token_wakes_a_backed_off_poller(secrets: FakeSecrets) -> None:

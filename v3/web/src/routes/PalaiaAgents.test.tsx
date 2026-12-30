@@ -193,4 +193,16 @@ describe("Agents (SPEC-704)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("page-watch"));
   });
+
+  it("says in the dialog what still uses the agent (issue 1392)", async () => {
+    vi.spyOn(api, "listAgents").mockResolvedValue([VIEW]);
+    vi.spyOn(api, "deleteAgent").mockRejectedValue(
+      new ApiError("/x", 409, { detail: "still used by: Telegram rule ops/-1" }),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete page-watch?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Telegram rule ops/-1");
+  });
 });

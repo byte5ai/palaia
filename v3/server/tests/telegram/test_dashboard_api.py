@@ -266,7 +266,7 @@ async def test_a_sink_error_quoting_the_message_never_reaches_the_panel(
     entry = service.recent_messages()[0]
     assert entry.routed is True and entry.delivered is False
     assert entry.detail == (
-        "delivery to inbox:work failed (ValidationError); the hub log has the details"
+        "palaia could not hand it over (ValidationError). The server's log has the details."
     )
     assert "swordfish" not in repr(service.recent_messages())
     assert "swordfish" not in repr(bus.events)

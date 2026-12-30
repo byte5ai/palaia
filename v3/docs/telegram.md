@@ -166,12 +166,10 @@ Settings › Telegram page writes each change to this section and hands it to th
 running connector in the same step (§8): a new polling bot starts polling, a
 removed or switched-off one stops, and the next message meets the new rules.
 Editing `config.yaml` by hand is still possible, but the hub reads the file
-once, when it starts — a hand edit applies after a restart. What is fixed at
-startup either way is the set of vaults an `inbox` route can deliver into: a
-vault created later, through the wizard, is reachable by such a route after
-a restart. For every part of the section it can already tell will not work —
+once, when it starts — a hand edit applies after a restart. A vault created
+or deleted later counts at once for an `inbox` route. For every part of the section it can already tell will not work —
 an `inbox` route to a vault it does not have, a `messenger` route on a hub
-with no messenger, a `target` route to a target that does not exist, a
+with no messenger, a `target` or `agent` route to one that does not exist, a
 webhook bot on a `locked` hub — the hub logs a warning
 at startup, and the dashboard shows the same list after every save; the
 rest runs.
@@ -265,7 +263,15 @@ either limit is not handed on, and a `target.failed` event says so. Whether
 the target takes the message (it exists, is switched on and has calls left)
 is decided before the route returns, so the webhook answer, the dashboard's
 recent list and `telegram.message.handled` report a refused message as not
-delivered, with the reason.
+delivered, with the reason. A call that fails for good later changes the
+entry in the recent list to not delivered, sends `telegram.message.handled`
+again, answers in the chat, and posts one notification until the target
+takes a message again.
+
+An `agent` route works the same way: a deleted or switched-off agent, one
+that has done its runs for the day, or a message that names none of several
+agents is reported as not delivered with the reason, and palaia says so in
+the chat, at most once in ten minutes for the same reason.
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.

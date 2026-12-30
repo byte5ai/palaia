@@ -47,8 +47,9 @@ from ..automations.conditions import ConditionError, evaluate, validate_conditio
 from ..curator.session import SessionRequest
 from ..events.schema import Envelope
 from ..gateway.config import ProfileConfig
+from ..i18n import Text
 from ..netroute.provider import DirectRoutes, RouteProvider
-from ..telegram.models import InboundMessage
+from ..telegram.models import InboundMessage, MessageRefusedError
 from .cron import CronSchedule, parse_timezone
 from .messenger import AgentHandles, Taken, agent_handle, agent_of_handle
 from .model import (
@@ -101,7 +102,7 @@ RUN_TOKEN_PREFIX = AGENT_ACTOR_PREFIX
 STEP_STOP_SECONDS = 30.0
 
 Publish = Callable[[str, dict[str, Any]], None]
-Notify = Callable[[str, str], object]
+Notify = Callable[[str | Text, str | Text], object]
 
 
 class ProfileHost(Protocol):
@@ -221,6 +222,11 @@ class AgentService:
         self._routes: RouteProvider = route_provider or DirectRoutes()
         self._publish = publish
         self._notify = notify
+        #: Told which Telegram message starts no run after all, and why
+        #: (issue #1387): ``(bot, chat id, message id, reason)``. Set by the hub.
+        self.message_refused: Callable[[str, int, int, Text], object] | None = None
+        #: The day each agent's skipped runs were last notified about.
+        self._skips_told: dict[str, str] = {}
         self._hub_model = hub_model
         self._telegram_routes = telegram_routes
         #: The agents' messenger handles; ``None``: this hub has no messenger.
@@ -454,6 +460,7 @@ class AgentService:
             if queue is not None:
                 for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
                     self._drop_order(dropped)
+                    self._refuse_message(dropped, T.later("msg_off", name=name))
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
             # The orders that had no room in the queue go too.
             for order in self.journal.orders():
@@ -746,6 +753,7 @@ class AgentService:
                     )
                     # A restart must not queue it again.
                     self._drop_order(current)
+                    self._refuse_message(current, T.later("msg_off", name=name))
                 current = await self._next(name, queue)
         finally:
             queue.running = False
@@ -789,13 +797,15 @@ class AgentService:
             mentioned = [m.lower() for m in _MENTION.findall(message.text or "")]
             chosen = [a for a in agents if a in mentioned]
             if len(chosen) != 1:
-                return (
-                    "several agents share this chat and the message named none of them; "
-                    f"name one with {', '.join('@' + a for a in agents)}"
+                names = ", ".join("@" + a for a in agents)
+                raise MessageRefusedError(
+                    T.later("msg_name_one", names=names),
+                    answer=T.later("chat_name_one", names=names),
                 )
             name = chosen[0]
-        if self.store.get(name) is None:
-            raise RuntimeError(f"the route names agent {name!r}, which does not exist")
+        agent = self.store.get(name)
+        if agent is None:
+            raise MessageRefusedError(T.later("msg_no_agent", name=name))
         sender = message.sender_label
         asking = AskingChat(bot=message.bot, chat=message.chat_ref, message_id=message.message_id)
         pending = _Pending(
@@ -809,8 +819,63 @@ class AgentService:
                 f"{message.message_id}, text=...)."
             ),
         )
+        day = _day(self._clock(), parse_timezone(agent.timezone))
+        if agent.enabled and self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
+            self._skip(agent, pending, day)
+            raise MessageRefusedError(
+                self._limit_reached(agent), answer=T.later("chat_limit", name=name)
+            )
         state = await self.trigger(name, pending)
+        if state == "disabled":
+            raise MessageRefusedError(
+                T.later("msg_off", name=name), answer=T.later("chat_off", name=name)
+            )
+        if state == "full":
+            raise MessageRefusedError(
+                T.later("msg_full", name=name), answer=T.later("chat_full", name=name)
+            )
         return f"agent {name!r}: run {state}"
+
+    def exists(self, name: str) -> bool:
+        return self.store.get(name) is not None
+
+    def _limit_reached(self, agent: AgentDefinition) -> Text:
+        return T.later("msg_limit", name=agent.name, count=agent.limits.max_runs_per_day)
+
+    def _refuse_message(self, pending: _Pending, reason: Text) -> None:
+        """The Telegram message ``pending`` waited with starts no run."""
+        asking = pending.asking
+        if asking is not None and self.message_refused is not None:
+            self.message_refused(asking.bot, int(asking.chat), asking.message_id, reason)
+
+    def _skip(self, agent: AgentDefinition, pending: _Pending, day: str) -> RunRecord:
+        """Journal a run past the daily limit, and tell the owner once a day
+        (issue #1387: it used to end without a word)."""
+        run_id = self.journal.record_skipped(
+            agent.name,
+            pending.kind,
+            pending.detail,
+            f"skipped: the agent already ran {agent.limits.max_runs_per_day} times today "
+            "(limits.max_runs_per_day; dry runs count too)",
+            day=day,
+            test=pending.test,
+            order=pending.order,
+        )
+        pending.order = None
+        if (
+            not pending.test
+            and agent.reports_to.dashboard
+            and self._notify is not None
+            and self._skips_told.get(agent.name) != day
+        ):
+            self._skips_told[agent.name] = day
+            try:
+                self._notify(T.later("skip_title", name=agent.name), self._limit_reached(agent))
+            except Exception:  # noqa: BLE001
+                logger.exception("agents: could not post a notification")
+        record = self.journal.run(run_id)
+        assert record is not None
+        return record
 
     async def on_automation(
         self, agent: str, automation: str, text: str, *, delivery: str = ""
@@ -1039,23 +1104,9 @@ class AgentService:
         # A dry run costs what a run costs (its steps and its model), so it
         # counts against the same daily cap (#1090).
         if self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
-            reason = (
-                f"skipped: the agent already ran {agent.limits.max_runs_per_day} times today "
-                "(limits.max_runs_per_day; dry runs count too)"
-            )
-            run_id = self.journal.record_skipped(
-                name,
-                pending.kind,
-                pending.detail,
-                reason,
-                day=day,
-                test=pending.test,
-                order=pending.order,
-            )
-            pending.order = None
-            record = self.journal.run(run_id)
-            assert record is not None
-            return TestOutcome(run=record, messages=[])
+            skipped = self._skip(agent, pending, day)
+            self._refuse_message(pending, self._limit_reached(agent))
+            return TestOutcome(run=skipped, messages=[])
         # An agent that cannot run leaves its messenger mail where it is.
         runnable = self._profile_problem(agent) is None
         waiting: list[Taken] = []

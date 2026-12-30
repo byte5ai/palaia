@@ -75,7 +75,7 @@ class ChatGptWorkspaceAgentAdapter:
         run = data.get("agent_trigger_run_id")
         url = data.get("conversation_url")
         return CallOutcome(
-            detail=T("chatgpt_queued", run=f" ({run})" if isinstance(run, str) else ""),
+            detail=T.later("chatgpt_queued", run=f" ({run})" if isinstance(run, str) else ""),
             link=url if isinstance(url, str) else None,
         )
 

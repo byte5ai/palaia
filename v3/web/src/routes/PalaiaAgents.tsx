@@ -149,6 +149,7 @@ function AgentsScreen() {
   const [creating, setCreating] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
@@ -198,13 +199,15 @@ function AgentsScreen() {
   async function confirmDelete() {
     if (!deleting) return;
     setDeleteBusy(true);
+    setDeleteError(null);
     try {
       await api.deleteAgent(deleting);
       toast.show(t.deleted(deleting));
       setDeleting(null);
       refresh();
     } catch (err) {
-      toast.show(describeApiError(err, locale));
+      // An agent in use is refused with who uses it (409): shown here.
+      setDeleteError(describeApiError(err, locale));
     } finally {
       setDeleteBusy(false);
     }
@@ -292,7 +295,10 @@ function AgentsScreen() {
       )}
       <ConfirmDialog
         open={deleting !== null}
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null);
+          setDeleteError(null);
+        }}
         onConfirm={() => void confirmDelete()}
         title={deleting ? t.deleteTitle(deleting) : ""}
         confirmLabel={t.delete}
@@ -300,6 +306,11 @@ function AgentsScreen() {
         busy={deleteBusy}
       >
         <p>{t.deleteText}</p>
+        {deleteError ? (
+          <p className="field__error" role="alert">
+            {deleteError}
+          </p>
+        ) : null}
       </ConfirmDialog>
     </div>
   );

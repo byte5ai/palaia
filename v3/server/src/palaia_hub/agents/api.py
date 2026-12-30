@@ -7,6 +7,7 @@ Mounted at ``/api/agents`` behind the dashboard's sign-in like every other
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -113,7 +114,12 @@ def _http(exc: AgentError) -> HTTPException:
     )
 
 
-def build_agents_router(service: AgentService) -> APIRouter:
+def build_agents_router(
+    service: AgentService, *, users_of: Callable[[str], list[str]] | None = None
+) -> APIRouter:
+    """``users_of`` names what still hands work to an agent; such an agent is
+    not deleted (issue #1392), because its messages would then go nowhere."""
+
     router = APIRouter(prefix="/api/agents", tags=["agents"])
 
     @router.get("")
@@ -173,6 +179,11 @@ def build_agents_router(service: AgentService) -> APIRouter:
 
     @router.delete("/{name}", status_code=204)
     async def delete_agent(name: str) -> None:
+        users = users_of(name) if users_of is not None else []
+        if users and service.exists(name):
+            raise HTTPException(
+                status_code=409, detail=T("in_use", name=name, users="; ".join(users))
+            )
         try:
             await service.delete(name)
         except AgentError as exc:

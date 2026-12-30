@@ -150,6 +150,25 @@ _EN = {
         "an API key; otherwise only the run time)"
     ),
     "sum_limits": "Limits: {seconds}s per run, {runs} runs a day, {turns}.",
+    "msg_name_one": (
+        "Several agents share this chat and the message named none of them. Write {names} in the "
+        "message to choose one."
+    ),
+    "chat_name_one": "Several agents share this chat. Name one in your message: {names}",
+    "msg_no_agent": (
+        "The agent {name} does not exist any more. Choose another recipient in the rule."
+    ),
+    "msg_off": "The agent {name} is off. Switch it on under Agents.",
+    "chat_off": "{name} is switched off right now.",
+    "msg_full": "The agent {name} has too many runs waiting.",
+    "chat_full": "{name} is too busy right now. Please try again later.",
+    "msg_limit": (
+        "The agent {name} reached its limit of {count} runs for today. Chat messages count too. "
+        "Give it a higher limit, or wait until tomorrow."
+    ),
+    "chat_limit": "{name} has done all its runs for today. Please try again tomorrow.",
+    "skip_title": "Agent {name} skipped a run",
+    "in_use": "The agent {name} is still used by: {users}. Change or remove those first.",
 }
 
 _DE = {
@@ -302,6 +321,27 @@ _DE = {
         "Code, Grok, ein API-Schlüssel; sonst nur die Laufzeit)"
     ),
     "sum_limits": "Grenzen: {seconds} s pro Lauf, {runs} Läufe am Tag, {turns}.",
+    "msg_name_one": (
+        "Mehrere Agenten teilen sich diesen Chat, und die Nachricht nannte keinen von ihnen. "
+        "Schreib {names} in die Nachricht, um einen auszuwählen."
+    ),
+    "chat_name_one": (
+        "Mehrere Agenten teilen sich diesen Chat. Nenn einen in deiner Nachricht: {names}"
+    ),
+    "msg_no_agent": (
+        "Den Agenten {name} gibt es nicht mehr. Wähl in der Regel einen anderen Empfänger."
+    ),
+    "msg_off": "Der Agent {name} ist aus. Schalte ihn unter Agenten ein.",
+    "chat_off": "{name} ist gerade ausgeschaltet.",
+    "msg_full": "Beim Agenten {name} warten schon zu viele Läufe.",
+    "chat_full": "{name} hat gerade zu viel zu tun. Versuch es später noch einmal.",
+    "msg_limit": (
+        "Der Agent {name} hat seine Grenze von {count} Läufen für heute erreicht. "
+        "Chat-Nachrichten zählen mit. Gib ihm eine höhere Grenze oder warte bis morgen."
+    ),
+    "chat_limit": "{name} hat alle Läufe für heute gemacht. Versuch es morgen noch einmal.",
+    "skip_title": "Agent {name} hat einen Lauf übersprungen",
+    "in_use": "Der Agent {name} wird noch genutzt von: {users}. Ändere oder entferne diese zuerst.",
 }
 
 _ES = {
@@ -450,6 +490,23 @@ _ES = {
         "Code, Grok, una clave de API; si no, solo el tiempo de ejecución)"
     ),
     "sum_limits": "Límites: {seconds} s por ejecución, {runs} ejecuciones al día, {turns}.",
+    "msg_name_one": (
+        "Varios agentes comparten este chat y el mensaje no nombró a ninguno. Escribe {names} en "
+        "el mensaje para elegir uno."
+    ),
+    "chat_name_one": "Varios agentes comparten este chat. Nombra a uno en tu mensaje: {names}",
+    "msg_no_agent": "El agente {name} ya no existe. Elige otro destinatario en la regla.",
+    "msg_off": "El agente {name} está desactivado. Actívalo en Agentes.",
+    "chat_off": "{name} está desactivado ahora mismo.",
+    "msg_full": "El agente {name} tiene demasiadas ejecuciones en espera.",
+    "chat_full": "{name} tiene demasiado trabajo ahora mismo. Inténtalo más tarde.",
+    "msg_limit": (
+        "El agente {name} ha llegado a su límite de {count} ejecuciones por hoy. Los mensajes "
+        "del chat también cuentan. Dale un límite más alto o espera a mañana."
+    ),
+    "chat_limit": "{name} ya ha hecho todas sus ejecuciones de hoy. Inténtalo mañana.",
+    "skip_title": "El agente {name} omitió una ejecución",
+    "in_use": "El agente {name} todavía lo usan: {users}. Cámbialos o quítalos primero.",
 }
 
 _FR = {
@@ -597,6 +654,23 @@ _FR = {
         "(Claude Code, Grok, une clé d'API ; sinon seulement la durée)"
     ),
     "sum_limits": "Limites : {seconds} s par exécution, {runs} exécutions par jour, {turns}.",
+    "msg_name_one": (
+        "Plusieurs agents partagent ce chat et le message n'en nommait aucun. Écris {names} dans "
+        "le message pour en choisir un."
+    ),
+    "chat_name_one": "Plusieurs agents partagent ce chat. Nommes-en un dans ton message : {names}",
+    "msg_no_agent": "L'agent {name} n'existe plus. Choisis un autre destinataire dans la règle.",
+    "msg_off": "L'agent {name} est désactivé. Active-le sous Agents.",
+    "chat_off": "{name} est désactivé en ce moment.",
+    "msg_full": "L'agent {name} a trop d'exécutions en attente.",
+    "chat_full": "{name} a trop à faire en ce moment. Réessaie plus tard.",
+    "msg_limit": (
+        "L'agent {name} a atteint sa limite de {count} exécutions pour aujourd'hui. Les messages "
+        "du chat comptent aussi. Donne-lui une limite plus haute, ou attends demain."
+    ),
+    "chat_limit": "{name} a fait toutes ses exécutions pour aujourd'hui. Réessaie demain.",
+    "skip_title": "L'agent {name} a sauté une exécution",
+    "in_use": "L'agent {name} est encore utilisé par : {users}. Modifie-les ou retire-les d'abord.",
 }
 
 _IT = {
@@ -744,6 +818,23 @@ _IT = {
         "(Claude Code, Grok, una chiave API; altrimenti solo la durata)"
     ),
     "sum_limits": "Limiti: {seconds} s per esecuzione, {runs} esecuzioni al giorno, {turns}.",
+    "msg_name_one": (
+        "Più agenti condividono questa chat e il messaggio non ne nominava nessuno. Scrivi "
+        "{names} nel messaggio per sceglierne uno."
+    ),
+    "chat_name_one": "Più agenti condividono questa chat. Nominane uno nel tuo messaggio: {names}",
+    "msg_no_agent": "L'agente {name} non esiste più. Scegli un altro destinatario nella regola.",
+    "msg_off": "L'agente {name} è spento. Accendilo in Agenti.",
+    "chat_off": "{name} è spento in questo momento.",
+    "msg_full": "L'agente {name} ha troppe esecuzioni in attesa.",
+    "chat_full": "{name} ha troppo da fare in questo momento. Riprova più tardi.",
+    "msg_limit": (
+        "L'agente {name} ha raggiunto il limite di {count} esecuzioni per oggi. Contano anche i "
+        "messaggi della chat. Dagli un limite più alto, oppure aspetta domani."
+    ),
+    "chat_limit": "{name} ha fatto tutte le esecuzioni di oggi. Riprova domani.",
+    "skip_title": "L'agente {name} ha saltato un'esecuzione",
+    "in_use": "L'agente {name} è ancora usato da: {users}. Prima modificali o rimuovili.",
 }
 
 T = define_messages("agents", {"en": _EN, "de": _DE, "es": _ES, "fr": _FR, "it": _IT})

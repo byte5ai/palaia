@@ -557,8 +557,8 @@ async def build_production_app(
     # empty connector is inert: no bot, so no poll task; every webhook key
     # answers 404; and a `telegram: true` profile's tools list no chat and
     # can send nowhere, since outbound is default-deny. The vault map is the
-    # one opened above: a vault the wizard creates later is reachable by an
-    # `inbox` route after a restart (the runtime says so for such a route).
+    # one opened above, until the gateway below, which knows every vault
+    # created or deleted later, takes its place (issue #1392).
     # Its event hook is wired by `create_app`, like every other service's.
     bot_api: BotApi = telegram_api if telegram_api is not None else HttpBotApi()
     telegram_runtime = TelegramRuntime(
@@ -757,7 +757,7 @@ async def build_production_app(
         jobs=SupervisorClient(),
         publish=_publish_agent_event,
         notify=lambda title, body: notification_store.create(
-            title=title, body=body, source="agents"
+            title=title, body=body, source="agents", link="/agents"
         ),
         hub_model=lambda: model_selection.current,
         telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
@@ -766,6 +766,11 @@ async def build_production_app(
         route_provider=network_route_service,
     )
     telegram_runtime.service.agents = agent_service
+    telegram_runtime.service.vaults = lambda: dynamic_gateway.vault_services
+    telegram_runtime.service.notify = lambda title, body: notification_store.create(
+        title=title, body=body, source="telegram", link="/settings/telegram"
+    )
+    agent_service.message_refused = telegram_runtime.service.refuse_later
     telegram_runtime.service.fence = agent_service.fence
     event_bus.on(agent_service.on_event)
 

@@ -156,7 +156,7 @@ class ClaudeRoutineAdapter:
         data = json_body(response)
         url = data.get("claude_code_session_url")
         link = url if isinstance(url, str) else None
-        return CallOutcome(detail=T("routine_started", url=link or "?"), link=link)
+        return CallOutcome(detail=T.later("routine_started", url=link or "?"), link=link)
 
 
 def _text_of(event: dict[str, Any]) -> str:
@@ -240,11 +240,11 @@ class ClaudeManagedAgentAdapter:
         async with _SESSIONS.hold((base, session)):
             event_id = await self._send(client, base, headers, session, forward)
             if not context.wait_for_reply:
-                return CallOutcome(detail=T("managed_sent", session=session))
+                return CallOutcome(detail=T.later("managed_sent", session=session))
             if not event_id:
                 # Without its own event there is no telling its answer from
                 # an earlier one.
-                return CallOutcome(detail=T("managed_unclear", session=session))
+                return CallOutcome(detail=T.later("managed_unclear", session=session))
             return await self._await_reply(context, target, session, event_id)
 
     async def _create(
@@ -286,7 +286,7 @@ class ClaudeManagedAgentAdapter:
         session = json_body(response).get("id")
         if not isinstance(session, str) or not session:
             raise CallFailed(
-                T("status", host="api.anthropic.com", status=response.status_code),
+                T.later("status", host="api.anthropic.com", status=response.status_code),
                 arrived=False,
             )
         return session
@@ -338,21 +338,21 @@ class ClaudeManagedAgentAdapter:
             with contextlib.suppress(CallFailed):
                 look = await self._look(client, base, headers, session, event_id)
                 if look[0] == "unclear":
-                    return CallOutcome(detail=T("managed_unclear", session=session))
+                    return CallOutcome(detail=T.later("managed_unclear", session=session))
                 if look[0] == "done":
                     _, texts, reason = look
                     reply = "\n\n".join(t for t in texts if t.strip())
                     if reply:
                         return CallOutcome(
-                            detail=T("managed_replied", session=session, chars=len(reply)),
+                            detail=T.later("managed_replied", session=session, chars=len(reply)),
                             reply=reply,
                         )
                     return CallOutcome(
-                        detail=T("managed_stopped", session=session, reason=reason or "?")
+                        detail=T.later("managed_stopped", session=session, reason=reason or "?")
                     )
             if time.monotonic() >= deadline:
                 return CallOutcome(
-                    detail=T(
+                    detail=T.later(
                         "managed_no_reply", session=session, seconds=target.reply_timeout_seconds
                     )
                 )

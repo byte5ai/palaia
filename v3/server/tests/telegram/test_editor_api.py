@@ -500,7 +500,7 @@ async def test_a_save_carries_the_configuration_check(
         "/api/telegram/routes",
         {"bot": "support", "destination": {"kind": "inbox", "vault": "later"}},
     )
-    assert len(status["warnings"]) == 1 and "'later'" in status["warnings"][0]
+    assert len(status["warnings"]) == 1 and "memory later" in status["warnings"][0]
     assert status["vaults"] == ["work"]
     # The saved rule is kept all the same — structurally valid, and right
     # once that vault exists.
