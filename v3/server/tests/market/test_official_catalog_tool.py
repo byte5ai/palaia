@@ -7,6 +7,9 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -136,6 +139,54 @@ def test_sign_reads_the_key_from_the_environment_and_keeps_the_key_order(
     assert tool.main(["sign", "--file", str(path), "--key-env", "TEST_CATALOG_KEY"]) == 1
 
 
+def test_signing_refuses_an_entry_this_palaia_cannot_read() -> None:
+    """A hub leaves such an entry out; on ``main`` it is a mistake (#1363)."""
+    pem, public = _key()
+    catalog = _catalog()
+    catalog["entries"][0].update(min_hub_version="99.0.0")
+    catalog["entries"][0]["container"]["not_a_field"] = 1
+    with pytest.raises(SystemExit, match="not_a_field"):
+        tool.sign(catalog, pem, public)
+
+
+def test_only_stable_versions_count_as_published() -> None:
+    tags = ["v3.3.10.0", "v3.3.1.0-rc8", "v3.3.0.1", "v2.8.0", "v3.3.0.0", "v3.3.1.0"]
+    assert tool.stable_tags(tags) == ["v3.3.0.0", "v3.3.0.1", "v3.3.1.0", "v3.3.10.0"]
+    assert tool.published(tool.CATALOG, []) == 1
+
+
+def test_the_catalog_as_a_published_hub_loads_it(tmp_path: Path) -> None:
+    """The script every published version runs (#1363), here with this one:
+    it passes today's catalog and names an add-on that would silently stay
+    behind."""
+
+    def run(document: dict) -> subprocess.CompletedProcess[str]:
+        path = tmp_path / "catalog.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(V3 / "tools/catalog_on_published_hub.py"), str(path)],
+            env={**os.environ, "PALAIA_HOME": str(tmp_path / "home")},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    document = json.loads(tool.CATALOG.read_text(encoding="utf-8"))
+    assert run(document).returncode == 0
+    document["entries"][0]["container"]["not_a_field"] = 1
+    refused = run(document)
+    assert refused.returncode == 1
+    assert f"{document['entries'][0]['id']} is not offered as listed" in refused.stdout
+
+
+def test_hubs_that_refuse_unknown_fields_can_read_every_entry() -> None:
+    """3.0.x refuses the whole catalog for a field it does not know in
+    ``container`` (#1363). CI asks those versions themselves before it signs;
+    this says it at once."""
+    for entry in json.loads(tool.CATALOG.read_text(encoding="utf-8"))["entries"]:
+        assert set(entry["container"]) <= {"port", "path", "web_port"}, entry["id"]
+
+
 def _job() -> tuple[dict, dict]:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     return workflow["jobs"]["official-catalog"], workflow
@@ -148,7 +199,13 @@ def test_the_ci_lane_checks_against_main_and_signs_only_with_the_secret() -> Non
     steps = {step.get("name", step.get("uses", "")): step for step in job["steps"]}
     check = steps["the catalog is signed and newer than main's"]
     assert "official_catalog.py check --main" in check["run"]
+    names = list(steps)
+    published = "every published stable version loads the catalog"
+    assert "official_catalog.py published" in steps[published]["run"]
+    # Before the check: a refusal there skips it, and with it the signature.
+    assert names.index(published) < names.index("the catalog is signed and newer than main's")
     sign = steps["sign the catalog for this branch"]
+    assert "steps.check.outcome == 'failure'" in sign["if"]
     assert "env.CAN_SIGN == 'true'" in sign["if"]
     assert sign["env"] == {
         "OFFICIAL_CATALOG_SIGNING_KEY": "${{ secrets.OFFICIAL_CATALOG_SIGNING_KEY }}"

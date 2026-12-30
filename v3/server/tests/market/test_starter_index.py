@@ -126,9 +126,11 @@ def test_phone_beta_offers_a_local_screen_without_account_settings() -> None:
         "port": 8000,
         "path": "/mcp",
         "web_port": 6080,
-        # A whole browser with ChatGPT in it nearly fills the usual 1 GB.
-        "memory_mb": 2048,
     }
+    # A whole browser with ChatGPT in it nearly fills the usual 1 GB.
+    (listed,) = [e for e in index_entries(load_starter_index()) if e.id == "palaia.phone"]
+    assert listed.container is not None
+    assert listed.container.memory_mb == 2048
     assert entry["permissions"] == ["network"]
     assert entry["config_schema"] == {"type": "object", "properties": {}}
     assert "cannot call phone numbers" in entry["one_liner"]

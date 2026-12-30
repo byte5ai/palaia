@@ -34,7 +34,14 @@ ever installed from a catalog that did not pass.
 An entry may say which palaia version it needs (``min_hub_version``). A hub
 older than that keeps the entry of its own release for that add-on (or
 leaves it out, when its release has none), so an add-on version that needs
-a newer hub never reaches an older one.
+a newer hub never reaches an older one. That is decided on the raw entry,
+before it is parsed, and an entry this hub cannot read is treated the same
+way: one entry never costs a hub the whole catalog (issue #1363).
+
+Hubs up to 3.1.0-rc8 do refuse the whole catalog for one entry they cannot
+read, whatever its ``min_hub_version`` says, and they load the same file. So
+the file on ``main`` must stay readable for them: CI loads it with every
+published stable version before it is signed (``v3/tools/official_catalog.py``).
 
 The download takes the hub's network route (SPEC-709, issue #1242): the
 client is :func:`~palaia_hub.netroute.transport.routed_client`.
@@ -265,7 +272,8 @@ class OfficialCatalogStatus(BaseModel):
     #: The address the last catalog that passed came from; empty if none.
     address: str
     #: Add-ons kept at this release's version because their newer version
-    #: needs a newer palaia (``min_hub_version``).
+    #: needs a newer palaia (``min_hub_version``, or an entry this hub
+    #: cannot read).
     held_back: list[str]
     #: The status in one or two sentences, in the language of the request.
     summary: str
@@ -285,38 +293,46 @@ def _host(url: str) -> str:
     return urlsplit(url).hostname or url
 
 
-def check_official_policy(document: dict[str, Any]) -> None:
-    """Raise :class:`IndexVerificationError` unless ``document`` is shaped
-    like an official catalog: a ``generated_at`` that compares in time, and
-    entries that each install an image palaia publishes."""
-    check_index_shape(document, signed=True)
-    generated_at = document["generated_at"]
-    if not isinstance(generated_at, str) or not GENERATED_AT_PATTERN.match(generated_at):
+def _check_entry_policy(raw: Any) -> None:
+    """Raise :class:`IndexVerificationError` unless ``raw`` installs an image
+    palaia publishes."""
+    if not isinstance(raw, dict):
+        raise IndexVerificationError("official catalog entry is not a JSON object")
+    source = raw.get("source")
+    value = source.get("value") if isinstance(source, dict) else None
+    if (
+        not isinstance(source, dict)
+        or source.get("type") != "image"
+        or not isinstance(value, str)
+        or not value.startswith(OFFICIAL_IMAGE_PREFIX)
+    ):
         raise IndexVerificationError(
-            f"official catalog generated_at {generated_at!r} is not UTC to the second "
-            "(YYYY-MM-DDTHH:MM:SSZ)"
+            f"official catalog entry {raw.get('id')!r} does not install an image published "
+            f"under {OFFICIAL_IMAGE_PREFIX} ({source!r})"
         )
-    for raw in document["entries"]:
-        if not isinstance(raw, dict):
-            raise IndexVerificationError("official catalog entry is not a JSON object")
-        source = raw.get("source")
-        value = source.get("value") if isinstance(source, dict) else None
-        if (
-            not isinstance(source, dict)
-            or source.get("type") != "image"
-            or not isinstance(value, str)
-            or not value.startswith(OFFICIAL_IMAGE_PREFIX)
-        ):
-            raise IndexVerificationError(
-                f"official catalog entry {raw.get('id')!r} does not install an image published "
-                f"under {OFFICIAL_IMAGE_PREFIX} ({source!r})"
-            )
-        needed = raw.get(MIN_HUB_VERSION_FIELD)
-        if needed is not None and not isinstance(needed, str):
-            raise IndexVerificationError(
-                f"official catalog entry {raw.get('id')!r} has a {MIN_HUB_VERSION_FIELD} "
-                "that is not a string"
-            )
+    needed = raw.get(MIN_HUB_VERSION_FIELD)
+    if needed is not None and not isinstance(needed, str):
+        raise IndexVerificationError(
+            f"official catalog entry {raw.get('id')!r} has a {MIN_HUB_VERSION_FIELD} "
+            "that is not a string"
+        )
+
+
+def _is_usable(raw: Any, hub_version: str) -> bool:
+    """Whether a hub of ``hub_version`` can offer this entry of an online
+    catalog: it does not ask for a newer hub, and this hub can read it. Asked
+    in this order, because an entry for a newer hub may well have fields this
+    one does not know (issue #1363)."""
+    if not isinstance(raw, dict):
+        return False
+    if _needs_newer_hub(raw, hub_version):
+        return False
+    try:
+        index_entries({"entries": [raw]}, provenance="official")
+    except IndexVerificationError as exc:
+        logger.warning("leaving out one entry of the official add-on catalog: %s", exc.reason)
+        return False
+    return True
 
 
 def verify_official_document(
@@ -324,22 +340,40 @@ def verify_official_document(
     *,
     public_key_b64: str = OFFICIAL_CATALOG_PUBLIC_KEY,
     not_older_than: str | None = None,
-) -> tuple[MarketEntry, ...]:
-    """The entries of an authentic official catalog, or
-    :class:`IndexVerificationError` naming why it is refused: a bad
-    signature, an entry outside the policy or unreadable for this hub, or a
-    ``generated_at`` older than ``not_older_than`` (a rollback)."""
-    check_official_policy(document)
-    verify_index_document(document, public_key_b64=public_key_b64, known_generated_at=None)
-    if not_older_than is not None and str(document["generated_at"]) < not_older_than:
+    hub_version: str | None = None,
+) -> None:
+    """Raise :class:`IndexVerificationError` naming why ``document`` is not an
+    official catalog to trust: a bad signature, an entry that installs an
+    image from elsewhere, or a ``generated_at`` older than ``not_older_than``
+    (a rollback).
+
+    A hub names its ``hub_version``: entries it cannot use are left out later
+    and do not count here. Without it, for the check before a catalog is
+    signed, every entry has to be readable."""
+    check_index_shape(document, signed=True)
+    generated_at = document["generated_at"]
+    if not isinstance(generated_at, str) or not GENERATED_AT_PATTERN.match(generated_at):
         raise IndexVerificationError(
-            f"official catalog of {document['generated_at']} is older than the catalog this "
+            f"official catalog generated_at {generated_at!r} is not UTC to the second "
+            "(YYYY-MM-DDTHH:MM:SSZ)"
+        )
+    verify_index_document(document, public_key_b64=public_key_b64, known_generated_at=None)
+    for raw in document["entries"]:
+        if hub_version is None or _is_usable(raw, hub_version):
+            _check_entry_policy(raw)
+    if not_older_than is not None and generated_at < not_older_than:
+        raise IndexVerificationError(
+            f"official catalog of {generated_at} is older than the catalog this "
             f"server already has ({not_older_than}); refusing a rollback"
         )
-    return index_entries(document, provenance="official")
+    if hub_version is None:
+        index_entries(document, provenance="official")
 
 
 def _needs_newer_hub(raw: dict[str, Any], hub_version: str) -> bool:
+    """Whether ``raw`` asks for a newer palaia than ``hub_version``. The check
+    of a new catalog calls this by name in every published version
+    (``v3/tools/catalog_on_published_hub.py``): keep the name."""
     needed = raw.get(MIN_HUB_VERSION_FIELD)
     if needed is None:
         return False
@@ -420,7 +454,9 @@ class OfficialCatalogClient:
         if not isinstance(document, dict):
             return None
         try:
-            verify_official_document(document, public_key_b64=self.public_key_b64)
+            verify_official_document(
+                document, public_key_b64=self.public_key_b64, hub_version=self.hub_version
+            )
         except IndexVerificationError as exc:
             logger.warning("ignoring the saved official add-on catalog: %s", exc.reason)
             return None
@@ -463,12 +499,14 @@ class OfficialCatalogClient:
         chosen: list[dict[str, Any]] = []
         held_back: list[str] = []
         for raw in document["entries"]:
-            if document is not bundled and _needs_newer_hub(raw, self.hub_version):
-                held_back.append(str(raw.get("id")))
-                if raw.get("id") in bundled_by_id:
-                    chosen.append(bundled_by_id[raw["id"]])
+            if document is bundled or _is_usable(raw, self.hub_version):
+                chosen.append(raw)
                 continue
-            chosen.append(raw)
+            entry_id = raw.get("id") if isinstance(raw, dict) else None
+            if isinstance(entry_id, str):
+                held_back.append(entry_id)
+                if entry_id in bundled_by_id:
+                    chosen.append(bundled_by_id[entry_id])
         entries = index_entries({**document, "entries": chosen}, provenance="official")
 
         generated = str(document.get("generated_at", ""))
@@ -505,7 +543,10 @@ class OfficialCatalogClient:
                     self._client, url, timeout=self.timeout_seconds, max_bytes=self.max_bytes
                 )
                 verify_official_document(
-                    document, public_key_b64=self.public_key_b64, not_older_than=not_older_than
+                    document,
+                    public_key_b64=self.public_key_b64,
+                    not_older_than=not_older_than,
+                    hub_version=self.hub_version,
                 )
             except FetchFailure as exc:
                 problems.append(f"{_host(url)}: {exc.reason}")
@@ -598,6 +639,5 @@ __all__ = [
     "OfficialCatalogResult",
     "OfficialCatalogStatus",
     "bundled_catalog_result",
-    "check_official_policy",
     "verify_official_document",
 ]

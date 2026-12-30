@@ -53,9 +53,9 @@ _UNIT_DAYS = {"h": 1.0 / 24.0, "d": 1.0, "w": 7.0, "m": 30.0, "y": 365.0}
 def parse_timeframe(raw: str | None, *, now: datetime) -> datetime | None:
     """Parse a timeframe lower bound: ``"30d"``, ``"2w"``, or an ISO timestamp.
 
-    Returns ``None`` for empty or unparseable input — an unreadable
-    timeframe widens the walk rather than silently emptying it, because a
-    caller who mistypes a date should get too much context, not none.
+    Returns ``None`` for empty and for unparseable input; ``build_context``
+    answers the second with an error, so nobody takes an unfiltered package
+    for a filtered one (issue #1385).
     """
     text = (raw or "").strip()
     if not text:

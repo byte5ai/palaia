@@ -118,10 +118,10 @@ def test_the_page_never_calls_a_server_tool_to_install() -> None:
     # is that *this app's own* script (`_SCRIPT_JS`, this page's only
     # page-specific logic) never invokes it at all.
     assert "callServerTool" not in _SCRIPT_JS
-    # The deep link is a plain anchor, opened in a new tab/window — never a
-    # fetch/XHR (which the app's strict CSP would refuse anyway).
-    assert 'target="_blank"' in _SCRIPT_JS
-    assert "installHref" in _SCRIPT_JS
+    assert "ui.call(" not in _SCRIPT_JS
+    # The deep link is a link out of the chat (`ui.link`), never a fetch/XHR
+    # (which the app's strict CSP would refuse anyway).
+    assert 'ui.link(t("install")' in _SCRIPT_JS
     assert render_marketplace_html()  # still renders as one full page
 
 

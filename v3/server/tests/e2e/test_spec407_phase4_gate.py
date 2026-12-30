@@ -445,7 +445,7 @@ def test_two_agents_on_different_providers_hand_off_work_through_palaia(
 
             recalled = await client.call_tool("work_memory_recall", {"ref": refs[0]})
             assert not recalled.is_error, recalled.content
-            return envelopes, str(recalled.structured_content)
+            return envelopes, str(recalled.content)
 
     envelopes, recalled_repr = anyio.run(_check_and_recall)
 

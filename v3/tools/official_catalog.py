@@ -11,6 +11,7 @@ job of ``.github/workflows/v3-ci.yml`` runs this script.
 Run it with the hub's environment, from ``v3/server``::
 
     uv run python ../tools/official_catalog.py check --main <main's copy>
+    uv run python ../tools/official_catalog.py published
     uv run python ../tools/official_catalog.py sign --key-env OFFICIAL_CATALOG_SIGNING_KEY
 
 ``check`` fails unless the catalog verifies against the pinned key, follows
@@ -18,6 +19,13 @@ the official catalog's rules (every entry installs an image published under
 ``ghcr.io/byte5ai/``) and every entry can be read by this hub; with
 ``--main`` it also fails unless the catalog is newer than ``main``'s copy
 whenever its content differs, so ``main`` never moves back in time.
+
+``published`` loads the catalog with every published stable palaia version
+(the git tags ``v3.<version>``, which must have been fetched): each one's own
+source, in its own locked environment, runs ``catalog_on_published_hub.py``.
+It fails when one of them refuses the catalog, or leaves out an add-on whose
+``min_hub_version`` does not say so (issue #1363). The catalog needs no
+signature yet.
 
 ``sign`` stamps ``generated_at`` with the current time, signs the catalog
 with the PEM private key in the named environment variable (never a file,
@@ -31,7 +39,11 @@ import argparse
 import base64
 import json
 import os
+import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,6 +56,11 @@ from palaia_hub.market.official import OFFICIAL_CATALOG_PUBLIC_KEY, verify_offic
 CATALOG = (
     Path(__file__).resolve().parent.parent / "server/src/palaia_hub/market/data/starter-index.json"
 )
+
+REPO = Path(__file__).resolve().parents[2]
+
+#: The tag of a published stable version (v3/RELEASING.md): ``v3.3.0.1`` is 3.0.1.
+STABLE_TAG = re.compile(r"^v3\.(\d+\.\d+\.\d+)$")
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -78,6 +95,57 @@ def check(document: dict[str, Any], main: dict[str, Any] | None, public_key: str
     return problems
 
 
+def stable_tags(tags: list[str]) -> list[str]:
+    """The tags of the stable versions among ``tags``, oldest first."""
+    versions = [
+        (tuple(map(int, m[1].split("."))), tag) for tag in tags if (m := STABLE_TAG.match(tag))
+    ]
+    return [tag for _, tag in sorted(versions)]
+
+
+def load_with_published(catalog: Path, tag: str) -> bool:
+    """Whether the palaia version behind ``tag`` can load ``catalog``; says
+    what it offers, or why not, on the way."""
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / "source.tar"
+        subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "-C", str(REPO), "archive", "-o", str(archive), tag, "v3"],  # noqa: S607
+            check=True,
+        )
+        with tarfile.open(archive) as source:
+            source.extractall(folder, filter="data")
+        environment = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+        result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [  # noqa: S607
+                *("uv", "run", "--frozen", "--no-dev", "--package", "palaia", "python"),
+                str(Path(__file__).resolve().with_name("catalog_on_published_hub.py")),
+                str(catalog.resolve()),
+            ],
+            cwd=Path(folder) / "v3",
+            env={**environment, "PALAIA_HOME": str(Path(folder) / "home")},
+            check=False,
+        )
+    return result.returncode == 0
+
+
+def published(catalog: Path, tags: list[str]) -> int:
+    """Load ``catalog`` with each of ``tags``; the exit code."""
+    if not tags:
+        print("FAIL: no tag of a published stable version is here; fetch the v3.* tags first")
+        return 1
+    refused = [tag for tag in tags if not load_with_published(catalog, tag)]
+    if refused:
+        print(
+            f"FAIL: {', '.join(refused)} did not load this catalog, the reason is above. When an "
+            "entry was refused: a new field belongs on the entry itself, never inside "
+            "'container' or another part, and the entry needs the min_hub_version of the first "
+            "palaia that reads the field (v3/tools/README.md)"
+        )
+        return 1
+    print(f"OK: {', '.join(tags)} can load this catalog")
+    return 0
+
+
 def sign(document: dict[str, Any], private_pem: bytes, public_key: str) -> dict[str, Any]:
     """``document`` stamped with the current time and signed, checked
     against ``public_key`` before it is returned."""
@@ -105,11 +173,27 @@ def main(argv: list[str] | None = None) -> int:
     sign_cmd.add_argument(
         "--key-env", required=True, help="environment variable holding the PEM private key"
     )
+    published_cmd = sub.add_parser(
+        "published", help="load the catalog with every published stable palaia version"
+    )
+    published_cmd.add_argument("--file", type=Path, default=CATALOG, help="the catalog to load")
+    published_cmd.add_argument(
+        "--tag", action="append", help="load it with this version instead (repeatable)"
+    )
     for cmd in (check_cmd, sign_cmd):
         cmd.add_argument(
             "--public-key", default=OFFICIAL_CATALOG_PUBLIC_KEY, help=argparse.SUPPRESS
         )
     args = parser.parse_args(argv)
+
+    if args.command == "published":
+        listed = subprocess.run(
+            ["git", "-C", str(REPO), "tag", "--list", "v3.*"],  # noqa: S603, S607
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return published(args.file, args.tag or stable_tags(listed.stdout.split()))
 
     document = _load(args.file)
     if args.command == "check":
