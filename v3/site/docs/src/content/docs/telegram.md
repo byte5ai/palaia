@@ -71,7 +71,7 @@ Group and channel ids start with a minus sign (`-1001234567890`); that is
 normal. A rule for one exact chat always wins over a rule for "every chat".
 
 **Only some people.** A rule can also name the people it accepts, under
-**Only these people**, by their Telegram user id (a number). Messages from
+**Advanced › Only these people**, by their Telegram user id (a number). Messages from
 anyone else in that chat are not delivered; *Recent messages* shows their
 id, so you can add them if they should get through. Leave the field empty
 to accept everyone in the chat.
@@ -100,8 +100,8 @@ it answers in the same chat. This uses Claude Code's *channels*, which
 Anthropic still calls a research preview.
 
 1. **Route the chat.** On the Telegram page, give the chat a rule and pick
-   **A Claude Code session**. Choose the tool set whose session gets the
-   messages, and keep the channel name `claude-code` or give each computer
+   **Claude Code session**. A session that is already listening is in the
+   list. Otherwise choose the tool set whose session gets the messages, and keep the channel name `claude-code` or give each computer
    its own name (for example `laptop`). Only a session connected with an
    access key for that tool set receives them.
 2. **Let the tool set answer there.** Under *Who can send*, allow the tool

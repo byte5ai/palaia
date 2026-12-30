@@ -589,7 +589,7 @@ describe("editing (issue 463)", () => {
       target: { value: within(screen.getByLabelText("AI app")).getByRole<HTMLOptionElement>("option", { name: "Another AI app…" }).value },
     });
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Name of the AI app"), {
+    fireEvent.change(screen.getByLabelText("Handle of the AI app"), {
       target: { value: "ops-agent" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
@@ -606,6 +606,43 @@ describe("editing (issue 463)", () => {
         },
       }),
     );
+  });
+
+  it("reaches all AI apps as a group, and names the open ones to choose from", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    const app = {
+      handle: "k3v9", scope: "billing service", host: "studio", platform: "", agent_kind: "Codex",
+      model: "", status: "active" as const, capabilities: [], registered_at: NOW, last_seen_at: NOW, ttl_seconds: 60,
+    };
+    vi.spyOn(api, "listSessions").mockResolvedValue({
+      sessions: [app, { ...app, handle: "gone", status: "stale" }],
+    });
+    const replace = vi.spyOn(api, "replaceTelegramRoute").mockResolvedValue(FULL_STATUS);
+    const saved = (to: string, message_type: string) =>
+      waitFor(() =>
+        expect(replace).toHaveBeenLastCalledWith("hooked", "@opsroom", {
+          bot: "hooked",
+          chat: "@opsroom",
+          destination: { kind: "messenger", to, message_type, urgency: "normal" },
+        }),
+      );
+    const edit = async () => {
+      fireEvent.click((await screen.findByText("Event for automations")).closest("tr")!.querySelector("button")!);
+      fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "messenger" } });
+      await screen.findByRole("option", { name: "Codex · studio · billing service (k3v9)" });
+      expect(screen.queryByRole("option", { name: /gone/ })).toBeNull();
+    };
+
+    mount();
+    // The hub refuses "all" for anything but a message to a group.
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await saved("*", "broadcast");
+
+    await edit();
+    fireEvent.change(screen.getByLabelText("AI app"), { target: { value: "k3v9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await saved("k3v9", "inform");
   });
 
   it("routes a chat to a Claude Code session by its channel name", async () => {

@@ -39,6 +39,7 @@ import {
   LoadingState,
   NameInput,
   NumberInput,
+  wholeNumber,
   PageHeader,
   Segmented,
   SignInRequired,
@@ -523,6 +524,7 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
         <Button
+          disabled={action === "limit" && wholeNumber(perDay, 1, 1_000_000) === null}
           onClick={() =>
             void save([
               ...current,

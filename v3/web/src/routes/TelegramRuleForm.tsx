@@ -43,11 +43,14 @@ import { DEFAULT_CHANNEL } from "./telegramSessionNames";
 /** The routing wildcard: every chat the bot receives from, or every AI app. */
 const EVERY = "*";
 /** An example value for the form, not a word. */
-const APP_EXAMPLE = "codex";
+const APP_EXAMPLE = "abc123handle";
 /** The choice that opens the text field; no chat, app or session is called so. */
 const OTHER = " other";
 /** How many calls a rule makes to an external agent per hour unless told otherwise. */
 const DEFAULT_TARGET_CALLS = 20;
+/** Whether the hub looks for several AI apps with this instead of one: it
+ * takes that only as a message to a group. */
+const isGroup = (to: string) => to === EVERY || /^capability:/i.test(to);
 /** What the hub accepts as a chat: a numeric id or a public name. */
 const CHAT_RE = /^(-?[1-9]\d*|@[A-Za-z0-9_]{5,32})$/;
 
@@ -59,6 +62,12 @@ export interface RouteDraft {
   chat: string;
   destination: TelegramDestination;
   senders: number[];
+}
+
+/** An AI app as a person tells it from others; its handle alone is random. */
+function appLabel(app: SessionRecord): string {
+  const known = [app.agent_kind, app.host, app.scope].filter(Boolean).join(" · ");
+  return known ? `${known} (${app.handle})` : app.handle;
 }
 
 interface Option {
@@ -107,6 +116,7 @@ function KnownOrTyped({
   other,
   typedLabel,
   placeholder,
+  convert,
   problem,
   value,
   onValue,
@@ -119,6 +129,7 @@ function KnownOrTyped({
   other: string;
   typedLabel: string;
   placeholder: string;
+  convert?: (raw: string) => string;
   problem?: (value: string) => ReactNode;
   value: string;
   onValue: (value: string) => void;
@@ -155,7 +166,7 @@ function KnownOrTyped({
         <RestrictedInput
           label={typedLabel}
           placeholder={placeholder}
-          convert={(raw) => raw.replace(/\s+/g, "")}
+          convert={convert}
           problem={problem}
           value={value}
           onValue={onValue}
@@ -220,7 +231,9 @@ export function TelegramRuleForm({
   const [kind, setKind] = useState<TelegramDestinationKind>(start.kind);
   const [chosenAgents, setChosenAgents] = useState<string[]>(start.agents ?? []);
   const [to, setTo] = useState(start.to ?? EVERY);
-  const [messageType, setMessageType] = useState<TelegramMessageType>(start.message_type ?? "inform");
+  const [messageType, setMessageType] = useState<TelegramMessageType>(
+    isGroup(start.to ?? EVERY) ? "inform" : (start.message_type ?? "inform"),
+  );
   const [urgency, setUrgency] = useState<TelegramUrgency>(start.urgency ?? "normal");
   const [vault, setVault] = useState(start.vault ?? status.vaults[0] ?? "");
   const [eventLabel, setEventLabel] = useState(start.label ?? "");
@@ -285,12 +298,17 @@ export function TelegramRuleForm({
   const free = agents.filter((name) => !rows.includes(name));
   const vaults = vault && !status.vaults.includes(vault) ? [...status.vaults, vault] : status.vaults;
   const target = targets?.find((info) => info.target.name === targetName) ?? null;
+  const openApps = apps.filter((app) => app.status !== "stale");
+  const group = isGroup(to.trim());
+  // One app is never a group; a typed text may be one the hub searches with.
+  const oneApp = openApps.some((app) => app.handle === to);
+  const sentAs = group ? "broadcast" : oneApp && messageType === "broadcast" ? "inform" : messageType;
   const chatValid = chat === EVERY || CHAT_RE.test(chat);
 
   function destination(): TelegramDestination {
     switch (kind) {
       case "messenger":
-        return { kind, to, message_type: messageType, urgency };
+        return { kind, to: to.trim(), message_type: sentAs, urgency };
       case "inbox":
         return { kind, vault };
       case "agent":
@@ -309,7 +327,7 @@ export function TelegramRuleForm({
     // A rule made before this check keeps the chat it has.
     (chatValid || chat === draft.original?.chat) &&
     senderIds !== null &&
-    (kind !== "messenger" || to !== "") &&
+    (kind !== "messenger" || to.trim() !== "") &&
     (kind !== "inbox" || vault !== "") &&
     (kind !== "agent" || rows.length > 0) &&
     (kind !== "session" || (channel !== "" && profile !== "")) &&
@@ -353,6 +371,7 @@ export function TelegramRuleForm({
         other={t.otherChat}
         typedLabel={t.chatField}
         placeholder="-1001234567890"
+        convert={(raw) => raw.replace(/\s+/g, "")}
         problem={(value) => (CHAT_RE.test(value) ? undefined : t.chatInvalid)}
         value={chat}
         onValue={setChat}
@@ -487,7 +506,7 @@ export function TelegramRuleForm({
         <KnownOrTyped
           label={t.app}
           every={t.everyApp}
-          known={[...new Set(apps.map((app) => app.handle))].map((value) => ({ value, label: value }))}
+          known={openApps.map((app) => ({ value: app.handle, label: appLabel(app) }))}
           other={t.otherApp}
           typedLabel={t.appField}
           placeholder={APP_EXAMPLE}
@@ -529,17 +548,19 @@ export function TelegramRuleForm({
           ) : null}
           {kind === "messenger" ? (
             <>
-              <Choice
-                label={page.typeField}
-                value={messageType}
-                onValue={(value) => setMessageType(value as TelegramMessageType)}
-              >
-                <option value="inform">{page.typeInform}</option>
-                <option value="request">{page.typeRequest}</option>
-                <option value="question">{page.typeQuestion}</option>
-                <option value="handoff">{page.typeHandoff}</option>
-                <option value="broadcast">{page.typeBroadcast}</option>
-              </Choice>
+              {group ? null : (
+                <Choice
+                  label={page.typeField}
+                  value={sentAs}
+                  onValue={(value) => setMessageType(value as TelegramMessageType)}
+                >
+                  <option value="inform">{page.typeInform}</option>
+                  <option value="request">{page.typeRequest}</option>
+                  <option value="question">{page.typeQuestion}</option>
+                  <option value="handoff">{page.typeHandoff}</option>
+                  {oneApp ? null : <option value="broadcast">{page.typeBroadcast}</option>}
+                </Choice>
+              )}
               <Choice
                 label={page.priorityField}
                 value={urgency}

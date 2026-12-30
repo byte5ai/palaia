@@ -6,10 +6,10 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "f9a1cdb0bf"
+  decide-where-messages-go: "1d1aa4a11b"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "3b191a00ce"
+  talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
 palaia peut faire tourner tes bots Telegram. Un message que quelqu'un
@@ -90,7 +90,7 @@ Les identifiants de groupes et de canaux commencent par un signe moins
 toujours sur une règle pour « tous les chats ».
 
 **Seulement certaines personnes.** Une règle peut aussi nommer les
-personnes qu'elle accepte, sous **Seulement ces personnes**, par leur
+personnes qu'elle accepte, sous **Avancé › Seulement ces personnes**, par leur
 identifiant d'utilisateur Telegram (un nombre). Les messages de toute autre
 personne dans ce chat ne sont pas livrés ; *Messages récents* affiche leur
 identifiant, pour que tu puisses les ajouter s'ils doivent passer. Laisse
@@ -123,7 +123,8 @@ de Claude Code, qu'Anthropic présente encore comme un aperçu de recherche
 (research preview).
 
 1. **Achemine le chat.** Sur la page Telegram, donne une règle au chat et
-   choisis **Une session Claude Code**. Choisis le jeu d'outils dont la
+   choisis **Session Claude Code**. Une session déjà à l'écoute figure dans la
+   liste. Sinon, choisis le jeu d'outils dont la
    session reçoit les messages, et garde le nom de canal `claude-code` ou
    donne à chaque ordinateur son propre nom (par exemple `laptop`). Seule
    une session connectée avec une clé d'accès pour ce jeu d'outils les

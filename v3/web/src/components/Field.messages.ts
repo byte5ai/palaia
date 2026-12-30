@@ -3,8 +3,8 @@ import { defineMessages } from "../lib/i18n";
 export const fieldMessages = defineMessages("field", {
   en: {
     optional: "Optional",
-    between: (min: string, max: string) => `Enter a number from ${min} to ${max}.`,
-    atLeast: (min: string) => `Enter a number of ${min} or more.`,
+    between: (min: string, max: string) => `Enter a whole number from ${min} to ${max}.`,
+    atLeast: (min: string) => `Enter a whole number of ${min} or more.`,
     number: "Enter a number.",
     amount: "Enter an amount, for example 2.5.",
     webAddress: "Enter the full address, starting with https:// or http://.",
@@ -13,8 +13,8 @@ export const fieldMessages = defineMessages("field", {
   },
   de: {
     optional: "Optional",
-    between: (min: string, max: string) => `Gib eine Zahl von ${min} bis ${max} ein.`,
-    atLeast: (min: string) => `Gib eine Zahl ab ${min} ein.`,
+    between: (min: string, max: string) => `Gib eine ganze Zahl von ${min} bis ${max} ein.`,
+    atLeast: (min: string) => `Gib eine ganze Zahl ab ${min} ein.`,
     number: "Gib eine Zahl ein.",
     amount: "Gib einen Betrag ein, zum Beispiel 2,5.",
     webAddress: "Gib die vollständige Adresse ein, beginnend mit https:// oder http://.",
@@ -23,8 +23,8 @@ export const fieldMessages = defineMessages("field", {
   },
   es: {
     optional: "Opcional",
-    between: (min: string, max: string) => `Escribe un número de ${min} a ${max}.`,
-    atLeast: (min: string) => `Escribe un número a partir de ${min}.`,
+    between: (min: string, max: string) => `Escribe un número entero de ${min} a ${max}.`,
+    atLeast: (min: string) => `Escribe un número entero a partir de ${min}.`,
     number: "Escribe un número.",
     amount: "Escribe un importe, por ejemplo 2,5.",
     webAddress: "Escribe la dirección completa, empezando por https:// o http://.",
@@ -33,8 +33,8 @@ export const fieldMessages = defineMessages("field", {
   },
   fr: {
     optional: "Facultatif",
-    between: (min: string, max: string) => `Saisis un nombre de ${min} à ${max}.`,
-    atLeast: (min: string) => `Saisis un nombre à partir de ${min}.`,
+    between: (min: string, max: string) => `Saisis un nombre entier de ${min} à ${max}.`,
+    atLeast: (min: string) => `Saisis un nombre entier à partir de ${min}.`,
     number: "Saisis un nombre.",
     amount: "Saisis un montant, par exemple 2,5.",
     webAddress: "Saisis l'adresse complète, commençant par https:// ou http://.",
@@ -43,8 +43,8 @@ export const fieldMessages = defineMessages("field", {
   },
   it: {
     optional: "Facoltativo",
-    between: (min: string, max: string) => `Inserisci un numero da ${min} a ${max}.`,
-    atLeast: (min: string) => `Inserisci un numero da ${min} in su.`,
+    between: (min: string, max: string) => `Inserisci un numero intero da ${min} a ${max}.`,
+    atLeast: (min: string) => `Inserisci un numero intero da ${min} in su.`,
     number: "Inserisci un numero.",
     amount: "Inserisci un importo, per esempio 2,5.",
     webAddress: "Inserisci l'indirizzo completo, che inizia con https:// o http://.",

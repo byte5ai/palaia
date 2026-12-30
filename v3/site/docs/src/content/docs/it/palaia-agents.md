@@ -6,7 +6,7 @@ translated_from:
   _intro: "803b08c971"
   setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
-  talking-to-an-agent-in-telegram: "8df681141a"
+  talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
   runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
@@ -108,10 +108,10 @@ Un agente ha:
 
 ## Parlare con un agente su Telegram {#talking-to-an-agent-in-telegram}
 
-In **Impostazioni › Telegram**, aggiungi una regola per la chat con **Dove vanno i suoi
-messaggi: Un agente palaia** e il nome dell'agente. Un messaggio in quella chat avvia
+In **Impostazioni › Telegram**, aggiungi una regola e scegli la chat, **Agente di
+palaia** come **Destinatario** e l'agente. Un messaggio in quella chat avvia
 allora un'esecuzione, e l'agente risponde in quella chat. Più agenti possono condividere
-una chat: elencali tutti, e un messaggio indica a chi è rivolto con `@name` (per esempio
+una chat: aggiungili uno per uno con **Aggiungi un altro agente**, e un messaggio indica a chi è rivolto con `@name` (per esempio
 `@tender-watch is anything new?`).
 
 La stessa regola in `config.yaml`:
