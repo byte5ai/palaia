@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import PurePosixPath
 from typing import Any
@@ -339,6 +339,12 @@ def _cut_tokens(text: str) -> str:
     return re.sub(r"/(?:\s*/)+", "/", cleaned).rstrip(" /")
 
 
+def one_word_tags(tags: Iterable[str]) -> list[str]:
+    """``tags`` with hyphens for spaces, once each: ``#to read`` in a text
+    would be the tag ``to`` (issue #1342)."""
+    return list(dict.fromkeys("-".join(tag.split()) for tag in tags if tag.strip()))
+
+
 def build_item(
     source: str,
     *,
@@ -385,7 +391,8 @@ def build_item(
     of the item too (rc16 review, issue #880). ``sentence`` says the title is
     one, not a name (default: a capture's is), see :func:`address_title`.
 
-    The note's title is the source's, unchanged (:func:`source_title`).
+    The note's title is the source's, unchanged (:func:`source_title`). A tag
+    of several words becomes one word (:func:`one_word_tags`).
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
@@ -407,6 +414,7 @@ def build_item(
     if properties is not None:
         meta["properties_digest"] = properties_digest(properties)
 
+    tags = one_word_tags(tags)
     created = times.created if times is not None else None
     updated = times.updated if times is not None else None
 

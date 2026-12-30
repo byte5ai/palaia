@@ -50,6 +50,7 @@ from palaia_hub.importers.chat_memory import (
     parse_export,
     read_date,
 )
+from palaia_hub.importers.registry import ChatGptExportError
 from palaia_hub.vault import parse as vparse
 from palaia_hub.vault.engine import VaultEngine
 
@@ -515,6 +516,25 @@ async def test_the_same_block_again_creates_nothing(tmp_path: Path) -> None:
     assert (again.created_count, again.already_imported_count) == (0, 3)
     assert (later.created_count, later.already_imported_count) == (0, 3)
     assert engine.git.head() == head
+
+
+@pytest.mark.parametrize("source", ["auto", "chatgpt"])
+@pytest.mark.parametrize("chats", ["conversations.json", "conversations-000.json"])
+async def test_chatgpts_own_export_names_the_way_that_works(
+    tmp_path: Path, source: str, chats: str
+) -> None:
+    """Issue #1342. Too large to be read, the chats are named all the same."""
+    load = LoadResult(
+        items=[
+            SourceItem(path="export/chat.html", content=b"<html></html>"),
+            SourceItem(path="export/user.json", content=b"{}"),
+        ],
+        skipped=[SkippedItem(f"export/{chats}", "too large")],
+    )
+    service = _service(await _engine(tmp_path))
+    with pytest.raises(ChatGptExportError) as refused:
+        await service.preview(load, source=source, vault="work")
+    assert "choose ChatGPT, copy the question" in refused.value.text.render("en")
 
 
 async def test_as_note_files_memories_under_the_app_folder(tmp_path: Path) -> None:

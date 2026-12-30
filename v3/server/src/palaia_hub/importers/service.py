@@ -30,10 +30,13 @@ from .items import (
 )
 from .models import ImportOptions, ImportReport, SkippedItem
 from .registry import (
+    AUTO,
     AmbiguousSourceError,
     ArchiveInsideError,
+    ChatGptExportError,
     NoSourceDetectedError,
     UnknownSourceError,
+    is_chatgpt_export,
     left_out,
     resolve_source,
 )
@@ -168,6 +171,9 @@ class ImportService:
         before anything is written.
         """
         check_limits(load, self.limits)
+        named = [item.path for item in load.items] + [skip.source_path for skip in load.skipped]
+        if source in (AUTO, "chatgpt") and is_chatgpt_export(named):
+            raise ChatGptExportError
         # Detection reads the files (frontmatter, headings): CPU work that
         # stays off the event loop, like the mapping in the runner (#777).
         try:

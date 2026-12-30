@@ -186,7 +186,7 @@ def test_links_resolve_relative_encoded_and_by_id() -> None:
     assert lines[2] == f"[Gone](https://www.notion.so/Gone-{D}?pvs=21)"
     assert lines[3] == f"[Missing CSV](Home%20{C}.csv)"  # never resolves to the page itself
     assert lines[4] == "[Site](https://example.org/a.md)"
-    assert lines[5] == f"![image.png](Home%20{C}/image.png)"
+    assert lines[5] == "(attachment not imported: image.png)"
     assert lines[6] == f"`[Plan]({_enc(target_path)})`"
     assert plan.body.rstrip("\n") == f"Back to [[{home.permalink}|Home]]"
 
@@ -221,6 +221,18 @@ def _tasks_export(
         ),
         _item(f"Tasks {A}/Ship it {C}.md", "# Ship it\n\nNote: not a property."),
         *extra_rows,
+    ]
+
+
+def test_an_image_is_named_with_its_caption_and_one_on_the_web_stays() -> None:
+    web = "![Logo](https://example.com/logo.png)"
+    note = _notes(_item(f"Home {C}.md", f"# Home\n\n![Our plan](Home%20{C}/a%20b.png)\n\n{web}\n"))[
+        "Home"
+    ]
+    assert note.body.rstrip("\n").split("\n") == [
+        "Our plan (attachment not imported: a b.png)",
+        "",
+        web,
     ]
 
 

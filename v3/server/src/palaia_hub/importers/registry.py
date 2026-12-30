@@ -45,6 +45,9 @@ _T = define_messages(
             "tool and try again.",
             "zip_inside": "This file holds another zip next to other files, and palaia does "
             "not open that one. Unpack this file, then import each zip in it on its own.",
+            "chatgpt_export": "This is ChatGPT's own export, which palaia cannot read. Ask "
+            "ChatGPT instead: start a new import, choose ChatGPT, copy the question there, and "
+            "bring its answer to palaia.",
             "ambiguous": "This file could come from more than one tool. Choose the right one "
             "and try again.",
         },
@@ -54,6 +57,9 @@ _T = define_messages(
             "zip_inside": "In dieser Datei steckt neben anderen Dateien eine weitere Zip-Datei, "
             "die palaia nicht öffnet. Entpack diese Datei und importiere dann jede Zip-Datei "
             "darin einzeln.",
+            "chatgpt_export": "Das ist der eigene Export von ChatGPT, den palaia nicht lesen kann. "
+            "Frag stattdessen ChatGPT: starte einen neuen Import, wähl ChatGPT, kopier dort die "
+            "Frage und bring die Antwort zu palaia.",
             "ambiguous": "Diese Datei kann aus mehr als einem Tool stammen. Wähl das richtige "
             "aus und versuch es noch einmal.",
         },
@@ -62,6 +68,9 @@ _T = define_messages(
             "Elige la herramienta e inténtalo de nuevo.",
             "zip_inside": "Este archivo contiene otro zip junto a otros archivos, y palaia no "
             "lo abre. Descomprime este archivo e importa después cada zip por separado.",
+            "chatgpt_export": "Esta es la exportación propia de ChatGPT, que palaia no puede leer. "
+            "Pregunta a ChatGPT: inicia una nueva importación, elige ChatGPT, copia allí la "
+            "pregunta y trae la respuesta a palaia.",
             "ambiguous": "Este archivo puede proceder de más de una herramienta. Elige la "
             "correcta e inténtalo de nuevo.",
         },
@@ -70,6 +79,9 @@ _T = define_messages(
             "Choisis l'outil et réessaie.",
             "zip_inside": "Ce fichier contient un autre zip à côté d'autres fichiers, et "
             "palaia ne l'ouvre pas. Décompresse ce fichier, puis importe chaque zip séparément.",
+            "chatgpt_export": "C'est l'export propre à ChatGPT, que palaia ne peut pas lire. "
+            "Demande plutôt à ChatGPT : démarre un nouvel import, choisis ChatGPT, copies-y la "
+            "question et apporte la réponse à palaia.",
             "ambiguous": "Ce fichier peut venir de plusieurs outils. Choisis le bon et réessaie.",
         },
         "it": {
@@ -77,6 +89,9 @@ _T = define_messages(
             "questo file. Scegli lo strumento e riprova.",
             "zip_inside": "Questo file contiene un altro zip accanto ad altri file, e palaia "
             "non lo apre. Estrai questo file, poi importa ogni zip da solo.",
+            "chatgpt_export": "Questa è l'esportazione propria di ChatGPT, che palaia non può "
+            "leggere. Chiedi invece a ChatGPT: avvia una nuova importazione, scegli ChatGPT, "
+            "copia lì la domanda e porta la risposta in palaia.",
             "ambiguous": "Questo file può provenire da più strumenti. Scegli quello giusto e "
             "riprova.",
         },
@@ -212,6 +227,33 @@ class ArchiveInsideError(NoSourceDetectedError):
             "could not tell which tool these files come from, and a zip among them was "
             "not opened. Fix: unpack it, or import that zip on its own."
         )
+
+
+class ChatGptExportError(NoSourceDetectedError):
+    """The files are ChatGPT's own data export: it holds the chats, not the
+    memory, so what works is named instead (issue #1342)."""
+
+    text = _T.later("chatgpt_export")
+
+    def __init__(self) -> None:
+        super().__init__(
+            "this is ChatGPT's own data export, which palaia cannot read. Fix: ask ChatGPT "
+            "for its memory with the export prompt for source 'chatgpt', and import the answer."
+        )
+
+
+def is_chatgpt_export(paths: Iterable[str]) -> bool:
+    """Whether these are the files of ChatGPT's data export: ``chat.html``
+    beside ``conversations.json`` (a large one has ``conversations-000.json``…)."""
+    chats: set[str] = set()
+    pages: set[str] = set()
+    for path in paths:
+        folder, _, name = path.rpartition("/")
+        if name == "chat.html":
+            pages.add(folder)
+        elif re.fullmatch(r"conversations(?:-\d+)?\.json", name):
+            chats.add(folder)
+    return not chats.isdisjoint(pages)
 
 
 class AmbiguousSourceError(ValueError):
@@ -389,12 +431,14 @@ __all__ = [
     "SOURCE_MODULES",
     "AmbiguousSourceError",
     "ArchiveInsideError",
+    "ChatGptExportError",
     "ImportSource",
     "LoaderFilter",
     "NoSourceDetectedError",
     "UnknownSourceError",
     "detect_source",
     "get_source",
+    "is_chatgpt_export",
     "is_note_vault",
     "left_out",
     "resolve_source",

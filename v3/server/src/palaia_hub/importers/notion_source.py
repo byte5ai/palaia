@@ -444,7 +444,8 @@ class _ExportMapper:
             key=page.key,
             display_path=page.display_path,
             title=page.title,
-            body=body,
+            body=outside_code(body, lambda segment: _LINK_RE.sub(_image, segment)),
+            content=body,  # with its images: a new one is a change of the page
             options=self.options,
             tags=tags,
             frontmatter=frontmatter or None,
@@ -529,7 +530,7 @@ class _ExportMapper:
 
         def link(match: re.Match[str]) -> str:
             if match.group("bang"):
-                return match.group(0)  # an image: an attachment, kept as written
+                return match.group(0)  # an image: an attachment (:func:`_image`)
             text = match.group("text").strip()
             target = self._resolve(match.group("url"), folder)
             if target is None:
@@ -681,6 +682,18 @@ def _relation_type(key: str) -> str:
     if _BARE_TYPE_RE.match(bare):
         return bare
     return '"' + key.strip().replace('"', "'") + '"'
+
+
+def _image(match: re.Match[str]) -> str:
+    """An image the export holds beside the page, named instead of shown: it
+    is not imported, so its link would lead nowhere. Its caption stays."""
+    url = urlsplit(match.group("url"))
+    if not match.group("bang") or url.scheme or url.netloc:
+        return match.group(0)
+    name = unquote(url.path).rsplit("/", 1)[-1]
+    caption = match.group("text").strip()
+    line = f"(attachment not imported: {name})"
+    return line if caption in ("", name) else f"{caption} {line}"
 
 
 def _wikilink(permalink: str, text: str) -> str:
