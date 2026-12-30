@@ -1,10 +1,17 @@
 import { useState } from "react";
 
 import { Button, Dialog, LabeledInput, useToast } from "../../components";
-import { api, type NoteSummary, type VaultSummary } from "../../lib/api/client";
+import { api, type VaultSummary } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { notesMessages } from "./notes.messages";
+
+/** A note to act on: `ref` is its path or, when only one carries it, its
+ * permalink. */
+export interface ChosenNote {
+  ref: string;
+  title: string;
+}
 
 /** Runs the one action of a dialog: busy while it runs, its error in words. */
 function useAction() {
@@ -35,9 +42,10 @@ export function DeleteNotesDialog({
   onDone,
 }: {
   vaultKey: string;
-  notes: NoteSummary[];
+  notes: ChosenNote[];
   onClose: () => void;
-  onDone: () => void;
+  /** With the `ref` of each note that is gone now. */
+  onDone: (gone: ReadonlySet<string>) => void;
 }) {
   const t = useMessages(notesMessages);
   const locale = useLocale();
@@ -59,12 +67,17 @@ export function DeleteNotesDialog({
             loading={busy}
             onClick={() =>
               void run(async () => {
-                const { deleted } = await api.deleteNotes(
+                const { deleted, not_deleted: left } = await api.deleteNotes(
                   vaultKey,
-                  notes.map((note) => note.permalink),
+                  notes.map((note) => note.ref),
                 );
-                toast.show(t.deleted(deleted, locale));
-                onDone();
+                toast.show(
+                  left.length > 0
+                    ? t.deletedSome(deleted, left.length, locale)
+                    : t.deleted(deleted, locale),
+                  { durationMs: left.length > 0 ? 10000 : undefined },
+                );
+                onDone(new Set(notes.map((note) => note.ref).filter((ref) => !left.includes(ref))));
               })
             }
           >
@@ -86,7 +99,7 @@ export function MoveNotesDialog({
   onDone,
 }: {
   vaultKey: string;
-  notes: NoteSummary[];
+  notes: ChosenNote[];
   /** The folders there are, offered while typing. */
   folders: string[];
   onClose: () => void;
@@ -115,7 +128,7 @@ export function MoveNotesDialog({
               void run(async () => {
                 const result = await api.moveNotes(
                   vaultKey,
-                  notes.map((note) => note.permalink),
+                  notes.map((note) => note.ref),
                   folder.trim(),
                 );
                 toast.show(

@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -73,7 +74,7 @@ from .events import (
     NoteMoved,
 )
 from .gitlayer import DEFAULT_POLICY, GitPolicy, GitRepo, LockRecovery
-from .links import rewrite_targets
+from .links import iter_links, path_forms, rewrite_targets, split_path_target
 from .models import (
     ENGINE,
     HUMAN,
@@ -102,6 +103,9 @@ logger = logging.getLogger("palaia_hub.vault.engine")
 T = TypeVar("T")
 
 MEMORY_SCHEME = "memory://"
+
+#: ``{path of a linking note: {link target as written: path it leads to}}``.
+type _PathLinks = dict[str, dict[str, str]]
 
 #: Marks a ``.gitignore`` that already carries the editor-state rules below
 #: (issue #359). Once present, the file is the owner's: a rule they remove
@@ -830,15 +834,17 @@ class VaultEngine:
         return await asyncio.to_thread(self._read_note_sync, entry.path)
 
     def _read_note_sync(self, relative: str) -> Note:
+        return self._note_from_bytes(relative, self._read_note_bytes(relative))
+
+    def _read_note_bytes(self, relative: str) -> bytes:
         path = self._note_file(relative)
         try:
-            data = path.read_bytes()
+            return path.read_bytes()
         except FileNotFoundError as exc:
             raise NoteNotFoundError(
                 f"note {relative!r} vanished from {self.root}. Fix: run the doctor "
                 f"(engine.verify()) to reconcile the catalog with the files."
             ) from exc
-        return self._note_from_bytes(relative, data)
 
     def _note_from_bytes(self, relative: str, data: bytes) -> Note:
         try:
@@ -1551,11 +1557,15 @@ class VaultEngine:
                 f"cannot move {relative!r} to {destination!r}: a note already exists there. "
                 f"Fix: choose another path or delete the existing note first."
             )
+        # Read before the move: a file that is gone or cannot be read stays
+        # where it is, instead of ending up moved but not recorded.
+        note = self._note_from_bytes(destination, self._read_note_bytes(relative))
+        inbound: _PathLinks = {}
         if commit:
             self._sweep_external_edits()
+            inbound = self._path_links({relative})
         atomic_move(source, target)
         previous = self._catalog_drop(relative)
-        note = self._read_note_sync(destination)
         entry = _entry_from_note(note, target)
         if entry.permalink is None and previous is not None:
             entry = replace(entry, permalink=previous.permalink)
@@ -1570,8 +1580,11 @@ class VaultEngine:
         )
         if not commit:
             return WriteResult(note=note, commit=None, operation="move"), [event]
+        events, rewritten = self._follow_moves(inbound, {relative: destination}, [event])
+        if destination in rewritten:
+            note = self._read_note_sync(destination)
         sha = self._commit_changes(
-            [relative, destination],
+            [relative, destination, *rewritten],
             build_commit_message(
                 attribution,
                 summary or f"move {relative} -> {destination}",
@@ -1579,9 +1592,124 @@ class VaultEngine:
                 permalinks=[note.permalink] if note.permalink else [],
             ),
             attribution,
-            events=[event],
+            events=events,
         )
-        return WriteResult(note=note, commit=sha, operation="move"), [event]
+        return WriteResult(note=note, commit=sha, operation="move"), events
+
+    # ---------------------------------------------------- links that name a path
+
+    def _path_links(self, sources: Collection[str]) -> _PathLinks:
+        """The links in the vault that lead to one of ``sources`` and could do
+        so by its path (issue #1382): ``{path of the linking note: {link
+        target as written: the source it leads to}}``. Asked before a move.
+        """
+        forms = {form for source in sources for form in path_forms(source)}
+        entries, tables = self._entries, self._tables
+        meant: dict[str, str | None] = {}
+
+        def leads_to(target: str) -> str | None:
+            _, probe, _ = split_path_target(target)
+            if probe.lower() not in forms:
+                return None
+            if target not in meant:
+                meant[target] = self._note_meant(probe, tables, entries)
+            found = meant[target]
+            return found if found in sources else None
+
+        links: _PathLinks = {}
+        for path in list(entries):
+            if self._linked_part(path) is not None:
+                # A note behind a link is not vault content (issue #606).
+                continue
+            try:
+                raw = (self.root / path).read_bytes()
+            except OSError:
+                continue  # gone or not readable: nothing to rewrite there
+            if b"[[" not in raw:
+                continue
+            for link in iter_links(raw.decode("utf-8", errors="surrogateescape")):
+                source = leads_to(link.target)
+                if source is not None:
+                    links.setdefault(path, {})[link.target] = source
+        return links
+
+    @classmethod
+    def _note_meant(
+        cls, probe: str, tables: _Lookups, entries: Mapping[str, CatalogEntry]
+    ) -> str | None:
+        """The path a link target leads to, ``None`` for no or several notes.
+        Obsidian does not tell upper from lower case in a full path."""
+        try:
+            path = cls._resolve_in(probe, tables, entries)
+        except AmbiguousReferenceError:
+            return None
+        if path is not None:
+            return path
+        wanted = f"{probe}{NOTE_SUFFIX}".lower()
+        matches = [path for path in entries if path.lower() == wanted]
+        return matches[0] if len(matches) == 1 else None
+
+    def _follow_moves(
+        self, inbound: _PathLinks, moves: Mapping[str, str], events: Sequence[ChangeEvent]
+    ) -> tuple[list[ChangeEvent], list[str]]:
+        """Point the links found by :meth:`_path_links` to where the notes are
+        now. Returns the events of the whole move and the notes rewritten.
+
+        A link that still leads to its note, by title, permalink or alias, is
+        left as its author wrote it.
+        """
+        entries, tables = self._entries, self._tables
+        rewritten: dict[str, tuple[str, str]] = {}
+        for linking, targets in inbound.items():
+            path = moves.get(linking, linking)
+
+            def moved(target: str, targets: Mapping[str, str] = targets) -> str | None:
+                destination = moves.get(targets.get(target, ""))
+                if destination is None:
+                    return None
+                before, probe, after = split_path_target(target)
+                if self._note_meant(probe, tables, entries) == destination:
+                    return None
+                return f"{before}{destination.removesuffix(NOTE_SUFFIX)}{after}"
+
+            file_path = self.root / path
+            try:
+                raw = file_path.read_bytes()
+                # `surrogateescape`: every byte not rewritten stays as it is
+                # (issue #355).
+                text, count = rewrite_targets(raw.decode("utf-8", errors="surrogateescape"), moved)
+                if count == 0:
+                    continue
+                data = text.encode("utf-8", errors="surrogateescape")
+                atomic_write_bytes(file_path, data)
+                note = self._note_from_bytes(path, data)
+                known = entries.get(path)
+                self._catalog_put(_entry_from_note(note, file_path))
+            except OSError as exc:
+                logger.warning("links in %s could not follow a move: %s", path, exc)
+                continue
+            rewritten[path] = (known.checksum if known else "", note.checksum)
+        followed = [
+            replace(event, checksum=rewritten[event.path][1])
+            if isinstance(event, NoteMoved) and event.path in rewritten
+            else event
+            for event in events
+        ]
+        moved_to = set(moves.values())
+        actor = events[0].actor if events else None
+        for path, (previous, checksum) in rewritten.items():
+            if path not in moved_to:
+                followed.append(
+                    NoteModified(
+                        vault=self.name,
+                        path=path,
+                        permalink=entries[path].permalink,
+                        checksum=checksum,
+                        previous_checksum=previous or None,
+                        actor=actor,
+                    )
+                )
+        return followed, list(rewritten)
 
     async def move_notes(
         self, references: Sequence[str], folder: str, *, attribution: Attribution = ENGINE
@@ -1589,7 +1717,10 @@ class VaultEngine:
         """Move many notes into ``folder`` as one commit.
 
         Returns the new paths, and each reference that was not moved (not
-        there, or a file of that name is in the folder) with its error.
+        there, not readable, or a file of that name is in the folder) with
+        its error. One note's error never ends the run (issue #1348): what
+        was moved is committed and published. A reference that is a note's
+        path means that file, also when another one has the same address.
         """
         self._require_writable()
         folder = folder.strip("/")
@@ -1599,10 +1730,16 @@ class VaultEngine:
             moved: list[str] = []
             failed: list[tuple[str, VaultError]] = []
             events: list[ChangeEvent] = []
-            touched: list[str] = []
+            moves: dict[str, str] = {}
+            sources: dict[str, str] = {}
             for reference in references:
                 try:
-                    source = self.resolve(reference).path
+                    sources[reference] = self._path_of(reference)
+                except VaultError as exc:
+                    failed.append((reference, exc))
+            inbound = self._path_links(set(sources.values()))
+            for reference, source in sources.items():
+                try:
                     name = source.rsplit("/", 1)[-1]
                     result, note_events = self._move_note_sync(
                         source,
@@ -1611,19 +1748,21 @@ class VaultEngine:
                         None,
                         commit=False,
                     )
-                except VaultError as exc:
-                    failed.append((reference, exc))
+                except (VaultError, OSError) as exc:
+                    failed.append((reference, _as_vault_error(source, exc)))
+                    events += self._note_if_gone(source)
                     continue
                 assert result.note is not None
                 moved.append(result.note.path)
                 if note_events:
-                    touched += [source, result.note.path]
+                    moves[source] = result.note.path
                     events += note_events
-            if touched:
+            if moves:
+                events, rewritten = self._follow_moves(inbound, moves, events)
                 self._commit_changes(
-                    touched,
+                    [*moves, *moves.values(), *rewritten],
                     build_commit_message(
-                        attribution, f"move {len(events)} note(s)", operation="move"
+                        attribution, f"move {len(moves)} note(s)", operation="move"
                     ),
                     attribution,
                     events=events,
@@ -1678,20 +1817,35 @@ class VaultEngine:
 
     async def delete_notes(
         self, references: Sequence[str], *, attribution: Attribution = ENGINE
-    ) -> list[str]:
-        """Delete many notes as one commit; returns the paths removed. A note
-        that is already gone is passed over."""
+    ) -> tuple[list[str], list[tuple[str, VaultError]]]:
+        """Delete many notes as one commit.
+
+        Returns the paths removed, and each reference that could not be
+        deleted with its error. A note that is already gone is passed over.
+        References and errors work as for :meth:`move_notes`.
+        """
         self._require_writable()
 
-        def run() -> tuple[list[str], list[ChangeEvent]]:
+        def run() -> tuple[tuple[list[str], list[tuple[str, VaultError]]], list[ChangeEvent]]:
             self._sweep_external_edits()
             removed: list[str] = []
+            failed: list[tuple[str, VaultError]] = []
             events: list[ChangeEvent] = []
             for reference in references:
                 try:
-                    path = self.resolve(reference).path
-                    _, note_events = self._delete_note_sync(path, attribution, None, commit=False)
+                    path = self._path_of(reference)
                 except NoteNotFoundError:
+                    continue
+                except VaultError as exc:
+                    failed.append((reference, exc))
+                    continue
+                try:
+                    _, note_events = self._delete_note_sync(path, attribution, None, commit=False)
+                except (VaultError, OSError) as exc:
+                    if gone := self._note_if_gone(path):
+                        events += gone
+                    else:
+                        failed.append((reference, _as_vault_error(path, exc)))
                     continue
                 removed.append(path)
                 events += note_events
@@ -1704,9 +1858,31 @@ class VaultEngine:
                     attribution,
                     events=events,
                 )
-            return removed, events
+            return (removed, failed), events
 
         return await self._locked(run)
+
+    def _path_of(self, reference: str) -> str:
+        """The path of the note ``reference`` names. A path is taken as such
+        first: it is the one name two notes never share (issue #1349)."""
+        if reference in self._entries:
+            return reference
+        return self.resolve(reference).path
+
+    def _note_if_gone(self, path: str) -> list[ChangeEvent]:
+        """Forget the note at ``path`` if its file was deleted outside palaia:
+        the event tells the search index, which would keep showing it."""
+        if os.path.lexists(self.root / path):
+            return []
+        known = self._catalog_drop(path) or self.catalog.get(path)
+        return [
+            NoteDeleted(
+                vault=self.name,
+                path=path,
+                permalink=known.permalink if known else None,
+                external=True,
+            )
+        ]
 
     # ---------------------------------------------------------- identity rename
 
@@ -2183,6 +2359,12 @@ def resolve_among(
     if path is None and vault is not None and candidate.startswith(f"{vault}/"):
         path = VaultEngine._resolve_in(candidate[len(vault) + 1 :], tables, catalog)
     return path
+
+
+def _as_vault_error(path: str, exc: VaultError | OSError) -> VaultError:
+    if isinstance(exc, VaultError):
+        return exc
+    return VaultError(f"{path!r}: {exc.strerror or exc}")
 
 
 def _entry_from_note(note: Note, path: Path) -> CatalogEntry:

@@ -41,6 +41,7 @@ from typing import Any
 
 from palaia_hub.vault import IndexEntry, Note
 from palaia_hub.vault import permalink as pl
+from palaia_hub.vault.links import path_forms
 from palaia_hub.vault.parse import ParsedNote, parse_note
 
 from .db import IndexDatabase
@@ -89,8 +90,12 @@ def _permalink_for(note: Note, parsed: ParsedNote) -> str:
     return parsed.permalink or note.permalink or note.path.removesuffix(".md")
 
 
-def _resolution_keys(permalink: str, title: str, aliases: Sequence[str]) -> list[str]:
-    """Every lowercase string this note answers to (§3.2 resolution order)."""
+def _resolution_keys(permalink: str, title: str, aliases: Sequence[str], path: str) -> list[str]:
+    """Every lowercase string this note answers to (§3.2 resolution order).
+
+    Its path is one of them, whole and from any folder on: that is how
+    Obsidian links a note whose title is not unique (issue #1382).
+    """
     keys = {permalink.lower(), title.strip().lower(), pl.slugify(title)}
     for alias in aliases:
         alias = str(alias).strip()
@@ -100,6 +105,7 @@ def _resolution_keys(permalink: str, title: str, aliases: Sequence[str]) -> list
     # A permalink's last segment ("projects/api-gateway" -> "api-gateway") is
     # how a wikilink usually names it.
     keys.add(permalink.rsplit("/", 1)[-1].lower())
+    keys.update(path_forms(path))
     return sorted(key for key in keys if key)
 
 
@@ -191,7 +197,7 @@ class IndexWriter:
         """Handle a move.
 
         A move that changed nothing but the path (§3.1: the permalink stays)
-        is a two-column ``UPDATE`` — every other row references the note by
+        updates the path and the names the note answers to — every other row references the note by
         id, and re-chunking would have thrown the note's ready vectors away
         for the embed worker to recompute (issue #404). Anything else (the
         content changed too, or the permalink was path-derived) takes the
@@ -222,6 +228,18 @@ class IndexWriter:
             "UPDATE notes SET path = ?, folder = ? WHERE id = ?",
             (note.path, _folder_of(note.path), int(row["id"])),
         )
+        # Links by the old path lead nowhere now, links by the new one here.
+        aliases = list(note.aliases) or [
+            str(alias) for alias in parsed.frontmatter.get("aliases", []) or []
+        ]
+        keys = _resolution_keys(str(row["permalink"]), parsed.title, aliases, note.path)
+        conn.execute("DELETE FROM note_keys WHERE note_id = ?", (int(row["id"]),))
+        conn.executemany(
+            "INSERT INTO note_keys(note_id, key) VALUES (?, ?)",
+            [(int(row["id"]), key) for key in keys],
+        )
+        self._unresolve_target(str(row["permalink"]))
+        self._resolve_pending(str(row["permalink"]), keys)
         return True
 
     def sweep_orphan_vectors(self) -> int:
@@ -321,7 +339,7 @@ class IndexWriter:
                 conn.execute(f"DELETE FROM {table} WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM search_rows WHERE note_id = ?", (note_id,))
 
-        keys = _resolution_keys(permalink, parsed.title, aliases)
+        keys = _resolution_keys(permalink, parsed.title, aliases, note.path)
         conn.executemany(
             "INSERT INTO note_keys(note_id, key) VALUES (?, ?)",
             [(note_id, key) for key in keys],
@@ -438,7 +456,8 @@ class IndexWriter:
 
         Ambiguity is not an error here (that is the engine's resolver's job
         for user-facing lookups); the index picks the lowest permalink so a
-        rebuild reproduces byte-identical results.
+        rebuild reproduces byte-identical results. A note whose permalink is
+        the very target comes before one that only has such a path.
         """
         conn = self._db.conn
         for key in (target_key, target_slug):
@@ -446,8 +465,8 @@ class IndexWriter:
                 continue
             row = conn.execute(
                 "SELECT n.permalink FROM note_keys k JOIN notes n ON n.id = k.note_id "
-                "WHERE k.key = ? ORDER BY n.permalink, n.path LIMIT 1",
-                (key,),
+                "WHERE k.key = ? ORDER BY n.permalink = ? DESC, n.permalink, n.path LIMIT 1",
+                (key, key),
             ).fetchone()
             if row is not None:
                 return str(row["permalink"])

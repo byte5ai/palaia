@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "../../components";
-import type { NoteSummary } from "../../lib/api/client";
+import type { ListedNote } from "../../lib/api/client";
 import { exactTime, shortDateTime } from "../../lib/format";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../../shell/icons";
@@ -24,24 +24,28 @@ export function NoteList({
   folder,
   title,
   ranked = false,
+  byMeaning,
   writable,
   revision,
   onOpen,
   onMove,
   onDelete,
 }: {
-  notes: NoteSummary[];
+  notes: ListedNote[];
   /** The folder listed, left out of the folder shown under a title. */
   folder: string;
   title: string;
   /** The order given is the best one (a search), until a column is chosen. */
   ranked?: boolean;
+  /** The paths of the notes a search found only by their meaning: their row
+   * says so, as the words looked for are not in them. */
+  byMeaning?: ReadonlySet<string>;
   writable: boolean;
   /** Counts the changes made to the notes: a choice ends with each. */
   revision: number;
-  onOpen: (permalink: string) => void;
-  onMove: (notes: NoteSummary[]) => void;
-  onDelete: (notes: NoteSummary[]) => void;
+  onOpen: (note: ListedNote) => void;
+  onMove: (notes: ListedNote[]) => void;
+  onDelete: (notes: ListedNote[]) => void;
 }) {
   const t = useMessages(notesMessages);
   const locale = useLocale();
@@ -68,7 +72,7 @@ export function NoteList({
     );
     if (!sort) return kept;
     const names = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
-    const order = (a: NoteSummary, b: NoteSummary) =>
+    const order = (a: ListedNote, b: ListedNote) =>
       sort.by === "title"
         ? names.compare(a.title, b.title)
         : a.modified.localeCompare(b.modified) || names.compare(b.title, a.title);
@@ -76,25 +80,25 @@ export function NoteList({
   }, [notes, type, tag, sort, locale]);
 
   // What the filter hides, or is gone, is not acted on.
-  const selected = listed.filter((note) => chosen.has(note.permalink));
+  const selected = listed.filter((note) => chosen.has(note.path));
   const all = selected.length > 0 && selected.length === listed.length;
   const allBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (allBox.current) allBox.current.indeterminate = selected.length > 0 && !all;
   });
 
-  function choose(permalink: string, range: boolean) {
-    const from = listed.findIndex((note) => note.permalink === lastChosen.current);
-    const to = listed.findIndex((note) => note.permalink === permalink);
+  function choose(path: string, range: boolean) {
+    const from = listed.findIndex((note) => note.path === lastChosen.current);
+    const to = listed.findIndex((note) => note.path === path);
     const next = new Set(chosen);
-    const on = !next.has(permalink);
+    const on = !next.has(path);
     const rows =
       range && from >= 0 ? listed.slice(Math.min(from, to), Math.max(from, to) + 1) : [listed[to]];
     for (const note of rows) {
-      if (on) next.add(note.permalink);
-      else next.delete(note.permalink);
+      if (on) next.add(note.path);
+      else next.delete(note.path);
     }
-    lastChosen.current = permalink;
+    lastChosen.current = path;
     setChosen(next);
   }
 
@@ -184,7 +188,7 @@ export function NoteList({
                       aria-label={t.chooseAll}
                       checked={all}
                       onChange={() =>
-                        setChosen(all ? new Set() : new Set(listed.map((note) => note.permalink)))
+                        setChosen(all ? new Set() : new Set(listed.map((note) => note.path)))
                       }
                     />
                   </th>
@@ -195,25 +199,28 @@ export function NoteList({
             </thead>
             <tbody>
               {listed.slice(0, limit).map((note) => {
-                const where =
+                const place =
                   folder && note.folder.startsWith(`${folder}/`)
                     ? note.folder.slice(folder.length + 1)
                     : note.folder === folder
                       ? ""
                       : note.folder;
+                const where = [byMeaning?.has(note.path) ? t.byMeaning : "", place]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
                   <tr
-                    key={note.permalink}
-                    className={chosen.has(note.permalink) ? "table__row--selected" : undefined}
+                    key={note.path}
+                    className={chosen.has(note.path) ? "table__row--selected" : undefined}
                   >
                     {writable ? (
                       <td className="notelist__box">
                         <input
                           type="checkbox"
                           aria-label={t.choose(note.title)}
-                          checked={chosen.has(note.permalink)}
+                          checked={chosen.has(note.path)}
                           onChange={(event) =>
-                            choose(note.permalink, (event.nativeEvent as MouseEvent).shiftKey)
+                            choose(note.path, (event.nativeEvent as MouseEvent).shiftKey)
                           }
                         />
                       </td>
@@ -223,7 +230,7 @@ export function NoteList({
                         type="button"
                         className="notelist__open"
                         title={note.title}
-                        onClick={() => onOpen(note.permalink)}
+                        onClick={() => onOpen(note)}
                       >
                         {note.title}
                       </button>

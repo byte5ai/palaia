@@ -37,8 +37,8 @@ import type {
   CommitSummary,
   GatewayVaultIdentity,
   LocalGraph,
+  ListedNote,
   NoteRecord,
-  NoteSummary,
   SearchHit,
   VaultSummary,
 } from "../lib/api/client";
@@ -54,7 +54,12 @@ import { ChevronLeftIcon, SearchIcon, VaultsIcon } from "../shell/icons";
 import "./memories.css";
 import { type HistoryKind, explorerMessages } from "./Explorer.messages";
 import { FolderTree } from "./notes/FolderTree";
-import { DeleteNotesDialog, MoveNotesDialog, ResetMemoryDialog } from "./notes/NoteDialogs";
+import {
+  DeleteNotesDialog,
+  MoveNotesDialog,
+  ResetMemoryDialog,
+  type ChosenNote,
+} from "./notes/NoteDialogs";
 import { NoteList } from "./notes/NoteList";
 import { folderTree, INBOX, isIn } from "./notes/folders";
 import { notesMessages } from "./notes/notes.messages";
@@ -439,11 +444,11 @@ function VaultView({
   const t = useMessages(explorerMessages);
   const n = useMessages(notesMessages);
   const [creatingTemporary, setCreatingTemporary] = useState(false);
-  const [notes, setNotes] = useState<NoteSummary[] | null>(null);
+  const [notes, setNotes] = useState<ListedNote[] | null>(null);
   const [notesError, setNotesError] = useState<string | null>(null);
   const [notesAttempt, setNotesAttempt] = useState(0);
   const [action, setAction] = useState<
-    { kind: "move" | "delete"; notes: NoteSummary[] } | { kind: "reset" } | null
+    { kind: "move" | "delete"; notes: ChosenNote[] } | { kind: "reset" } | null
   >(null);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
@@ -543,9 +548,25 @@ function VaultView({
   const folder = notes?.some((item) => isIn(item.folder, wantedFolder)) ? wantedFolder : "";
   const listed = useMemo(() => {
     if (!searchResults) return (notes ?? []).filter((item) => isIn(item.folder, folder));
-    const known = new Map((notes ?? []).map((item) => [item.permalink, item]));
-    return searchResults.map((hit) => known.get(hit.permalink) ?? summaryOf(hit));
+    const known = new Map((notes ?? []).map((item) => [item.path, item]));
+    return searchResults.map((hit) => known.get(hit.path) ?? summaryOf(hit));
   }, [notes, searchResults, folder]);
+  const byMeaning = useMemo(
+    () =>
+      new Set(
+        (searchResults ?? [])
+          .filter((hit) => hit.matched.length > 0 && !hit.matched.includes("text"))
+          .map((hit) => hit.path),
+      ),
+    [searchResults],
+  );
+
+  /** A note's address: its permalink, or its path when another file carries
+   * the same permalink. */
+  function addressOf(note: ListedNote): string {
+    const same = (notes ?? []).filter((item) => item.permalink === note.permalink);
+    return same.length > 1 ? note.path : note.permalink;
+  }
 
   /** After notes were moved or deleted, or the memory was emptied. */
   function changed() {
@@ -736,11 +757,12 @@ function VaultView({
               folder={searchResults ? "" : folder}
               title={listTitle}
               ranked={searchResults !== null}
+              byMeaning={byMeaning}
               writable={writable}
               revision={notesAttempt}
-              onOpen={(permalink) => go({ folder, note: permalink })}
-              onMove={(chosen) => setAction({ kind: "move", notes: chosen })}
-              onDelete={(chosen) => setAction({ kind: "delete", notes: chosen })}
+              onOpen={(note) => go({ folder, note: addressOf(note) })}
+              onMove={(chosen) => setAction({ kind: "move", notes: chosen.map(asChosen) })}
+              onDelete={(chosen) => setAction({ kind: "delete", notes: chosen.map(asChosen) })}
             />
           )}
         </div>
@@ -753,8 +775,8 @@ function VaultView({
             writable={writable}
             onSelect={(permalink) => go({ folder, note: permalink })}
             onBack={() => go({ folder })}
-            onMove={(record) => setAction({ kind: "move", notes: [record] })}
-            onDelete={(record) => setAction({ kind: "delete", notes: [record] })}
+            onMove={({ title }) => setAction({ kind: "move", notes: [{ ref: selected, title }] })}
+            onDelete={({ title }) => setAction({ kind: "delete", notes: [{ ref: selected, title }] })}
           />
         ) : null}
       </section>
@@ -764,9 +786,11 @@ function VaultView({
           vaultKey={vaultKey}
           notes={action.notes}
           onClose={() => setAction(null)}
-          onDone={() => {
-            const gone = new Set(action.notes.map((item) => item.permalink));
-            setSearchResults((hits) => hits?.filter((hit) => !gone.has(hit.permalink)) ?? null);
+          onDone={(gone) => {
+            setSearchResults(
+              (hits) =>
+                hits?.filter((hit) => !gone.has(hit.path) && !gone.has(hit.permalink)) ?? null,
+            );
             // The address of a deleted note leads nowhere: leave it out of
             // the way back.
             if (selected && gone.has(selected)) go({ folder }, true);
@@ -780,7 +804,11 @@ function VaultView({
           notes={action.notes}
           folders={[...new Set((notes ?? []).map((item) => item.folder).filter(Boolean))].sort()}
           onClose={() => setAction(null)}
-          onDone={changed}
+          onDone={() => {
+            // An address that is a path does not follow the note.
+            if (notes?.some((item) => item.path === selected)) go({ folder }, true);
+            changed();
+          }}
         />
       ) : null}
       {action?.kind === "reset" && vault ? (
@@ -800,9 +828,15 @@ function VaultView({
   );
 }
 
+/** A row to act on. The path means this file alone. */
+function asChosen(note: ListedNote): ChosenNote {
+  return { ref: note.path, title: note.title };
+}
+
 /** A search hit the list of notes does not hold yet (saved a moment ago). */
-function summaryOf(hit: SearchHit): NoteSummary {
+function summaryOf(hit: SearchHit): ListedNote {
   return {
+    path: hit.path,
     permalink: hit.permalink,
     title: hit.title,
     type: "",

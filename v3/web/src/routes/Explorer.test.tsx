@@ -3,7 +3,7 @@ import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
-import type { NoteSummary, TokenInfo, VaultSummary } from "../lib/api/client";
+import type { ListedNote, TokenInfo, VaultSummary } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { Explorer } from "./Explorer";
 
@@ -25,8 +25,9 @@ const A_TOKEN: TokenInfo = {
   last_used_at: null,
 };
 
-function note(permalink: string, title: string, folder: string): NoteSummary {
+function note(permalink: string, title: string, folder: string): ListedNote {
   return {
+    path: `${permalink}.md`,
     permalink,
     title,
     type: "note",
@@ -48,7 +49,7 @@ function mount() {
   );
 }
 
-function stubVault(vault: VaultSummary = WORK, notes: NoteSummary[] = [note("projects/api", "API Gateway", "projects")]) {
+function stubVault(vault: VaultSummary = WORK, notes: ListedNote[] = [note("projects/api", "API Gateway", "projects")]) {
   vi.spyOn(api, "listVaults").mockResolvedValue([vault]);
   vi.spyOn(api, "listNotes").mockResolvedValue(notes);
   vi.spyOn(api, "listTokens").mockResolvedValue([A_TOKEN]);
@@ -440,7 +441,7 @@ describe("managing the notes of a large memory", () => {
 
   it("deletes every chosen note of the folder after a confirmation, also those not drawn yet", async () => {
     stubVault(WORK, NOTES);
-    const remove = vi.spyOn(api, "deleteNotes").mockResolvedValue({ deleted: 120 });
+    const remove = vi.spyOn(api, "deleteNotes").mockResolvedValue({ deleted: 120, not_deleted: [] });
     mount();
     const folders = await screen.findByRole("navigation", { name: "Folders" });
     fireEvent.click(await within(folders).findByRole("button", { name: /^log/ }));
@@ -474,6 +475,43 @@ describe("managing the notes of a large memory", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(move).toHaveBeenCalledWith("work", ["test"], "archive/2026"));
     expect(await screen.findByText("Note moved.")).toBeInTheDocument();
+  });
+
+  it("two files with the same address are chosen, opened and deleted one by one", async () => {
+    const copy = { ...note("plan", "Plan (copy)", ""), path: "plan copy.md" };
+    stubVault(WORK, [note("plan", "Plan", ""), copy]);
+    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
+    vi.spyOn(api, "noteHistory").mockResolvedValue([]);
+    const read = vi.spyOn(api, "readNote").mockResolvedValue({ ...copy, body: "Copied.", created: "" });
+    const remove = vi
+      .spyOn(api, "deleteNotes")
+      .mockResolvedValue({ deleted: 0, not_deleted: ["plan copy.md"] });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Plan (copy)" }));
+    await waitFor(() => expect(read).toHaveBeenCalledWith("work", "plan copy.md"));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to the list" }));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Plan (copy)" }));
+    expect(screen.getByRole("checkbox", { name: "Select Plan" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete “Plan (copy)”?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("work", ["plan copy.md"]));
+    expect(await screen.findByText("0 deleted, 1 not: the file cannot be deleted.")).toBeInTheDocument();
+  });
+
+  it("a hit found only by its meaning says so", async () => {
+    stubVault(WORK, NOTES);
+    const hit = { snippet: "", score: 1 };
+    vi.spyOn(api, "search").mockResolvedValue([
+      { ...hit, permalink: "test", path: "test.md", title: "Test note", matched: ["text", "meaning"] },
+      { ...hit, permalink: "imported/app/plan", path: "imported/app/plan.md", title: "Plan", matched: ["meaning"] },
+    ]);
+    mount();
+    fireEvent.change(await screen.findByLabelText("Search this memory"), { target: { value: "test" } });
+    expect(await screen.findByText("Similar in meaning · imported/app")).toBeInTheDocument();
+    expect(titles()).toEqual(["Test note", "Plan"]);
+    expect(screen.getAllByText(/Similar in meaning/)).toHaveLength(1);
   });
 
   it("empties the memory only once its name is typed", async () => {
