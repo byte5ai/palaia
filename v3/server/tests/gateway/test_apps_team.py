@@ -57,7 +57,7 @@ async def test_collect_team_monitor_reports_sessions_and_flows() -> None:
 
 
 @pytest.mark.anyio
-async def test_session_monitor_tool_carries_the_ui_resource_and_send_tool() -> None:
+async def test_session_monitor_tool_carries_the_ui_resource() -> None:
     deps = _deps(dashboard_url="https://hub.example.com")
     await deps.directory_service.register(scope="reviewing billing")
     server = build_team_server(deps)
@@ -76,7 +76,6 @@ async def test_session_monitor_tool_carries_the_ui_resource_and_send_tool() -> N
     assert {str(r.uri) for r in resources} == {"ui://palaia/team.html"}
     payload = result.structured_content
     assert len(payload["sessions"]) == 1
-    assert payload["send_tool"] == "messenger_send"
     assert payload["dashboard_url"] == "https://hub.example.com"
     # Plain-text fallback (deliverable #3): a compact directory listing.
     assert "1 agent(s) registered" in result.content[0].text
@@ -84,7 +83,7 @@ async def test_session_monitor_tool_carries_the_ui_resource_and_send_tool() -> N
 
 @pytest.mark.anyio
 async def test_messenger_send_on_the_team_server_actually_delivers() -> None:
-    """The compose form's own tool, proven end to end: sending here lands
+    """The team path carries the send tool too: sending here lands
     in the real recipient's inbox — same as sending on ``/mcp/messenger``
     directly, because it is the same tool (see the module docstring)."""
     deps = _deps()
@@ -112,13 +111,11 @@ async def test_messenger_send_on_the_team_server_actually_delivers() -> None:
 def test_the_page_never_calls_a_server_tool_to_end_or_deregister() -> None:
     """The SPEC-304 rule this SPEC inherits: destructive owner controls
     (ending a conversation, deregistering) stay dashboard-only — this
-    page's own script never names either action as a tool call, only a
-    plain deep link out (the same ``target="_blank"`` anchor pattern
-    ``test_apps_market.py`` asserts for its own "Install" control)."""
+    page's own script calls no tool at all, it only links out."""
     for forbidden in ("directory_deregister", "end_conversation", "/end"):
         assert forbidden not in _SCRIPT_JS
-    assert 'target="_blank"' in _SCRIPT_JS
-    assert "manageHref" in _SCRIPT_JS
+    assert "ui.call(" not in _SCRIPT_JS
+    assert 'ui.link(t("manage")' in _SCRIPT_JS
 
 
 def test_team_mount_present_only_with_both_services() -> None:

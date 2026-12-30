@@ -32,9 +32,8 @@ _T = define_messages(
             "already_registered": "vault {name!r} is already registered at {path}. "
             "Fix: pick another name, or unregister the existing entry first.",
             "unknown_vault_known": "no vault named {name!r} is registered (known vaults: {known}). "
-            "Fix: register it with the registry's create()/register().",
-            "unknown_vault": "no vault named {name!r} is registered. "
-            "Fix: check the name with names().",
+            "Fix: use one of the known names, or create the vault first.",
+            "unknown_vault": "no vault named {name!r} is registered. Fix: check the name.",
             "expire_needs_ephemeral": "only an ephemeral vault can expire. "
             "Fix: pass ephemeral=True, or drop expires.",
             "empty_path": "empty path. Fix: pass a vault-relative path like 'projects/api.md'.",
@@ -57,9 +56,9 @@ _T = define_messages(
             "directory_missing": "directory {relative!r} does not exist in vault {name!r}. "
             "Fix: check the path, or create a note in it (parents are created).",
             "edit_missing": "note {relative!r} does not exist, so it cannot be edited. "
-            "Fix: use write_note() to create it.",
+            "Fix: write it as a new note.",
             "delete_missing": "note {relative!r} does not exist in vault {name!r}. "
-            "Fix: nothing to delete — refresh the catalog with engine.refresh().",
+            "Fix: there is nothing to delete.",
         },
         "de": {
             "being_created": "Das Gedächtnis {name!r} oder sein Ordner {path} wird gerade "
@@ -78,10 +77,10 @@ _T = define_messages(
             "Lösung: wähle einen anderen Namen oder hebe zuerst die bestehende "
             "Registrierung auf.",
             "unknown_vault_known": "Es ist kein Gedächtnis namens {name!r} registriert "
-            "(bekannte Gedächtnisse: {known}). Lösung: lege es mit create()/register() "
-            "der Registry an.",
+            "(bekannte Gedächtnisse: {known}). Lösung: nimm einen der bekannten Namen "
+            "oder lege das Gedächtnis zuerst an.",
             "unknown_vault": "Es ist kein Gedächtnis namens {name!r} registriert. "
-            "Lösung: prüfe den Namen mit names().",
+            "Lösung: prüfe den Namen.",
             "expire_needs_ephemeral": "Nur ein flüchtiges Gedächtnis kann ablaufen. "
             "Lösung: übergib ephemeral=True oder lass expires weg.",
             "empty_path": "Der Pfad ist leer. Lösung: gib einen Pfad relativ zum Gedächtnis "
@@ -108,9 +107,9 @@ _T = define_messages(
             "nicht. Lösung: prüfe den Pfad oder lege darin eine Notiz an (übergeordnete "
             "Ordner entstehen mit).",
             "edit_missing": "Die Notiz {relative!r} gibt es nicht, deshalb lässt sie sich nicht "
-            "bearbeiten. Lösung: leg sie mit write_note() neu an.",
+            "bearbeiten. Lösung: leg sie als neue Notiz an.",
             "delete_missing": "Die Notiz {relative!r} gibt es im Gedächtnis {name!r} nicht. "
-            "Lösung: es gibt nichts zu löschen — lade den Katalog mit engine.refresh() neu.",
+            "Lösung: es gibt nichts zu löschen.",
         },
         "es": {
             "being_created": "Otra solicitud está creando ahora mismo la memoria {name!r} o "
@@ -128,10 +127,10 @@ _T = define_messages(
             "already_registered": "La memoria {name!r} ya está registrada en {path}. "
             "Solución: elige otro nombre o quita antes el registro existente.",
             "unknown_vault_known": "No hay ninguna memoria llamada {name!r} registrada "
-            "(memorias conocidas: {known}). Solución: regístrala con create()/register() "
-            "del registro.",
+            "(memorias conocidas: {known}). Solución: usa uno de los nombres "
+            "conocidos o crea antes la memoria.",
             "unknown_vault": "No hay ninguna memoria llamada {name!r} registrada. "
-            "Solución: comprueba el nombre con names().",
+            "Solución: comprueba el nombre.",
             "expire_needs_ephemeral": "Solo una memoria efímera puede caducar. "
             "Solución: pasa ephemeral=True o quita expires.",
             "empty_path": "La ruta está vacía. Solución: indica una ruta relativa a la memoria, "
@@ -158,10 +157,9 @@ _T = define_messages(
             "Solución: comprueba la ruta o crea una nota en él (las carpetas superiores se "
             "crean solas).",
             "edit_missing": "La nota {relative!r} no existe, así que no se puede editar. "
-            "Solución: créala con write_note().",
+            "Solución: créala como nota nueva.",
             "delete_missing": "La nota {relative!r} no existe en la memoria {name!r}. "
-            "Solución: no hay nada que borrar — vuelve a cargar el catálogo con "
-            "engine.refresh().",
+            "Solución: no hay nada que borrar.",
         },
         "fr": {
             "being_created": "Une autre demande est en train de créer la mémoire {name!r} ou "
@@ -179,10 +177,10 @@ _T = define_messages(
             "already_registered": "La mémoire {name!r} est déjà enregistrée dans {path}. "
             "Solution : choisis un autre nom ou supprime d'abord l'enregistrement existant.",
             "unknown_vault_known": "Aucune mémoire nommée {name!r} n'est enregistrée "
-            "(mémoires connues : {known}). Solution : enregistre-la avec create()/register() "
-            "du registre.",
+            "(mémoires connues : {known}). Solution : utilise un des noms connus "
+            "ou crée d'abord la mémoire.",
             "unknown_vault": "Aucune mémoire nommée {name!r} n'est enregistrée. "
-            "Solution : vérifie le nom avec names().",
+            "Solution : vérifie le nom.",
             "expire_needs_ephemeral": "Seule une mémoire éphémère peut expirer. "
             "Solution : passe ephemeral=True ou retire expires.",
             "empty_path": "Le chemin est vide. Solution : indique un chemin relatif à la "
@@ -209,10 +207,9 @@ _T = define_messages(
             "{name!r}. Solution : vérifie le chemin ou crée une note dedans (les dossiers "
             "parents sont créés).",
             "edit_missing": "La note {relative!r} n'existe pas, elle ne peut donc pas être "
-            "modifiée. Solution : crée-la avec write_note().",
+            "modifiée. Solution : crée-la comme nouvelle note.",
             "delete_missing": "La note {relative!r} n'existe pas dans la mémoire {name!r}. "
-            "Solution : il n'y a rien à supprimer — recharge le catalogue avec "
-            "engine.refresh().",
+            "Solution : il n'y a rien à supprimer.",
         },
         "it": {
             "being_created": "Un'altra richiesta sta creando proprio ora la memoria {name!r} "
@@ -230,10 +227,10 @@ _T = define_messages(
             "already_registered": "La memoria {name!r} è già registrata in {path}. "
             "Soluzione: scegli un altro nome o rimuovi prima la registrazione esistente.",
             "unknown_vault_known": "Nessuna memoria di nome {name!r} è registrata "
-            "(memorie note: {known}). Soluzione: registrala con create()/register() del "
-            "registro.",
+            "(memorie note: {known}). Soluzione: usa uno dei nomi noti "
+            "o crea prima la memoria.",
             "unknown_vault": "Nessuna memoria di nome {name!r} è registrata. "
-            "Soluzione: controlla il nome con names().",
+            "Soluzione: controlla il nome.",
             "expire_needs_ephemeral": "Solo una memoria effimera può scadere. "
             "Soluzione: passa ephemeral=True oppure togli expires.",
             "empty_path": "Il percorso è vuoto. Soluzione: indica un percorso relativo alla "
@@ -260,10 +257,9 @@ _T = define_messages(
             "Soluzione: controlla il percorso o crea una nota al suo interno (le cartelle "
             "superiori vengono create).",
             "edit_missing": "La nota {relative!r} non esiste, quindi non si può modificare. "
-            "Soluzione: creala con write_note().",
+            "Soluzione: creala come nuova nota.",
             "delete_missing": "La nota {relative!r} non esiste nella memoria {name!r}. "
-            "Soluzione: non c'è nulla da eliminare — ricarica il catalogo con "
-            "engine.refresh().",
+            "Soluzione: non c'è nulla da eliminare.",
         },
     },
 )

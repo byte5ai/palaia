@@ -39,6 +39,7 @@ from starlette.types import ASGIApp
 from ..auth.enforcement import missing_stash_scope_error
 from ..stash.models import StashError
 from ..stash.service import StashService
+from .apps.shell import PANEL_PAGE
 from .apps.stash_browser_app import (
     RESOURCE_URI as STASH_BROWSER_URI,
 )
@@ -249,7 +250,7 @@ def build_stash_server(service: StashService, *, auth: AuthProvider | None = Non
         result = await collect_stash_browse(service, namespace)
         return ToolResult(content=stash_browse_summary(result), structured_content=result)
 
-    @server.resource(STASH_BROWSER_URI, name="stash_browser_app")
+    @server.resource(STASH_BROWSER_URI, name="stash_browser_app", app=PANEL_PAGE)
     def _stash_browser_resource() -> str:
         return render_stash_browser_html()
 

@@ -1,28 +1,27 @@
 """The shared MCP App shell: one self-contained HTML page builder.
 
-SPEC-208 deliverable #1. Every app this package serves (hub status, recall
-explorer, review queue) is rendered by :func:`render_app_page`, which
-produces one complete, self-contained ``<!doctype html>`` document:
+SPEC-208 deliverable #1. Every app this package serves is rendered by
+:func:`render_app_page`, which produces one complete, self-contained
+``<!doctype html>`` document. A panel is one quiet part of somebody else's
+chat (``v3/docs/design/system.md`` §8), so the shell decides, once for all of
+them:
 
-- **The design system's tokens** (:data:`COLORS`, from
-  ``v3/design/tokens.json``, the one source the dashboard and the docs site
-  are generated from — ``server/tests/gateway/test_apps_shell.py`` keeps the
-  values equal) plus a small set of components (card, status pill, button,
-  list row, input) these compact panels actually use. An MCP App is one
-  panel inside a chat, not a whole application with a sidebar.
-- **One self-hosted font file** (:func:`_fonts_css`), Inter, embedded
-  as a ``data:`` URI from the same WOFF2 file the dashboard self-hosts
-  (``v3/web/src/assets/fonts``, vendored into this package under
-  ``vendor/fonts`` so the server wheel does not depend on the ``web/``
-  package at runtime). Only the upright latin cut: these are compact UI
-  panels; code and numbers use the system's monospace font.
-- **The vendored MCP Apps view SDK** (:data:`_APP_BRIDGE_JS`, from
-  ``vendor/mcp_app_bridge.js`` — see that file's own header for provenance),
-  giving every page's own script a plain ``window.McpAppLib.{App,
-  PostMessageTransport}`` to build on, with no CDN, import map, or bare
-  ES-module specifier — the iframe CSP MCP Apps runs under blocks all of
-  those (SPEC-208 deliverable #1: "self-contained per the MCP Apps
-  extension ... fonts bundled").
+- **It looks like the chat it is in.** No background, frame or shadow of its
+  own; text, dividers and typeface come from the host's style variables, and
+  the light or dark theme from the host too. Where a host sends none,
+  the design system's tokens apply (:data:`COLORS`, from
+  ``v3/design/tokens.json`` — ``server/tests/gateway/test_apps_shell.py``
+  keeps the values equal). Status colours and the one filled button are
+  always palaia's.
+- **It speaks the chat's language**: :data:`PANEL_LOCALES`, picked from the
+  host's ``locale``, English otherwise.
+- **It says nothing until it has something to say**: the page is empty until
+  the result arrives, and a failed call is one plain line.
+- **The vendored MCP Apps view SDK** (``vendor/mcp_app_bridge.js`` — see that
+  file's own header for provenance), and on top of it ``window.palaiaPanel``
+  (``panel.js``): the few building blocks every panel uses. A panel builds
+  its page from elements, never from HTML strings, so no text from a note,
+  an add-on or another agent can become markup.
 
 Zero external network reference of any kind appears anywhere in the
 produced page: no ``<script src=`` / ``<link href=`` / ``@import url(`` /
@@ -36,13 +35,23 @@ live resource).
 
 from __future__ import annotations
 
-import base64
 import html
+import json
 from functools import lru_cache
 from pathlib import Path
 
-_VENDOR_DIR = Path(__file__).resolve().parent / "vendor"
-_FONTS_DIR = _VENDOR_DIR / "fonts"
+from fastmcp.apps import AppConfig
+
+from ...i18n import DEFAULT_LOCALE, LOCALES, Messages, define_messages
+
+_APPS_DIR = Path(__file__).resolve().parent
+_VENDOR_DIR = _APPS_DIR / "vendor"
+
+#: How every panel's page is registered: the host draws no frame around it.
+PANEL_PAGE = AppConfig(prefers_border=False)
+
+#: The languages a panel speaks.
+PANEL_LOCALES = LOCALES
 
 
 @lru_cache(maxsize=1)
@@ -51,31 +60,52 @@ def _app_bridge_js() -> str:
 
 
 @lru_cache(maxsize=1)
-def _font_data_uri(filename: str) -> str:
-    raw = (_FONTS_DIR / filename).read_bytes()
-    encoded = base64.b64encode(raw).decode("ascii")
-    return f"data:font/woff2;base64,{encoded}"
+def _panel_js() -> str:
+    return (_APPS_DIR / "panel.js").read_text(encoding="utf-8")
 
 
-@lru_cache(maxsize=1)
-def _fonts_css() -> str:
-    inter = _font_data_uri("inter-normal-latin.woff2")
-    return f"""
-@font-face {{
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('{inter}') format('woff2');
-}}
-"""
+#: The words every panel may need. A text with a count comes as ``…_one`` and
+#: ``…_other``; the page picks by the language's own plural rule.
+_SHARED = define_messages(
+    "app_panels",
+    {
+        "en": {
+            "failed": "palaia couldn't load this.",
+            "action_failed": "That didn't work: {reason}",
+            "show_all": "Show all {count}",
+            "never": "not used yet",
+        },
+        "de": {
+            "failed": "palaia konnte das nicht laden.",
+            "action_failed": "Das hat nicht geklappt: {reason}",
+            "show_all": "Alle {count} anzeigen",
+            "never": "noch nicht genutzt",
+        },
+        "es": {
+            "failed": "palaia no pudo cargar esto.",
+            "action_failed": "No funcionó: {reason}",
+            "show_all": "Mostrar las {count}",
+            "never": "sin usar todavía",
+        },
+        "fr": {
+            "failed": "palaia n'a pas pu charger ceci.",
+            "action_failed": "Ça n'a pas marché : {reason}",
+            "show_all": "Tout afficher ({count})",
+            "never": "pas encore utilisée",
+        },
+        "it": {
+            "failed": "palaia non è riuscito a caricarlo.",
+            "action_failed": "Non ha funzionato: {reason}",
+            "show_all": "Mostra tutto ({count})",
+            "never": "non ancora usata",
+        },
+    },
+)
 
 
 #: The design system's colours, ``name: (light, dark)`` — the same values
 #: as ``v3/design/tokens.json`` (a test keeps them equal).
 COLORS: dict[str, tuple[str, str]] = {
-    "canvas": ("#F4F6FA", "#060A12"),
-    "surface": ("#FFFFFF", "#0D1320"),
     "surface-muted": ("#EEF1F6", "#141B2B"),
     "border": ("#E2E6EE", "#222A3A"),
     "border-control": ("#808B9B", "#6F7B8C"),
@@ -87,12 +117,8 @@ COLORS: dict[str, tuple[str, str]] = {
     "on-action": ("#FFFFFF", "#060A12"),
     "focus": ("#0369A1", "#48E3FF"),
     "ok": ("#157A3A", "#4ADE80"),
-    "ok-bg": ("#E8F2EB", "#0F2C26"),
     "warn": ("#8A5A0A", "#FACC15"),
-    "warn-bg": ("#F3EEE6", "#2A2814"),
     "error": ("#B91C1C", "#F87171"),
-    "error-bg": ("#F8E8E8", "#2E1722"),
-    "neutral-bg": ("#EDEEEF", "#1C2435"),
 }
 
 
@@ -100,96 +126,98 @@ def _color_vars(index: int) -> str:
     return "".join(f"--{name}:{values[index]};" for name, values in COLORS.items())
 
 
-_LIGHT = _color_vars(0) + "--shadow-card:0 1px 2px rgba(15,21,32,.06);"
-_DARK = _color_vars(1) + "--shadow-card:none;"
+#: What the host may set itself (the MCP Apps style variables): the
+#: structure of a panel. The status colours and the filled button stay
+#: palaia's, whose contrast is checked.
+HOST_VARIABLES: dict[str, str] = {
+    "text": "--color-text-primary",
+    "text-2": "--color-text-secondary",
+    "text-3": "--color-text-tertiary",
+    "border": "--color-border-tertiary",
+    "surface-muted": "--color-background-secondary",
+}
+
+_HOST = "".join(f"--p-{name}:var({host},var(--{name}));" for name, host in HOST_VARIABLES.items())
 
 #: Light tokens on bare ``:root``; dark tokens both under
 #: ``prefers-color-scheme: dark`` (no explicit host choice) and under
-#: ``:root[data-theme="dark"]`` (an explicit host choice wins), the
-#: theme-aware pattern every self-contained page in this codebase follows.
+#: ``:root[data-theme="dark"]`` (the host's choice, set by ``panel.js``, wins).
 APP_CSS = (
     ":root{color-scheme:light dark;"
-    "--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;"
-    "--radius-sm:8px;--radius-md:10px;--radius-pill:999px;"
-    "--font-sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;"
-    "--font-mono:ui-monospace,'SF Mono','Cascadia Code',Menlo,Consolas,monospace;"
-    + _LIGHT
+    "--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;"
+    "--radius-xs:4px;--radius-sm:8px;"
+    "--control-height-sm:28px;--touch-target:44px;"
+    "--font:var(--font-sans,Inter,system-ui,-apple-system,'Segoe UI',sans-serif);"
+    + _color_vars(0)
+    + _HOST
     + "}\n"
     + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){'
-    + _DARK
+    + _color_vars(1)
     + "}}\n"
     + ':root[data-theme="dark"]{'
-    + _DARK
+    + _color_vars(1)
     + "}\n"
     + """
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{
-  background:var(--canvas);color:var(--text);
-  font-family:var(--font-sans);font-size:14px;line-height:20px;
-  padding:var(--space-4);
-}
-h1,h2,h3,p{margin:0}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.t-mono{font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums}
-.t-muted{color:var(--text-2)}
-.t-subtle{color:var(--text-3)}
-.t-sm{font-size:13px;line-height:20px}
-.t-xs{font-size:12px;line-height:16px}
-.t-over{font-size:12px;line-height:16px;font-weight:600;color:var(--text-3)}
-.stack{display:flex;flex-direction:column;gap:var(--space-4)}
-.stack--2{display:flex;flex-direction:column;gap:var(--space-2)}
-.row{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
-.row--between{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
+html,body{margin:0;padding:0;background:transparent}
+body{color:var(--p-text);font-family:var(--font);font-size:14px;line-height:20px;
+  overflow-wrap:anywhere}
+p,ul{margin:0;padding:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-xs)}
 
-.card{background:var(--surface);border:1px solid var(--border);
-  border-radius:var(--radius-md);box-shadow:var(--shadow-card)}
-.card__head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);
-  padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
-.card__title{font-size:15px;line-height:22px;font-weight:600;color:var(--text)}
-.card__body{padding:var(--space-4)}
+#panel:not(:empty){padding:var(--space-1)}
+.line{color:var(--p-text-2);font-size:13px;line-height:18px}
+.line--error{color:var(--error)}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);
+  padding-bottom:var(--space-2)}
+.head__title{font-weight:600}
+.head__side,.row__side{font-size:12px;line-height:16px;color:var(--p-text-3);
+  white-space:nowrap;font-variant-numeric:tabular-nums}
+.head__title.is-ok::before{content:"";display:inline-block;width:8px;height:8px;
+  margin-right:var(--space-2);border-radius:50%;background:var(--ok)}
 
-.tile{background:var(--surface-muted);border-radius:var(--radius-sm);
-  padding:var(--space-3) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
-.tile__metric{font-size:20px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums}
-.tile__label{font-size:12px;line-height:16px;font-weight:600;color:var(--text-3)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);
+  padding:var(--space-2) 0;border-top:1px solid var(--p-border)}
+.row__main{flex:1;min-width:0}
+.row__title{font-weight:600}
+.row__text{font-size:13px;line-height:18px;color:var(--p-text-2)}
+.row__title,.row__text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row__side.is-warn{color:var(--warn)}
+.row__side.is-ok{color:var(--ok)}
 
-.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;
-  border-radius:var(--radius-pill);background:var(--neutral-bg);color:var(--text-2);
-  font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}
-.badge .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.badge--ok{background:var(--ok-bg);color:var(--ok)}
-.badge--warn{background:var(--warn-bg);color:var(--warn)}
-.badge--risk{background:var(--error-bg);color:var(--error)}
+details{border-top:1px solid var(--p-border)}
+summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);
+  padding:var(--space-2) 0;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:none;width:7px;height:7px;margin:0 var(--space-1);
+  border:solid var(--p-text-3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+summary>.row__side{margin-left:auto}
+details[open]>summary::after{transform:rotate(225deg)}
+details>.more{padding-bottom:var(--space-3);display:flex;flex-direction:column;
+  align-items:flex-start;gap:var(--space-2)}
+details>.row{padding-left:var(--space-3)}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  min-height:32px;padding:0 var(--space-4);border-radius:var(--radius-sm);
-  border:1px solid var(--border-control);background:var(--surface);color:var(--text);
-  font-size:13px;font-weight:600;white-space:nowrap}
-.btn:hover{background:var(--surface-muted)}
-.btn:disabled{opacity:.5;cursor:not-allowed}
+.text{font-size:13px;line-height:18px;color:var(--p-text-2);display:flex;
+  flex-direction:column;gap:var(--space-1);padding-bottom:var(--space-3)}
+.text>.btn{align-self:flex-start}
+.text__item{padding-left:var(--space-3);position:relative}
+.text__item::before{content:"";position:absolute;left:2px;top:8px;width:4px;height:4px;
+  border-radius:50%;background:var(--p-text-3)}
+.text__head{font-weight:600;color:var(--p-text)}
+
+.actions{display:flex;gap:var(--space-2)}
+.btn{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-height:var(--control-height-sm);padding:0 var(--space-3);border-radius:var(--radius-sm);
+  border:1px solid var(--border-control);background:transparent;color:var(--p-text);
+  font-size:13px;line-height:18px;font-weight:600;white-space:nowrap;text-decoration:none}
+.btn:hover{background:var(--p-surface-muted)}
+.btn:disabled{opacity:.5;cursor:default}
 .btn--primary{background:var(--action);border-color:var(--action);color:var(--on-action)}
 .btn--primary:hover{background:var(--action-hover);border-color:var(--action-hover)}
-.btn--risk{color:var(--error)}
-
-.input{width:100%;min-height:36px;padding:0 var(--space-3);border:1px solid var(--border-control);
-  border-radius:var(--radius-sm);background:var(--surface);color:var(--text)}
-.field__error{color:var(--error);font-size:13px}
-
-.listrow{display:flex;align-items:flex-start;gap:var(--space-3);
-  padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
-.listrow:last-child{border-bottom:0}
-.listrow__title{font-size:14px;line-height:20px;font-weight:600}
-.listrow__meta{font-size:12px;line-height:16px;color:var(--text-3)}
-.listrow__snippet{font-size:13px;line-height:20px;color:var(--text-2);margin-top:2px}
-
-.diff{font-family:var(--font-mono);font-size:12px;line-height:18px;color:var(--text-2);
-  background:var(--surface-muted);border-radius:var(--radius-sm);padding:var(--space-3);
-  white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
-
-.empty{font-size:13px;color:var(--text-2);padding:var(--space-4);text-align:center}
+.btn--plain{border-color:transparent;padding:0;color:var(--action)}
+.btn--plain:hover{background:transparent;color:var(--action-hover)}
+@media (pointer:coarse){.btn,summary{min-height:var(--touch-target)}}
 """
 )
 
@@ -197,50 +225,61 @@ button{cursor:pointer}
 #: depth alongside the host-enforced CSP the tool's ``AppConfig`` carries
 #: (:mod:`palaia_hub.gateway.apps`, no ``csp`` set there at all, which per
 #: the MCP Apps extension is the strictest default: no external origin is
-#: allowed to begin with). Every resource this page needs is already
-#: inlined (fonts as ``data:`` URIs, the bridge script inline), so the
+#: allowed to begin with). Everything this page needs is already inlined, so the
 #: policy below denies network access entirely rather than allowlisting
 #: anything.
 _CSP = (
     "default-src 'none'; "
     "script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; "
-    "font-src data:; "
-    "img-src data:; "
     "connect-src 'none'; "
     "frame-src 'none'; "
     "form-action 'none'"
 )
 
 
-def render_app_page(*, title: str, body_html: str, script_js: str) -> str:
+def _catalog_json(messages: Messages) -> str:
+    """Every language's words for one page, safe inside a ``<script>``."""
+    texts = {
+        locale: {**_SHARED.by_locale[locale], **messages.by_locale[locale]}
+        for locale in PANEL_LOCALES
+    }
+    return json.dumps(texts, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def render_app_page(*, title: str, messages: Messages, script_js: str) -> str:
     """Render one complete, self-contained MCP App page.
 
-    ``body_html`` is the page's markup (already rendered — this function
-    does no templating of its own beyond wrapping); ``script_js`` is the
-    page-specific script, appended after the vendored bridge so it can
-    reference ``window.McpAppLib`` directly. Neither is escaped — both are
-    this codebase's own generated markup/script, not user input (a hostile
-    note title reaching this page is escaped at the point it is
-    interpolated into ``body_html``, in each app's own render function).
+    ``messages`` are the panel's words in every language, ``script_js`` its
+    own script: one ``palaiaPanel(name, render)`` call. The script is not
+    escaped — it is this codebase's own, not user input.
     """
-    safe_title = html.escape(title)
     return (
         "<!doctype html>\n"
-        '<html lang="en">\n'
+        f'<html lang="{DEFAULT_LOCALE}">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '<meta name="color-scheme" content="light dark">\n'
         f'<meta http-equiv="Content-Security-Policy" content="{_CSP}">\n'
-        f"<title>{safe_title}</title>\n"
-        f"<style>{_fonts_css()}{APP_CSS}</style>\n"
+        f"<title>{html.escape(title)}</title>\n"
+        f"<style>{APP_CSS}</style>\n"
         "</head>\n"
-        f"<body>\n{body_html}\n"
+        '<body>\n<div id="panel" aria-live="polite"></div>\n'
         f"<script>{_app_bridge_js()}</script>\n"
+        f"<script>window.PALAIA_TEXTS={_catalog_json(messages)};</script>\n"
+        f"<script>{_panel_js()}</script>\n"
         f"<script>{script_js}</script>\n"
         "</body>\n"
         "</html>\n"
     )
 
 
-__all__ = ["APP_CSS", "COLORS", "render_app_page"]
+__all__ = [
+    "APP_CSS",
+    "COLORS",
+    "HOST_VARIABLES",
+    "PANEL_LOCALES",
+    "PANEL_PAGE",
+    "render_app_page",
+]
