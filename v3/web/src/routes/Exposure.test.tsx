@@ -192,6 +192,13 @@ describe("Access & sign-in: the two sign-in switches (issue 571, report §5.2)",
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it("says the state of the owner account as a state, not as an instruction (issue 1371)", async () => {
+    vi.spyOn(api, "mode").mockResolvedValue(LOCKED);
+    mount("de");
+    expect(await screen.findByText("Eingerichtet")).toBeInTheDocument();
+    expect(screen.queryByText("Einrichten")).toBeNull();
+  });
+
   it("asks for the owner account before the dashboard can require it", async () => {
     vi.spyOn(api, "mode").mockResolvedValue(LOCKED);
     vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: false });

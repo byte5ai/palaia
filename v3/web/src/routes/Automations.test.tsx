@@ -5,15 +5,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type { AgentView, AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { LocaleContext, type Locale } from "../lib/i18n";
 import { Automations } from "./Automations";
 
-function mount(path = "/automations") {
+function mount(path = "/automations", locale: Locale = "en") {
   return render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <Automations />
-      </MemoryRouter>
-    </ToastProvider>,
+    <LocaleContext.Provider value={locale}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Automations />
+        </MemoryRouter>
+      </ToastProvider>
+    </LocaleContext.Provider>,
   );
 }
 
@@ -357,7 +360,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
     const create = await mountEmpty();
     const dialog = openEditor("messenger");
 
-    fireEvent.change(within(dialog).getByLabelText("Send to"), { target: { value: "claude-code" } });
+    fireEvent.change(within(dialog).getByLabelText("Send to"), { target: { value: "app:claude-code" } });
     fireEvent.change(within(dialog).getByLabelText("Kind of message"), { target: { value: "handoff" } });
     fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "high" } });
     fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "check {{event}}" } });
@@ -368,7 +371,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
         expect.objectContaining({
           action: {
             kind: "messenger",
-            to: "claude-code",
+            to: "app:claude-code",
             message_type: "handoff",
             urgency: "high",
             subject_template: "check {{event}}",
@@ -390,6 +393,60 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
     expect(dialog).toHaveTextContent("{{data}}");
   });
 
+  it("marks a failing automation and says why, on the row and in the history (issue 1389)", async () => {
+    const reason = "The external agent refused the credential (401).";
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listAutomations").mockResolvedValue([{ ...ENABLED, failure: reason }]);
+    vi.spyOn(api, "automationDeliveries").mockResolvedValue([
+      {
+        id: 1,
+        automation_id: "a1",
+        event_id: "e1",
+        event_name: "doctor.finding",
+        status: "dead",
+        attempts: 5,
+        last_error: reason,
+        created_at: "2026-08-24T00:00:00Z",
+        test: false,
+      },
+    ]);
+    mount();
+    expect(await screen.findByText("Failing")).toBeInTheDocument();
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
+  });
+
+  it("lists the events an address never got (issue 1389)", async () => {
+    vi.spyOn(api, "listHooks").mockResolvedValue([{ ...A_HOOK, failure: "answered with error 500" }]);
+    vi.spyOn(api, "hookDeadLetters").mockResolvedValue([
+      {
+        id: 1,
+        hook_id: "h1",
+        event_id: "e1",
+        event_name: "inbox.captured",
+        attempts: 5,
+        last_error: "could not be reached",
+        created_at: "2026-08-24T00:00:00Z",
+      },
+    ]);
+    mount(WEBHOOKS);
+    expect(await screen.findByText("Failing")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dropped events" }));
+    expect(await screen.findByText("inbox.captured")).toBeInTheDocument();
+    expect(screen.getByText("could not be reached")).toBeInTheDocument();
+  });
+
+  it("says when an automation runs as a sentence of its language (issue 1371)", async () => {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([
+      { ...ENABLED, trigger_event: "memory.entry.created" },
+    ]);
+    mount("/automations", "de");
+    expect(
+      await screen.findByText("Wenn eine Notiz erstellt wird: mir eine Benachrichtigung schicken"),
+    ).toBeInTheDocument();
+  });
+
   it("describes each kind of automation in one plain line", async () => {
     vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
     vi.spyOn(api, "listAutomations").mockResolvedValue([
@@ -401,7 +458,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
         name: "to messenger",
         action: {
           kind: "messenger",
-          to: "claude-code",
+          to: "app:claude-code",
           message_type: "inform",
           urgency: "normal",
           subject_template: "s",
@@ -414,7 +471,7 @@ describe("Automations — handing an event to an agent (issue 1103)", () => {
 
     expect(await screen.findByText(/hand it to the agent target triage/)).toBeInTheDocument();
     expect(screen.getByText(/start the agent scout/)).toBeInTheDocument();
-    expect(screen.getByText(/send a message to claude-code/)).toBeInTheDocument();
+    expect(screen.getByText(/send a message to Claude Code/)).toBeInTheDocument();
   });
 });
 

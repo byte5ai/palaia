@@ -13,7 +13,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useLocale, useMessages } from "../lib/i18n";
 import { Field, Input, type InputProps } from "./Field";
 import { fieldMessages } from "./Field.messages";
-import { isAmount, isWebAddress, toName, toNumberText, wholeNumber } from "./inputRules";
+import { isAmount, isWebAddress, toName, toNumberText, twoAmounts, wholeNumber } from "./inputRules";
 
 type Common = Omit<InputProps, "value" | "onChange" | "min" | "max" | "maxLength" | "invalid"> & {
   label: ReactNode;
@@ -173,7 +173,11 @@ export function AmountInput(props: Common) {
       {...props}
       needed={!props.optional}
       convert={toNumberText}
-      problem={(value) => (isAmount(value) ? undefined : t.amount)}
+      problem={(value) => {
+        const two = twoAmounts(value);
+        if (two) return t.amountUnclear(value.trim(), two.whole, two.decimal);
+        return isAmount(value) ? undefined : t.amount;
+      }}
     />
   );
 }

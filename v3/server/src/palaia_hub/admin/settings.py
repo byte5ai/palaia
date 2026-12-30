@@ -24,6 +24,8 @@ MODE_ROUTE = RouteRef("POST", "/api/mode")
 MODE_READ = RouteRef("GET", "/api/mode")
 UPDATE_CHANNEL_ROUTE = RouteRef("PUT", "/api/update/channel")
 UPDATE_STATUS_READ = RouteRef("GET", "/api/update/status")
+TIMEZONE_ROUTE = RouteRef("PUT", "/api/timezone")
+TIMEZONE_READ = RouteRef("GET", "/api/timezone")
 NETWORK_ROUTE = RouteRef("PUT", "/api/network")
 NETWORK_READ = RouteRef("GET", "/api/network")
 
@@ -279,6 +281,36 @@ def update_settings() -> list[Setting]:
     ]
 
 
+def timezone_settings() -> list[Setting]:
+    """The hub's time zone (issue #1365): what ``PUT /api/timezone`` changes."""
+
+    async def read(context: CallContext) -> Any:
+        status = await context.route(TIMEZONE_READ.method, TIMEZONE_READ.path)
+        return status.get("timezone") if isinstance(status, dict) else None
+
+    async def write(context: CallContext, value: Any) -> Any:
+        return await context.route(
+            TIMEZONE_ROUTE.method, TIMEZONE_ROUTE.path, json_body={"timezone": value}
+        )
+
+    return [
+        Setting(
+            key="timezone",
+            kind="text",
+            description=(
+                "The time zone every schedule is read in, as a name such as Europe/Berlin: the "
+                "palaia agents' (unless one has its own) and the time memories are tidied up. "
+                "Without a value, the server's own time zone applies."
+            ),
+            where="Agents, next to a schedule",
+            read=read,
+            write=write,
+            route=TIMEZONE_ROUTE,
+            nullable=True,
+        )
+    ]
+
+
 _NETWORK = "Settings › Network route"
 _NETWORK_APPLIES = (
     "right away: palaia restarts the route gateway and the add-ons whose route changes"
@@ -520,6 +552,7 @@ __all__ = [
     "Setting",
     "mode_settings",
     "network_addon_setting",
+    "timezone_settings",
     "network_addon_settings",
     "network_read",
     "network_settings",

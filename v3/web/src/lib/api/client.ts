@@ -575,12 +575,24 @@ export interface GatewayVaultIdentity {
 /** SPEC-201's webhook management surface — opt-in on the hub (present only
  * when a `hook_store` is given to `create_app`), same reasoning as the
  * token types above for why this is hand-written rather than generated. */
+/** `GET /api/timezone`: the zone every schedule is read in. */
+export interface HubTimezone {
+  /** The chosen zone, `null` while the server's own applies. */
+  timezone: string | null;
+  /** The zone in use, by name. */
+  zone: string;
+  /** The time there, with its offset. */
+  now: string;
+}
+
 export interface HookInfo {
   id: string;
   url: string;
   events: string[];
   enabled: boolean;
   created_at: string;
+  /** Why the last delivery did not work, null when it did (issue 1389). */
+  failure?: string | null;
 }
 
 export interface CreatedHook {
@@ -673,6 +685,8 @@ export interface AutomationInfo {
   action: AutomationAction;
   enabled: boolean;
   created_at: string;
+  /** Why the last delivery did not work, null when it did (issue 1389). */
+  failure?: string | null;
 }
 
 /** Issue 1103's agent targets — the outside agents and services palaia hands
@@ -2581,6 +2595,11 @@ export const api = {
   /** The update channel, the host updater (if any), a request it has not
    * finished, and how the last update went. */
   updateStatus: () => getJson<UpdateStatus>("/api/update/status"),
+  // ---- the hub's time zone (issue 1365) ----
+  hubTimezone: () => getJson<HubTimezone>("/api/timezone"),
+  setHubTimezone: (timezone: string | null) =>
+    putJson<HubTimezone>("/api/timezone", { timezone }),
+
   /** "Releases only" (`stable`) or "Test versions too" (`beta`). */
   setUpdateChannel: (channel: UpdateChannel) =>
     putJson<UpdateStatus>("/api/update/channel", { update_channel: channel }),
@@ -2958,12 +2977,12 @@ export const api = {
   // ---- SPEC-704's palaia agents ----
   listAgents: () => getJson<AgentView[]>("/api/agents"),
   agentToolsAvailable: () => getJson<AgentToolsAvailable>("/api/agents/_tools"),
-  previewAgent: (name: string, changes: AgentSpecIn) =>
-    postJson<{ summary: string }>("/api/agents/_preview", {
-      name,
-      update: false,
-      changes,
-    }),
+  /** `update`: what a change would make of the agent; else a new one. */
+  previewAgent: (name: string, changes: AgentSpecIn, update = false) =>
+    postJson<{ summary: string }>("/api/agents/_preview", { name, update, changes }),
+  /** A field left out stays as it is; one that is sent is replaced whole. */
+  updateAgent: (name: string, changes: AgentSpecIn) =>
+    putJson<AgentView>(`/api/agents/${seg(name)}`, changes),
   createAgent: (name: string, spec: AgentSpecIn) =>
     postJson<AgentView>("/api/agents", { name, ...spec }),
   setAgentEnabled: (name: string, enabled: boolean) =>

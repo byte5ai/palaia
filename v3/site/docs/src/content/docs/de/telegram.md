@@ -6,9 +6,9 @@ translated_from:
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
   set-up-a-bot: "acc1d1d922"
-  decide-where-messages-go: "1d1aa4a11b"
+  decide-where-messages-go: "d84cc5a2ba"
   let-an-ai-tool-answer: "ae2d870948"
-  keep-an-eye-on-it: "eab37322b6"
+  keep-an-eye-on-it: "077f549091"
   talk-to-a-claude-code-session: "3aeb0644f4"
 ---
 
@@ -95,6 +95,15 @@ Zahl). Nachrichten von allen anderen in diesem Chat werden nicht zugestellt;
 *Letzte Nachrichten* zeigt ihre ID, damit du sie hinzufügen kannst, wenn sie
 durchkommen sollen. Lass das Feld leer, um alle im Chat anzunehmen.
 
+Eine Regel gehört zum Chat selbst, nicht zu seinem öffentlichen `@Namen`:
+palaia speichert die Nummer des Chats. So bekommt niemand deine Nachrichten,
+indem er den Namen übernimmt.
+
+**Der Messenger einer KI-App.** Wähle eine KI-App oder ein Projekt, und
+palaia gibt jede Nachricht an die Sitzung, die dort gerade offen ist. Sind
+mehrere offen, nimmt es die zuletzt benutzte. Ist keine offen, wird die
+Nachricht nicht zugestellt und auch nicht für später aufgehoben.
+
 ## Eine KI-App antworten lassen {#let-an-ai-tool-answer}
 
 Senden ist **standardmäßig aus**. Klick unter *Wer senden darf* auf **Ein
@@ -113,6 +122,10 @@ zuletzt eine Nachricht empfangen hat, und die letzten 50 Nachrichten über
 alle Bots: wohin jede ging oder warum sie nicht zugestellt wurde. Den Text
 einer Nachricht speichert oder zeigt es nie, und die Liste beginnt neu, wenn
 der Hub neu startet.
+
+Erreicht eine Nachricht niemanden, etwa weil der Agent ausgeschaltet ist
+oder der externe Agent sie ablehnt, steht beim Eintrag der Grund. Hätte ein
+Agent antworten sollen, sagt der Bot es auch im Chat.
 
 ## Mit einer Claude-Code-Sitzung sprechen {#talk-to-a-claude-code-session}
 

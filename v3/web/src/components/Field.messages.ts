@@ -10,6 +10,7 @@ export const fieldMessages = defineMessages("field", {
     webAddress: "Enter the full address, starting with https:// or http://.",
     secureAddress: "Enter the full address, starting with https://.",
     tooLong: (length: string, max: string) => `${length} of ${max} characters. Shorten the text.`,
+    amountUnclear: (typed: string, whole: string, decimal: string) => `${typed} can mean two amounts. Write ${whole} or ${decimal}.`,
   },
   de: {
     optional: "Optional",
@@ -20,6 +21,7 @@ export const fieldMessages = defineMessages("field", {
     webAddress: "Gib die vollständige Adresse ein, beginnend mit https:// oder http://.",
     secureAddress: "Gib die vollständige Adresse ein, beginnend mit https://.",
     tooLong: (length: string, max: string) => `${length} von ${max} Zeichen. Kürze den Text.`,
+    amountUnclear: (typed: string, whole: string, decimal: string) => `${typed} kann zwei Beträge meinen. Schreib ${whole} oder ${decimal}.`,
   },
   es: {
     optional: "Opcional",
@@ -30,6 +32,7 @@ export const fieldMessages = defineMessages("field", {
     webAddress: "Escribe la dirección completa, empezando por https:// o http://.",
     secureAddress: "Escribe la dirección completa, empezando por https://.",
     tooLong: (length: string, max: string) => `${length} de ${max} caracteres. Acorta el texto.`,
+    amountUnclear: (typed: string, whole: string, decimal: string) => `${typed} puede significar dos importes. Escribe ${whole} o ${decimal}.`,
   },
   fr: {
     optional: "Facultatif",
@@ -40,6 +43,7 @@ export const fieldMessages = defineMessages("field", {
     webAddress: "Saisis l'adresse complète, commençant par https:// ou http://.",
     secureAddress: "Saisis l'adresse complète, commençant par https://.",
     tooLong: (length: string, max: string) => `${length} caractères sur ${max}. Raccourcis le texte.`,
+    amountUnclear: (typed: string, whole: string, decimal: string) => `${typed} peut désigner deux montants. Écris ${whole} ou ${decimal}.`,
   },
   it: {
     optional: "Facoltativo",
@@ -50,5 +54,6 @@ export const fieldMessages = defineMessages("field", {
     webAddress: "Inserisci l'indirizzo completo, che inizia con https:// o http://.",
     secureAddress: "Inserisci l'indirizzo completo, che inizia con https://.",
     tooLong: (length: string, max: string) => `${length} caratteri su ${max}. Accorcia il testo.`,
+    amountUnclear: (typed: string, whole: string, decimal: string) => `${typed} può indicare due importi. Scrivi ${whole} o ${decimal}.`,
   },
 });

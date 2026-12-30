@@ -42,8 +42,8 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
-from ..i18n import define_messages
-from ..messenger.models import MAX_BODY_BYTES
+from ..i18n import Text, define_messages, pick_locale, reason_of
+from ..messenger.models import MAX_BODY_BYTES, MessengerError
 from .api import BotApi, TelegramApiError, summary_line
 from .channels import (
     ChannelError,
@@ -68,6 +68,7 @@ from .models import (
     DeletedMessage,
     DispatchOutcome,
     InboundMessage,
+    MessageRefusedError,
     MessageTooLongError,
     MissingSecretError,
     NotOurMessageError,
@@ -126,6 +127,9 @@ EVENT_HANDLED = "telegram.message.handled"
 #: envelope's subject before it is elided.
 SUBJECT_PREVIEW_CHARS = 80
 
+#: palaia tells one chat the same thing about itself at most this often.
+SAME_ANSWER_SECONDS = 600.0
+
 #: The :meth:`~palaia_hub.telegram.models.InboundMessage.metadata` keys a
 #: :class:`~palaia_hub.telegram.models.RecentMessage` keeps — which chat,
 #: which message, how long. Not the sender: the panel answers "where did it
@@ -158,6 +162,30 @@ _T = define_messages(
                 "`PUT /api/secrets/{secret}`. The token never goes in "
                 "config.yaml."
             ),
+            "no_sender": (
+                "The message names no sender, and this rule accepts only certain people."
+            ),
+            "not_listed": (
+                "Telegram user {id} is not among the people this rule accepts. To let them write "
+                "here, add their id to the rule under Only these people."
+            ),
+            "delivery_failed": (
+                "palaia could not hand it over ({kind}). The server's log has the details."
+            ),
+            "no_agents": "This server runs no palaia agents. Choose another recipient in the rule.",
+            "no_messenger": (
+                "palaia runs without its messenger here. Choose another recipient in the rule."
+            ),
+            "no_memory": "The memory {memory} does not exist. Choose another one in the rule.",
+            "no_targets": (
+                "This server has no external agents. Choose another recipient in the rule."
+            ),
+            "no_target": (
+                "The external agent {target} does not exist. Add it, or choose another recipient "
+                "in the rule."
+            ),
+            "target_failing": "The external agent {target} does not take messages",
+            "chat_failed": "{name} could not take your message. The owner of this palaia sees why.",
         },
         "de": {
             "unknown_bot": (
@@ -170,6 +198,40 @@ _T = define_messages(
                 "Der Telegram-Bot {key!r} nennt das Geheimnis {secret!r}, aber der "
                 "Geheimnisspeicher enthält unter diesem Namen nichts. Speichere das Bot-Token "
                 "mit `PUT /api/secrets/{secret}`. Das Token kommt nie in die config.yaml."
+            ),
+            "no_sender": (
+                "Die Nachricht nennt keinen Absender, und diese Regel nimmt nur bestimmte "
+                "Personen an."
+            ),
+            "not_listed": (
+                "Telegram-Nutzer {id} gehört nicht zu den Personen, die diese Regel annimmt. Wer "
+                "hier schreiben darf, kommt mit seiner ID in die Regel, unter Nur diese Personen."
+            ),
+            "delivery_failed": (
+                "palaia konnte sie nicht übergeben ({kind}). Einzelheiten stehen im Protokoll "
+                "des Servers."
+            ),
+            "no_agents": (
+                "Auf diesem Server laufen keine palaia-Agenten. Wähl in der Regel einen anderen "
+                "Empfänger."
+            ),
+            "no_messenger": (
+                "palaia läuft hier ohne seinen Messenger. Wähl in der Regel einen anderen "
+                "Empfänger."
+            ),
+            "no_memory": "Das Gedächtnis {memory} gibt es nicht. Wähl in der Regel ein anderes.",
+            "no_targets": (
+                "Dieser Server hat keine externen Agenten. Wähl in der Regel einen anderen "
+                "Empfänger."
+            ),
+            "no_target": (
+                "Den externen Agenten {target} gibt es nicht. Leg ihn an oder wähl in der Regel "
+                "einen anderen Empfänger."
+            ),
+            "target_failing": "Der externe Agent {target} nimmt keine Nachrichten an",
+            "chat_failed": (
+                "{name} konnte deine Nachricht nicht annehmen. Wem dieses palaia gehört, sieht "
+                "den Grund."
             ),
         },
         "es": {
@@ -184,6 +246,35 @@ _T = define_messages(
                 "secretos no guarda nada con ese nombre. Guarda el token del bot con "
                 "`PUT /api/secrets/{secret}`. El token nunca va en config.yaml."
             ),
+            "no_sender": (
+                "El mensaje no indica remitente, y esta regla solo acepta a ciertas personas."
+            ),
+            "not_listed": (
+                "El usuario de Telegram {id} no está entre las personas que acepta esta regla. "
+                "Para que pueda escribir aquí, añade su ID a la regla, en Solo estas personas."
+            ),
+            "delivery_failed": (
+                "palaia no pudo entregarlo ({kind}). Los detalles están en el registro del "
+                "servidor."
+            ),
+            "no_agents": (
+                "Este servidor no ejecuta agentes de palaia. Elige otro destinatario en la regla."
+            ),
+            "no_messenger": (
+                "palaia funciona aquí sin su mensajería. Elige otro destinatario en la regla."
+            ),
+            "no_memory": "La memoria {memory} no existe. Elige otra en la regla.",
+            "no_targets": (
+                "Este servidor no tiene agentes externos. Elige otro destinatario en la regla."
+            ),
+            "no_target": (
+                "El agente externo {target} no existe. Añádelo o elige otro destinatario en la "
+                "regla."
+            ),
+            "target_failing": "El agente externo {target} no acepta mensajes",
+            "chat_failed": (
+                "{name} no pudo recibir tu mensaje. Quien administra este palaia ve el motivo."
+            ),
         },
         "fr": {
             "unknown_bot": (
@@ -196,6 +287,40 @@ _T = define_messages(
                 "Le bot Telegram {key!r} nomme le secret {secret!r}, mais le stockage de "
                 "secrets ne contient rien sous ce nom. Enregistre le jeton du bot avec "
                 "`PUT /api/secrets/{secret}`. Le jeton ne va jamais dans config.yaml."
+            ),
+            "no_sender": (
+                "Le message n'indique pas d'expéditeur, et cette règle n'accepte que certaines "
+                "personnes."
+            ),
+            "not_listed": (
+                "L'utilisateur Telegram {id} ne fait pas partie des personnes que cette règle "
+                "accepte. Pour l'autoriser à écrire ici, ajoute son identifiant à la règle, sous "
+                "Seulement ces personnes."
+            ),
+            "delivery_failed": (
+                "palaia n'a pas pu le transmettre ({kind}). Les détails sont dans le journal du "
+                "serveur."
+            ),
+            "no_agents": (
+                "Ce serveur ne fait tourner aucun agent palaia. Choisis un autre destinataire "
+                "dans la règle."
+            ),
+            "no_messenger": (
+                "palaia fonctionne ici sans sa messagerie. Choisis un autre destinataire dans la "
+                "règle."
+            ),
+            "no_memory": "La mémoire {memory} n'existe pas. Choisis-en une autre dans la règle.",
+            "no_targets": (
+                "Ce serveur n'a aucun agent externe. Choisis un autre destinataire dans la règle."
+            ),
+            "no_target": (
+                "L'agent externe {target} n'existe pas. Ajoute-le, ou choisis un autre "
+                "destinataire dans la règle."
+            ),
+            "target_failing": "L'agent externe {target} n'accepte pas les messages",
+            "chat_failed": (
+                "{name} n'a pas pu recevoir ton message. La personne qui gère ce palaia en voit "
+                "la raison."
             ),
         },
         "it": {
@@ -210,9 +335,46 @@ _T = define_messages(
                 "segreti non contiene nulla con quel nome. Salva il token del bot con "
                 "`PUT /api/secrets/{secret}`. Il token non va mai in config.yaml."
             ),
+            "no_sender": (
+                "Il messaggio non indica un mittente, e questa regola accetta solo certe persone."
+            ),
+            "not_listed": (
+                "L'utente Telegram {id} non è tra le persone che questa regola accetta. Per "
+                "farle scrivere qui, aggiungi il loro ID alla regola, sotto Solo queste persone."
+            ),
+            "delivery_failed": (
+                "palaia non è riuscita a passarlo ({kind}). I dettagli sono nel registro del "
+                "server."
+            ),
+            "no_agents": (
+                "Questo server non esegue agenti di palaia. Scegli un altro destinatario nella "
+                "regola."
+            ),
+            "no_messenger": (
+                "Qui palaia funziona senza la sua messaggistica. Scegli un altro destinatario "
+                "nella regola."
+            ),
+            "no_memory": "La memoria {memory} non esiste. Scegline un'altra nella regola.",
+            "no_targets": (
+                "Questo server non ha agenti esterni. Scegli un altro destinatario nella regola."
+            ),
+            "no_target": (
+                "L'agente esterno {target} non esiste. Aggiungilo, oppure scegli un altro "
+                "destinatario nella regola."
+            ),
+            "target_failing": "L'agente esterno {target} non accetta messaggi",
+            "chat_failed": (
+                "{name} non ha potuto ricevere il tuo messaggio. Chi gestisce questo palaia ne "
+                "vede il motivo."
+            ),
         },
     },
 )
+
+
+def _clipped(detail: str | Text) -> str | Text:
+    """palaia's own words as they are; any other line scrubbed and cut short."""
+    return detail if isinstance(detail, Text) else summary_line(detail)
 
 
 class SecretReader(Protocol):
@@ -284,6 +446,8 @@ class AgentSink(Protocol):
 
     async def on_telegram_message(self, agents: list[str], message: InboundMessage) -> str: ...
 
+    def exists(self, name: str) -> bool: ...
+
 
 class TargetRouteError(TelegramError):
     """A ``kind: target`` route cannot hand its message on (issue #1103).
@@ -300,7 +464,7 @@ class HandOverOutcome(Protocol):
     def accepted(self) -> bool: ...
 
     @property
-    def detail(self) -> str: ...
+    def detail(self) -> str | Text: ...
 
     @property
     def duplicate(self) -> bool: ...
@@ -327,6 +491,7 @@ class TargetSink(Protocol):
         rule: str,
         rule_limit: int | None,
         on_reply: Any = None,
+        on_failure: Any = None,
     ) -> HandOverOutcome: ...
 
 
@@ -450,7 +615,17 @@ class TelegramService:
         self._api = api
         self._secrets = secrets
         self._messenger = messenger
-        self._vaults = dict(vaults or {})
+        given = vaults if vaults is not None else {}
+        #: The memories an ``inbox`` rule can deliver into, asked on every
+        #: use: one created in the running hub is there at once (issue #1392).
+        self.vaults: Callable[[], Mapping[str, InboxSink]] = lambda: given
+        #: Posts to the dashboard's notifications (issue #1387); set by the hub.
+        self.notify: Callable[[Text, str | Text], object] | None = None
+        #: External agents whose last call failed: one notification when that
+        #: starts, not one per message.
+        self._failing_targets: set[str] = set()
+        #: When palaia last told a chat something about itself, by what it said.
+        self._answered: dict[tuple[str, int, str], float] = {}
         self.publish = publish
         #: SPEC-704: ``kind: agent`` routes deliver here; set by the hub.
         self.agents: AgentSink | None = None
@@ -533,10 +708,8 @@ class TelegramService:
 
     @property
     def vault_keys(self) -> frozenset[str]:
-        """The vault keys a ``kind: inbox`` route can land in — the map this
-        service was built with, which is fixed for the life of the process
-        (a vault created later is reachable after a restart)."""
-        return frozenset(self._vaults)
+        """The vault keys a ``kind: inbox`` route can land in right now."""
+        return frozenset(self.vaults())
 
     def enabled_bots(self) -> list[TelegramBotConfig]:
         """Every configured bot that is switched on."""
@@ -693,16 +866,16 @@ class TelegramService:
             # Issue #1083: the rule names who may write, and this sender is
             # not one of them. Their id — never the text — goes into the
             # reason, so the owner can add them from the recent list.
-            who = (
-                f"Telegram user {message.sender_id}"
+            refused = (
+                _T.later("not_listed", id=message.sender_id)
                 if message.sender_id is not None
-                else "a message with no sender"
+                else _T.later("no_sender")
             )
             logger.info(
-                "telegram message %d (bot %r): %s is not on the rule's senders for %s",
+                "telegram message %d (bot %r): sender %s is not on the rule's list for %s",
                 message.message_id,
                 bot_key,
-                who,
+                message.sender_id,
                 route.destination.describe(),
             )
             return DispatchOutcome(
@@ -711,10 +884,8 @@ class TelegramService:
                 routed=True,
                 destination=route.destination.describe(),
                 delivered=False,
-                detail=(
-                    f"not delivered: {who} is not among the senders this rule accepts. "
-                    "Fix: add their id to the rule's senders if they may write here."
-                ),
+                detail=str(refused),
+                text=refused,
             )
 
         try:
@@ -729,27 +900,27 @@ class TelegramService:
                 route.destination.describe(),
                 exc,
             )
-            # The exception's *type* only, never its text: a sink's error
-            # can quote what it was handed (a pydantic ValidationError's
-            # `input_value=…`), and this detail travels on to the webhook
-            # reply and the dashboard's recent list. The log line above has
-            # the whole thing. The one exception is this connector's own
-            # channel errors (issue #494), whose words are written here and
-            # never carry a message's text — "nobody is listening" is the
-            # line an operator needs to see.
-            failed = f"delivery to {route.destination.describe()} failed"
+            # A sink's error can quote what it was handed (a pydantic
+            # ValidationError's `input_value=…`), and this detail travels on
+            # to the webhook reply and the dashboard's recent list: only the
+            # connector's and the messenger's own words are shown, which are
+            # written not to (issue #1392). Of any other, its type; the log
+            # line above has the whole thing.
             reason = (
-                f"{failed}: {exc}"
-                if isinstance(exc, ChannelError | NotPermittedError | TargetRouteError)
-                else f"{failed} ({type(exc).__name__}); the hub log has the details"
+                reason_of(exc)
+                if isinstance(exc, TelegramError | MessengerError)
+                else _T.later("delivery_failed", kind=type(exc).__name__)
             )
+            if isinstance(exc, MessageRefusedError) and exc.answer is not None:
+                await self._tell_chat(message, exc.answer)
             return DispatchOutcome(
                 bot=bot_key,
                 message=message,
                 routed=True,
                 destination=route.destination.describe(),
                 delivered=False,
-                detail=reason,
+                detail=str(reason),
+                text=reason,
             )
         return DispatchOutcome(
             bot=bot_key,
@@ -771,9 +942,7 @@ class TelegramService:
             return await self._dispatch_inbox(message, destination)
         if destination.kind == "agent":
             if self.agents is None:
-                raise RuntimeError(
-                    "this hub runs no palaia agents, so a `kind: agent` route cannot deliver."
-                )
+                raise MessageRefusedError(_T.later("no_agents"))
             return await self.agents.on_telegram_message(list(destination.agents or []), message)
         if destination.kind == "session":
             return self._dispatch_session(message, destination)
@@ -819,10 +988,7 @@ class TelegramService:
         self, message: InboundMessage, destination: TelegramDestination
     ) -> str:
         if self._messenger is None:
-            raise RuntimeError(
-                "this hub has no messenger, so a `kind: messenger` route cannot "
-                "deliver. Fix: route to `kind: inbox` or `kind: event` instead."
-            )
+            raise MessageRefusedError(_T.later("no_messenger"))
         await self._messenger.send_as_owner(
             message_type=destination.message_type,
             to=destination.to or "",
@@ -838,13 +1004,9 @@ class TelegramService:
         self, message: InboundMessage, destination: TelegramDestination
     ) -> str:
         vault_key = destination.vault or ""
-        sink = self._vaults.get(vault_key)
+        sink = self.vaults().get(vault_key)
         if sink is None:
-            raise RuntimeError(
-                f"vault {vault_key!r} is not registered on this hub, so a "
-                f"`kind: inbox` route pointing at it cannot deliver "
-                f"(registered: {sorted(self._vaults) or 'none'})."
-            )
+            raise MessageRefusedError(_T.later("no_memory", memory=vault_key))
         await sink.capture(
             what_it_concerns=f"Telegram {message.bot}/{message.chat_label}",
             why_keep=(
@@ -879,15 +1041,10 @@ class TelegramService:
         kept on disk (ADR-006): a call still retrying when the hub stops is
         lost; a redelivered update is handed over once."""
         if self.targets is None:
-            raise TargetRouteError(
-                "this hub has no agent targets, so a `kind: target` route cannot deliver."
-            )
+            raise TargetRouteError(_T.later("no_targets"))
         name = destination.target or ""
         if not self.targets.exists(name):
-            raise TargetRouteError(
-                f"the route names the agent target {name!r}, which does not exist. Fix: "
-                "create it, or point the route at another target."
-            )
+            raise TargetRouteError(_T.later("no_target", target=name))
         can_reply = self.targets.can_reply(name)
         hint = (
             ""
@@ -902,7 +1059,15 @@ class TelegramService:
         call_id = _update_id(message)
 
         async def relay(answer: str) -> None:
+            self._failing_targets.discard(name)
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
+
+        async def failed(reason: str | Text) -> None:
+            self.refuse_later(message.bot, message.chat_id, message.message_id, reason)
+            if name not in self._failing_targets:
+                self._failing_targets.add(name)
+                self._notify_owner(_T.later("target_failing", target=name), reason)
+            await self._tell_chat(message, _T.later("chat_failed", name=name))
 
         handed = self.targets.hand_over(
             name,
@@ -921,6 +1086,7 @@ class TelegramService:
             rule=rule or f"telegram:{message.bot}/{message.chat_ref}",
             rule_limit=destination.max_calls_per_hour,
             on_reply=relay if can_reply else None,
+            on_failure=failed,
         )
         if not handed.accepted:
             # The target's own sentence: it names the target and the limit,
@@ -963,6 +1129,59 @@ class TelegramService:
                 },
             )
 
+    async def _tell_chat(self, message: InboundMessage, text: Text) -> None:
+        """Say in the chat why nothing will come of ``message`` (issue #1387),
+        in the language of the person who wrote. Never raises, never answers
+        a channel post, and repeats itself in one chat at most every
+        :data:`SAME_ANSWER_SECONDS`: a lively group is not answered at every
+        line."""
+        if message.sender_id is None:
+            return
+        now = float(self._now())
+        key = (message.bot, message.chat_id, text.key)
+        self._answered = {
+            k: at for k, at in self._answered.items() if now - at < SAME_ANSWER_SECONDS
+        }
+        if key in self._answered:
+            return
+        self._answered[key] = now
+        words = text.render(pick_locale(message.sender_language or ""))
+        try:
+            await self.reply_to_origin(message, words, sender="palaia")
+        except TelegramError as exc:
+            logger.warning(
+                "telegram: could not answer in chat %s (bot %r): %s",
+                message.chat_ref,
+                message.bot,
+                exc,
+            )
+
+    def refuse_later(self, bot: str, chat_id: int, message_id: int, reason: str | Text) -> None:
+        """A message handed on before was not delivered after all (issue
+        #1387): the recent list says so, with the reason."""
+        for entry in reversed(self._recent):
+            if (entry.bot, entry.chat_id, entry.message_id) == (bot, chat_id, message_id):
+                entry.delivered = False
+                entry.explain(_clipped(reason))
+                self._emit(
+                    EVENT_HANDLED,
+                    {
+                        **{key: getattr(entry, key) for key in _RECENT_METADATA_KEYS},
+                        "routed": True,
+                        "destination": entry.destination,
+                        "delivered": False,
+                    },
+                )
+                return
+
+    def _notify_owner(self, title: Text, body: str | Text) -> None:
+        if self.notify is None:
+            return
+        try:
+            self.notify(title, body)
+        except Exception:
+            logger.exception("telegram: could not post a notification")
+
     def _learn_chat_name(self, message: InboundMessage) -> None:
         self._remember_chat_name(message.bot, message.chat_id, message.chat_username)
 
@@ -983,6 +1202,25 @@ class TelegramService:
         self._chat_names.move_to_end(key)
         while len(self._chat_names) > CHAT_NAME_CAPACITY:
             self._chat_names.popitem(last=False)
+
+    async def chat_id_of(self, bot: str, name: str) -> str | None:
+        """The numeric id of the chat that is ``@name`` now, or ``None`` when
+        nobody can say (issue #1391). Telegram is asked first; it answers for
+        groups and channels only, so a private chat is known by the last
+        message that came from it."""
+        try:
+            config = self.require_bot(bot)
+            chat = await self._api.get_chat(self._token(config), chat_id=name)
+        except (UnknownBotError, MissingSecretError, TelegramApiError):
+            pass
+        else:
+            if isinstance(chat.get("id"), int):
+                return str(chat["id"])
+        wanted = name.removeprefix("@").lower()
+        for (known_bot, chat_id), known in self._chat_names.items():
+            if known_bot == bot and known == wanted:
+                return str(chat_id)
+        return None
 
     def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> str | bool:
         """Whether ``grant`` covers ``chat_ref``: ``True`` when it names the
@@ -1430,23 +1668,21 @@ class TelegramService:
         now = float(self._now())
         self._last_update_at[message.bot] = now
         metadata = message.metadata()
-        self._recent.append(
-            RecentMessage.model_validate(
-                {
-                    **{key: metadata[key] for key in _RECENT_METADATA_KEYS},
-                    "at": now,
-                    "routed": outcome.routed,
-                    "destination": outcome.destination,
-                    "delivered": outcome.delivered,
-                    "detail": summary_line(outcome.detail),
-                    "candidates": None
-                    if outcome.routed
-                    else self._routes.candidates(
-                        chat_id=message.chat_ref, chat_username=message.chat_username
-                    ),
-                }
-            )
+        entry = RecentMessage.model_validate(
+            {
+                **{key: metadata[key] for key in _RECENT_METADATA_KEYS},
+                "at": now,
+                "routed": outcome.routed,
+                "destination": outcome.destination,
+                "delivered": outcome.delivered,
+                "candidates": None
+                if outcome.routed
+                else self._routes.candidates(
+                    chat_id=message.chat_ref, chat_username=message.chat_username
+                ),
+            }
         )
+        self._recent.append(entry.explain(_clipped(outcome.text or outcome.detail)))
 
     def last_update_at(self, bot: str) -> float | None:
         """When ``bot`` last received a message (hub clock), or ``None`` if

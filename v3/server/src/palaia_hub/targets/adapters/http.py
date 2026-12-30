@@ -78,7 +78,7 @@ class HttpAdapter:
         url = target.url if target.url is not None else context.secret(target.url_secret or "")
         url = url.strip()
         if not re.match(r"^https?://[^\s/?#]+", url):
-            raise CallFailed(T("bad_url"), arrived=False, permanent=True)
+            raise CallFailed(T.later("bad_url"), arrived=False, permanent=True)
         host = host_of(url)
         headers: dict[str, str] = {
             "User-Agent": "palaia",
@@ -112,7 +112,9 @@ class HttpAdapter:
                     json.loads(body)
                 except ValueError as exc:
                     raise CallFailed(
-                        T("bad_body", error=str(exc).split(":")[0]), arrived=False, permanent=True
+                        T.later("bad_body", error=str(exc).split(":")[0]),
+                        arrived=False,
+                        permanent=True,
                     ) from None
             headers["Content-Type"] = target.content_type
             content = body.encode("utf-8")
@@ -129,7 +131,7 @@ class HttpAdapter:
             content=content,
         )
         check_status(response, host=host)
-        return CallOutcome(detail=T("http_ok", host=host, status=response.status_code))
+        return CallOutcome(detail=T.later("http_ok", host=host, status=response.status_code))
 
 
 __all__ = ["HttpAdapter", "render_body"]

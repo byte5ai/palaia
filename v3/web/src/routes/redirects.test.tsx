@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, matchRoutes, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
@@ -47,5 +47,26 @@ describe("old dashboard addresses (issue 570)", () => {
       );
       expect(screen.queryByText(/that page doesn't exist/i)).not.toBeInTheDocument();
     }
+  });
+});
+
+/** Every fixed address a link in the dashboard's source leads to. */
+const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*"], {
+  eager: true,
+  import: "default",
+  query: "?raw",
+});
+
+describe("links inside the dashboard (issue 1368)", () => {
+  it("lead to a page that exists", () => {
+    const links = Object.entries(sources).flatMap(([file, source]) =>
+      [...source.matchAll(/\bto(?:=|: ?)\{?["`](\/[^"`$]*)["`]/g)].map((match) => ({ file, to: match[1]! })),
+    );
+    expect(links.length).toBeGreaterThan(50);
+    const dead = links.filter(({ to }) => {
+      const matches = matchRoutes(routes, to);
+      return !matches || matches.at(-1)!.route.path === "*";
+    });
+    expect(dead).toEqual([]);
   });
 });

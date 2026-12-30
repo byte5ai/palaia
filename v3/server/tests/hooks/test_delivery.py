@@ -145,3 +145,32 @@ async def test_hook_secret_never_appears_in_log_output_during_create_or_delivery
         await dispatcher.aclose()
 
     assert created.secret not in caplog.text
+
+
+@pytest.mark.anyio
+async def test_an_address_that_starts_to_fail_is_marked_and_told_once(
+    tmp_path: Path, local_receiver: LocalReceiver
+) -> None:
+    """Issue #1389: dropped events were visible nowhere."""
+    local_receiver.status_code = 500
+    store = HookStore(tmp_path)
+    outbox = HookOutbox(tmp_path / "outbox.sqlite3")
+    notes: list[tuple[str, str]] = []
+    dispatcher = HookDispatcher(
+        store,
+        outbox,
+        max_attempts=1,
+        notify=lambda title, body: notes.append((str(title), str(body))),
+    )
+    hook = store.create(local_receiver.url + "?key=do-not-show").info
+    for _ in range(2):
+        dispatcher.on_event(Envelope(event="hub.started", data={}, origin="hub"))
+        await dispatcher.deliver_due()
+    assert "500" in (outbox.failure_of(hook.id) or "")
+    assert len(notes) == 1 and "do-not-show" not in repr(notes)
+
+    local_receiver.status_code = 200
+    dispatcher.on_event(Envelope(event="hub.started", data={}, origin="hub"))
+    await dispatcher.deliver_due()
+    await dispatcher.aclose()
+    assert outbox.failure_of(hook.id) is None

@@ -16,7 +16,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastmcp import FastMCP
@@ -235,22 +235,32 @@ def _secret_users(
     return users
 
 
-def _target_users(
+def _hands_work_to(
+    kind: Literal["target", "agent"],
     name: str,
     automation_store: AutomationStore | None,
     telegram_runtime: TelegramRuntime | None,
 ) -> list[str]:
-    """Who uses the agent target ``name`` (issue #1103), one line each."""
+    """Who hands work to the agent target (issue #1103) or the palaia agent
+    (issue #1392) ``name``, one line each."""
     users: list[str] = []
     if automation_store is not None:
         for automation in automation_store.list_info():
             action = automation.action
-            if action.kind == "target" and action.target == name:
+            used = (
+                action.target
+                if action.kind == "target"
+                else action.agent
+                if action.kind == "agent"
+                else None
+            )
+            if action.kind == kind and used == name:
                 users.append(f"automation {automation.name!r}")
     if telegram_runtime is not None:
         for route in telegram_runtime.service.routes.routes:
             destination = route.destination
-            if destination.kind == "target" and destination.target == name:
+            used_here = [destination.target] if kind == "target" else destination.agents or []
+            if destination.kind == kind and name in used_here:
                 users.append(f"Telegram rule {route.bot}/{route.chat}")
     return users
 
@@ -747,7 +757,16 @@ def create_app(
     outbox: HookOutbox | None = None
     if hook_store is not None:
         outbox = hook_outbox or HookOutbox(_default_outbox_path())
-        dispatcher = HookDispatcher(hook_store, outbox)
+        hook_notify = None
+        if notification_store is not None:
+            posted_to = notification_store
+
+            def hook_notify(title: Text, body: Text) -> object:
+                return posted_to.create(
+                    title=title, body=body, source="automations", link="/automations?view=webhooks"
+                )
+
+        dispatcher = HookDispatcher(hook_store, outbox, notify=hook_notify)
         event_bus.on(dispatcher.on_event)
 
     # SPEC-307: the automations dispatcher, same "in-process bus consumer"
@@ -1451,7 +1470,9 @@ def create_app(
         app.include_router(
             build_targets_router(
                 target_service,
-                users_of=lambda name: _target_users(name, automation_store, telegram_runtime),
+                users_of=lambda name: _hands_work_to(
+                    "target", name, automation_store, telegram_runtime
+                ),
             )
         )
 
@@ -1539,7 +1560,14 @@ def create_app(
 
     # SPEC-704: palaia agents.
     if agent_service is not None:
-        app.include_router(build_agents_router(agent_service))
+        app.include_router(
+            build_agents_router(
+                agent_service,
+                users_of=lambda name: _hands_work_to(
+                    "agent", name, automation_store, telegram_runtime
+                ),
+            )
+        )
 
     # SPEC-703: the admin journal for Settings › Activity, and the admin
     # tools bound to this app's own routes — last, so they see every route

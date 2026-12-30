@@ -121,7 +121,8 @@ class MessengerAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["messenger"] = "messenger"
-    #: A recipient handle, or a broadcast query (``*``, ``capability:<tag>``).
+    #: An AI app (``app:claude-code``), a project (``project:<words>``), a
+    #: recipient handle, or a broadcast query (``*``, ``capability:<tag>``).
     to: str
     message_type: Literal["request", "inform", "question", "handoff", "broadcast"] = "inform"
     urgency: Literal["low", "normal", "high"] = "normal"
@@ -177,6 +178,8 @@ class AutomationInfo(BaseModel):
     action: Action
     enabled: bool
     created_at: str
+    #: Why the last delivery did not work, ``None`` when it did (issue #1389).
+    failure: str | None = None
 
     @classmethod
     def from_record(cls, record: AutomationRecord) -> AutomationInfo:

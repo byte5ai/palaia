@@ -47,8 +47,9 @@ from ..automations.conditions import ConditionError, evaluate, validate_conditio
 from ..curator.session import SessionRequest
 from ..events.schema import Envelope
 from ..gateway.config import ProfileConfig
+from ..i18n import Text
 from ..netroute.provider import DirectRoutes, RouteProvider
-from ..telegram.models import InboundMessage
+from ..telegram.models import InboundMessage, MessageRefusedError
 from .cron import CronSchedule, parse_timezone
 from .messenger import AgentHandles, Taken, agent_handle, agent_of_handle
 from .model import (
@@ -101,7 +102,7 @@ RUN_TOKEN_PREFIX = AGENT_ACTOR_PREFIX
 STEP_STOP_SECONDS = 30.0
 
 Publish = Callable[[str, dict[str, Any]], None]
-Notify = Callable[[str, str], object]
+Notify = Callable[[str | Text, str | Text], object]
 
 
 class ProfileHost(Protocol):
@@ -199,8 +200,11 @@ class AgentService:
         telegram_routes: Callable[[], list[tuple[str, str, list[str]]]] | None = None,
         handles: AgentHandles | None = None,
         clock: Callable[[], datetime] | None = None,
+        hub_zone: Callable[[], ZoneInfo | None] = lambda: None,
     ) -> None:
         self.store = store
+        #: The hub's time zone, for an agent without its own (issue #1365).
+        self._hub_zone = hub_zone
         self.journal = journal
         self.runs = ActiveRuns()
         #: The profiles this service mounted (and so owns).
@@ -221,6 +225,11 @@ class AgentService:
         self._routes: RouteProvider = route_provider or DirectRoutes()
         self._publish = publish
         self._notify = notify
+        #: Told which Telegram message starts no run after all, and why
+        #: (issue #1387): ``(bot, chat id, message id, reason)``. Set by the hub.
+        self.message_refused: Callable[[str, int, int, Text], object] | None = None
+        #: The day each agent's skipped runs were last notified about.
+        self._skips_told: dict[str, str] = {}
         self._hub_model = hub_model
         self._telegram_routes = telegram_routes
         #: The agents' messenger handles; ``None``: this hub has no messenger.
@@ -393,6 +402,12 @@ class AgentService:
                     self.store.put(previous)
                 await self._sync_handle(previous, name=agent.name)
                 raise AgentError(T("mount_failed", error=exc)) from exc
+            if previous is not None and (
+                (agent.enabled and not previous.enabled)
+                or agent.triggers.schedule != previous.triggers.schedule
+                or agent.timezone != previous.timezone
+            ):
+                self._count_from_now(agent.name)
         self._emit("agent.saved", {"agent": agent.name})
         return agent
 
@@ -443,6 +458,8 @@ class AgentService:
         agent = self.store.require(name)
         updated = agent.model_copy(update={"enabled": enabled})
         self.store.put(updated)
+        if enabled and not agent.enabled:
+            self._count_from_now(name)
         if updated.tools.messenger:
             # The directory says whether it answers now.
             await self._sync_handle(updated)
@@ -454,6 +471,7 @@ class AgentService:
             if queue is not None:
                 for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
                     self._drop_order(dropped)
+                    self._refuse_message(dropped, T.later("msg_off", name=name))
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
             # The orders that had no room in the queue go too.
             for order in self.journal.orders():
@@ -520,10 +538,23 @@ class AgentService:
             if name in agents
         ]
 
+    def _zone(self, agent: AgentDefinition) -> ZoneInfo | None:
+        """The zone ``agent``'s schedule and its day are read in: its own,
+        else the hub's, else (``None``) the server's."""
+        return parse_timezone(agent.timezone) or self._hub_zone()
+
+    def zone_changed(self) -> None:
+        """The hub's time zone is another one now: an agent without its own
+        counts from now, so none runs at once for a time that only passed
+        because the zone moved."""
+        for agent in self.store.list():
+            if not agent.timezone and agent.triggers.schedule:
+                self._count_from_now(agent.name)
+
     def next_run(self, agent: AgentDefinition) -> datetime | None:
         if not agent.enabled or not agent.triggers.schedule:
             return None
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         now = self._clock()
         found = [
             moment
@@ -567,6 +598,8 @@ class AgentService:
         model = agent.model
         if agent.mode == "script_only":
             lines.append(T("sum_model_script_only"))
+        elif self._model_missing(agent):
+            lines.append(T("sum_model_missing"))
         elif model is None:
             lines.append(T("sum_model_settings"))
         elif model.choice == "tool":
@@ -582,7 +615,7 @@ class AgentService:
                 )
             )
         when: list[str] = []
-        zone = agent.timezone or T("sum_server_tz")
+        zone = str(self._zone(agent) or T("sum_server_tz"))
         when += [T("sum_on_schedule", schedule=s, zone=zone) for s in agent.triggers.schedule]
         for trigger in agent.triggers.events:
             cond = " && ".join(f"{c.field} {c.op} {c.value!r}" for c in trigger.condition)
@@ -746,6 +779,7 @@ class AgentService:
                     )
                     # A restart must not queue it again.
                     self._drop_order(current)
+                    self._refuse_message(current, T.later("msg_off", name=name))
                 current = await self._next(name, queue)
         finally:
             queue.running = False
@@ -768,10 +802,12 @@ class AgentService:
         return current
 
     async def run_now(self, name: str) -> TriggerState:
+        self._require_model(name)
         return await self.trigger(name, _Pending(kind="manual", detail="started by hand"))
 
     async def test(self, name: str, message: str | None = None) -> TestOutcome:
         """One dry run: its Telegram messages are kept for the caller."""
+        self._require_model(name)
         loop = asyncio.get_running_loop()
         done: asyncio.Future[TestOutcome] = loop.create_future()
         inputs = [UntrustedInput("test message", message)] if message else []
@@ -789,13 +825,15 @@ class AgentService:
             mentioned = [m.lower() for m in _MENTION.findall(message.text or "")]
             chosen = [a for a in agents if a in mentioned]
             if len(chosen) != 1:
-                return (
-                    "several agents share this chat and the message named none of them; "
-                    f"name one with {', '.join('@' + a for a in agents)}"
+                names = ", ".join("@" + a for a in agents)
+                raise MessageRefusedError(
+                    T.later("msg_name_one", names=names),
+                    answer=T.later("chat_name_one", names=names),
                 )
             name = chosen[0]
-        if self.store.get(name) is None:
-            raise RuntimeError(f"the route names agent {name!r}, which does not exist")
+        agent = self.store.get(name)
+        if agent is None:
+            raise MessageRefusedError(T.later("msg_no_agent", name=name))
         sender = message.sender_label
         asking = AskingChat(bot=message.bot, chat=message.chat_ref, message_id=message.message_id)
         pending = _Pending(
@@ -809,8 +847,63 @@ class AgentService:
                 f"{message.message_id}, text=...)."
             ),
         )
+        day = _day(self._clock(), self._zone(agent))
+        if agent.enabled and self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
+            self._skip(agent, pending, day)
+            raise MessageRefusedError(
+                self._limit_reached(agent), answer=T.later("chat_limit", name=name)
+            )
         state = await self.trigger(name, pending)
+        if state == "disabled":
+            raise MessageRefusedError(
+                T.later("msg_off", name=name), answer=T.later("chat_off", name=name)
+            )
+        if state == "full":
+            raise MessageRefusedError(
+                T.later("msg_full", name=name), answer=T.later("chat_full", name=name)
+            )
         return f"agent {name!r}: run {state}"
+
+    def exists(self, name: str) -> bool:
+        return self.store.get(name) is not None
+
+    def _limit_reached(self, agent: AgentDefinition) -> Text:
+        return T.later("msg_limit", name=agent.name, count=agent.limits.max_runs_per_day)
+
+    def _refuse_message(self, pending: _Pending, reason: Text) -> None:
+        """The Telegram message ``pending`` waited with starts no run."""
+        asking = pending.asking
+        if asking is not None and self.message_refused is not None:
+            self.message_refused(asking.bot, int(asking.chat), asking.message_id, reason)
+
+    def _skip(self, agent: AgentDefinition, pending: _Pending, day: str) -> RunRecord:
+        """Journal a run past the daily limit, and tell the owner once a day
+        (issue #1387: it used to end without a word)."""
+        run_id = self.journal.record_skipped(
+            agent.name,
+            pending.kind,
+            pending.detail,
+            f"skipped: the agent already ran {agent.limits.max_runs_per_day} times today "
+            "(limits.max_runs_per_day; dry runs count too)",
+            day=day,
+            test=pending.test,
+            order=pending.order,
+        )
+        pending.order = None
+        if (
+            not pending.test
+            and agent.reports_to.dashboard
+            and self._notify is not None
+            and self._skips_told.get(agent.name) != day
+        ):
+            self._skips_told[agent.name] = day
+            try:
+                self._notify(T.later("skip_title", name=agent.name), self._limit_reached(agent))
+            except Exception:  # noqa: BLE001
+                logger.exception("agents: could not post a notification")
+        record = self.journal.run(run_id)
+        assert record is not None
+        return record
 
     async def on_automation(
         self, agent: str, automation: str, text: str, *, delivery: str = ""
@@ -962,18 +1055,25 @@ class AgentService:
 
     # ----------------------------------------------------------- schedule
 
+    def _count_from_now(self, name: str) -> None:
+        """The schedule of ``name`` counts from now on (issue #1388): what
+        would have been due while it was off, or by a schedule it did not
+        have yet, was not missed. Only a hub that was down makes up for a
+        run."""
+        self.journal.set_last_fired(name, self._clock())
+
     def _due(self, agent: AgentDefinition, now: datetime) -> str | None:
         """The schedule that is due for ``agent`` now, if any.
 
         Catch-up rule: measured from the last firing (or the agent's
-        creation), so slots missed while the hub was down fire **once**,
+        creation, or :meth:`_count_from_now`), so slots missed while the hub was down fire **once**,
         at the next look — never once per missed slot.
         """
         last = self.journal.last_fired(agent.name)
         if last is None:
             created = datetime.fromisoformat(agent.created_at.replace("Z", "+00:00"))
             last = created
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         for expression in agent.triggers.schedule:
             moment = CronSchedule.parse(expression).next_after(last, tz)
             if moment is not None and moment <= now:
@@ -1017,7 +1117,7 @@ class AgentService:
         queue = self._queues.get(agent.name)
         if queue is not None and (queue.running or queue.pending):
             return False
-        day = _day(now, parse_timezone(agent.timezone))
+        day = _day(now, self._zone(agent))
         if self.journal.runs_on(agent.name, day) >= agent.limits.max_runs_per_day:
             return False
         return self._profile_problem(agent) is None
@@ -1034,28 +1134,14 @@ class AgentService:
 
     async def _execute(self, name: str, pending: _Pending) -> TestOutcome | None:
         agent = self.store.require(name)
-        tz = parse_timezone(agent.timezone)
+        tz = self._zone(agent)
         day = _day(self._clock(), tz)
         # A dry run costs what a run costs (its steps and its model), so it
         # counts against the same daily cap (#1090).
         if self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
-            reason = (
-                f"skipped: the agent already ran {agent.limits.max_runs_per_day} times today "
-                "(limits.max_runs_per_day; dry runs count too)"
-            )
-            run_id = self.journal.record_skipped(
-                name,
-                pending.kind,
-                pending.detail,
-                reason,
-                day=day,
-                test=pending.test,
-                order=pending.order,
-            )
-            pending.order = None
-            record = self.journal.run(run_id)
-            assert record is not None
-            return TestOutcome(run=record, messages=[])
+            skipped = self._skip(agent, pending, day)
+            self._refuse_message(pending, self._limit_reached(agent))
+            return TestOutcome(run=skipped, messages=[])
         # An agent that cannot run leaves its messenger mail where it is.
         runnable = self._profile_problem(agent) is None
         waiting: list[Taken] = []
@@ -1267,6 +1353,18 @@ class AgentService:
         if result.limit_hit:
             return "limit", reason
         return "failed", reason
+
+    def _model_missing(self, agent: AgentDefinition) -> bool:
+        """Whether ``agent`` needs a model and none is chosen (issue #1377)."""
+        if agent.mode == "script_only" or agent.model is not None:
+            return False
+        hub = self._current_hub_model()
+        return hub is not None and hub.choice == "none"
+
+    def _require_model(self, name: str) -> None:
+        """Said to the person who starts a run, not only in its journal."""
+        if self._model_missing(self.store.require(name)):
+            raise AgentError(T("no_model", name=name))
 
     def _current_hub_model(self) -> Any:
         if self._hub_model is None:

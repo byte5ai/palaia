@@ -12,7 +12,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Field, Input } from "../../components/Field";
-import { isWebAddress } from "../../components/inputRules";
+import { amountOf, amountText, isWebAddress } from "../../components/inputRules";
 import { AddressInput, AmountInput } from "../../components/RestrictedInput";
 import { StatusPill } from "../../components/StatusPill";
 import type {
@@ -45,19 +45,6 @@ function reasonOf(err: unknown, locale: Locale): string {
     }
   }
   return describeApiError(err, locale);
-}
-
-/** A number typed in either language ("2.5" or "2,5"); `null` when empty,
- * `NaN` when it is not a number of 0 or more. */
-function parseAmount(text: string): number | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed.replace(",", "."));
-  return Number.isFinite(value) && value >= 0 ? value : Number.NaN;
-}
-
-function amountText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
 }
 
 function initialPick(model: ModelView, requireAnswer: boolean): Pick | null {
@@ -124,9 +111,9 @@ export function ModelChooser({
     setKey("");
   }
 
-  const limitValue = parseAmount(limit);
-  const priceInValue = parseAmount(priceIn);
-  const priceOutValue = parseAmount(priceOut);
+  const limitValue = amountOf(limit);
+  const priceInValue = amountOf(priceIn);
+  const priceOutValue = amountOf(priceOut);
   const apiInvalid =
     limitValue === null ||
     [limitValue, priceInValue, priceOutValue].some(Number.isNaN) ||

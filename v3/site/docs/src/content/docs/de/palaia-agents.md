@@ -4,11 +4,11 @@ description: "Kleine Helfer, die von selbst auf deinem palaia-Server laufen: nac
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "6d84516803"
+  setting-one-up: "27eb6230fd"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "ba9ff2c5b5"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "0ab3efb3e0"
+  runs: "2f2f76a739"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -65,7 +65,8 @@ Ein Agent hat:
   weiß, was der letzte getan hat. Er darf alles in diesem Gedächtnis ändern,
   also gib ihm ein eigenes.
 - **Wann er läuft**: nach Zeitplan (`0 7 * * *` ist jeden Tag um 7:00, in
-  der Zeitzone des Servers oder der, die du angibst), bei einem Ereignis
+  der Zeitzone unter **Einstellungen › Zeitzone** oder der, die du für den
+  Agenten angibst), bei einem Ereignis
   (etwa wenn in einem bestimmten Ordner eine Notiz geschrieben wurde;
   Gedächtnis-Ereignisse kommen nur aus seinem eigenen Gedächtnis), bei einer
   Telegram-Nachricht, bei einer Nachricht an sein Messenger-Handle oder von
@@ -86,6 +87,12 @@ Ein Agent hat:
   selbst schicken darf. Ein Skript-Schritt bekommt höchstens die Zeit, die
   vom Lauf noch übrig ist, und hört auf, wenn der Lauf aufhört, auch während
   sein Image noch heruntergeladen wird.
+
+Um einen Agenten später zu ändern, wähle bei ihm unter **Agenten** den Knopf
+**Ändern** oder bitte deine KI-App darum. palaia zeigt die neue
+Zusammenfassung, bevor es etwas speichert. Ein Agent, den eine
+Telegram-Regel oder eine Automation noch nutzt, lässt sich nicht löschen:
+palaia nennt die Regel, damit du sie zuerst ändern kannst.
 
 ## Was ein Agent nie tun kann {#what-an-agent-can-never-do}
 
@@ -200,6 +207,9 @@ Telegram-Nachrichten kommen zu dir zurück, statt verschickt zu werden. Was
 er während eines Probelaufs in sein Gedächtnis schreibt, bleibt, und ein
 Probelauf zählt wie jeder andere Lauf zu den Läufen pro Tag, weil er
 genauso viel kostet.
+
+Schaltest du einen Agenten ein oder änderst du seinen Zeitplan, holt er
+nichts nach: Er läuft zum nächsten fälligen Zeitpunkt.
 
 ## Skript-Schritte {#script-steps}
 

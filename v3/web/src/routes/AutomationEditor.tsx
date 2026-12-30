@@ -11,6 +11,7 @@
 import { useEffect, useId, useState } from "react";
 
 import {
+  ChoicesPending,
   Button,
   ConfirmDialog,
   Dialog,
@@ -39,9 +40,12 @@ import type {
 import { api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
-import { useLocale, useMessages } from "../lib/i18n";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
+import { isPending, type Load, useList } from "../lib/useList";
 import { AutomationsIcon, TrashIcon } from "../shell/icons";
 import { automationEditorMessages } from "./AutomationEditor.messages";
+import { MessengerRecipient } from "./MessengerRecipient";
+import { isGroup, namesSomebody, recipientName } from "./MessengerRecipient.messages";
 
 type EditorTexts = (typeof automationEditorMessages)["byLocale"]["en"];
 
@@ -74,10 +78,8 @@ const ACTION_KINDS: AutomationAction["kind"][] = [
  * happened, and the event's data as JSON — the hub's own default. */
 const FORWARD_TEMPLATE = "palaia event {{event}}\n{{data}}";
 const DEFAULT_RULE_CALLS = 20;
-const MESSAGE_TYPES: TelegramMessageType[] = ["inform", "request", "question", "handoff", "broadcast"];
+const MESSAGE_TYPES: TelegramMessageType[] = ["inform", "request", "question", "handoff"];
 const URGENCIES: TelegramUrgency[] = ["low", "normal", "high"];
-/** An example in an empty field, not language. */
-const RECIPIENT_EXAMPLE = "claude-code";
 
 const CONDITION_FIELDS = ["event", "origin", "vault"];
 
@@ -148,6 +150,8 @@ function recipesFor(t: EditorTexts): Recipe[] {
   ];
 }
 
+const agentNames = () => api.listAgents().then((list) => list.map((view) => view.agent.name));
+
 function defaultActionFor(kind: AutomationAction["kind"]): AutomationAction {
   if (kind === "memory_write") {
     return { kind, vault: "", what_it_concerns_template: "", why_keep_template: "", content_template: "" };
@@ -208,10 +212,10 @@ function ActionFields({
 }: {
   action: AutomationAction;
   memories: string[] | null;
-  /** The agent targets, `null` until they are loaded (or when they cannot be). */
-  targets: TargetInfo[] | null;
-  /** The palaia agents' names, `null` likewise. */
-  agents: string[] | null;
+  /** The agent targets, and how to load them again. */
+  targets: [Load<TargetInfo[]>, () => void];
+  /** The palaia agents' names, likewise. */
+  agents: [Load<string[]>, () => void];
   onChange: (action: AutomationAction) => void;
 }) {
   const t = useMessages(automationEditorMessages);
@@ -224,18 +228,22 @@ function ActionFields({
   if (action.kind === "target" || action.kind === "agent") {
     const choices =
       action.kind === "target"
-        ? (targets ?? []).map((info) => ({
+        ? (targets[0].data ?? []).map((info) => ({
             value: info.target.name,
             label: info.target.label || info.target.name,
           }))
-        : (agents ?? []).map((name) => ({ value: name, label: name }));
+        : (agents[0].data ?? []).map((name) => ({ value: name, label: name }));
     const chosen = action.kind === "target" ? action.target : action.agent;
     const none = action.kind === "target" ? t.noTargets : t.noAgents;
-    const loaded = action.kind === "target" ? targets !== null : agents !== null;
+    const [load, reload] = action.kind === "target" ? targets : agents;
+    const label = action.kind === "target" ? t.targetField : t.agentField;
     return (
       <div className="stack stack--4">
-        <Field label={action.kind === "target" ? t.targetField : t.agentField} controlId={choiceId}>
-          {loaded && choices.length === 0 ? (
+        {isPending(load) ? (
+          <ChoicesPending label={label} load={load} onRetry={reload} />
+        ) : (
+        <Field label={label} controlId={choiceId}>
+          {choices.length === 0 ? (
             <span className="t-sm t-muted">{none}</span>
           ) : (
             <select
@@ -261,6 +269,7 @@ function ActionFields({
             </select>
           )}
         </Field>
+        )}
         <Field label={t.textToSend} hint={t.textToSendHint} controlId={textId}>
           <textarea
             id={textId}
@@ -287,30 +296,41 @@ function ActionFields({
   if (action.kind === "messenger") {
     return (
       <div className="stack stack--4">
-        <LabeledInput
+        <MessengerRecipient
           label={t.recipient}
-          hint={t.recipientHint}
-          placeholder={RECIPIENT_EXAMPLE}
           value={action.to}
-          onChange={(e) => onChange({ ...action, to: e.target.value })}
+          onValue={(to) =>
+            onChange({
+              ...action,
+              to,
+              // The hub takes a group only as a message to a group.
+              message_type: isGroup(to)
+                ? "broadcast"
+                : action.message_type === "broadcast"
+                  ? "inform"
+                  : action.message_type,
+            })
+          }
         />
         <div className="row row--wrap">
-          <Field label={t.messageKind} controlId={typeId}>
-            <select
-              id={typeId}
-              className="input"
-              value={action.message_type}
-              onChange={(e) =>
-                onChange({ ...action, message_type: e.target.value as TelegramMessageType })
-              }
-            >
-              {MESSAGE_TYPES.map((value) => (
-                <option key={value} value={value}>
-                  {t.messageType(value)}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {isGroup(action.to) ? null : (
+            <Field label={t.messageKind} controlId={typeId}>
+              <select
+                id={typeId}
+                className="input"
+                value={action.message_type}
+                onChange={(e) =>
+                  onChange({ ...action, message_type: e.target.value as TelegramMessageType })
+                }
+              >
+                {MESSAGE_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {t.messageType(value)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label={t.priority} controlId={urgencyId}>
             <select
               id={urgencyId}
@@ -544,11 +564,11 @@ export function AutomationDialog({
     prefill?.action ?? defaultActionFor("notification"),
   );
   const [memories, setMemories] = useState<string[] | null>(null);
-  const [targets, setTargets] = useState<TargetInfo[] | null>(null);
-  const [agents, setAgents] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const actionKind = action.kind;
+  // What an action can pick from is fetched when it is first chosen.
+  const targets = useList(() => api.listTargets(), open && action.kind === "target");
+  const agents = useList(agentNames, open && action.kind === "agent");
 
   useEffect(() => {
     if (!open) return;
@@ -566,39 +586,6 @@ export function AutomationDialog({
     };
   }, [open]);
 
-  // What an action can pick from is fetched when it is first chosen.
-  useEffect(() => {
-    if (!open || actionKind !== "target" || targets !== null) return;
-    let cancelled = false;
-    api
-      .listTargets()
-      .then((list) => {
-        if (!cancelled) setTargets(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTargets([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, actionKind, targets]);
-
-  useEffect(() => {
-    if (!open || actionKind !== "agent" || agents !== null) return;
-    let cancelled = false;
-    api
-      .listAgents()
-      .then((list) => {
-        if (!cancelled) setAgents(list.map((view) => view.agent.name));
-      })
-      .catch(() => {
-        if (!cancelled) setAgents([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, actionKind, agents]);
-
   async function submit() {
     setError(null);
     if (!name.trim()) {
@@ -607,6 +594,10 @@ export function AutomationDialog({
     }
     // The field says what is wrong with the number.
     if (action.kind === "target" && wholeNumber(String(action.max_calls_per_hour), 1, 1000) === null) return;
+    if (action.kind === "messenger" && !namesSomebody(action.to)) {
+      setError(t.recipientRequired);
+      return;
+    }
     setSaving(true);
     try {
       const created = await api.createAutomation({
@@ -730,6 +721,7 @@ function DeliveryLog({ automationId }: { automationId: string }) {
           <StatusPill tone={DELIVERY_TONE[entry.status]}>
             {t.deliveryWord(entry.status)}
           </StatusPill>
+          {entry.last_error ? <p className="automations-reason">{entry.last_error}</p> : null}
         </li>
       ))}
     </ul>
@@ -737,16 +729,17 @@ function DeliveryLog({ automationId }: { automationId: string }) {
 }
 
 /** What an automation does, as the end of a sentence. */
-function actionSummary(t: EditorTexts, action: AutomationAction): string {
+function actionSummary(t: EditorTexts, action: AutomationAction, locale: Locale): string {
   if (action.kind === "target") return t.summaryTarget(action.target);
   if (action.kind === "agent") return t.summaryAgent(action.agent);
-  if (action.kind === "messenger") return t.summaryMessenger(action.to);
+  if (action.kind === "messenger") return t.summaryMessenger(recipientName(action.to, locale));
   return lowerFirst(t.actionKind(action.kind));
 }
 
 function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; onChanged: () => void }) {
   const toast = useToast();
   const t = useMessages(automationEditorMessages);
+  const locale = useLocale();
   const labelId = useId();
   const [testResult, setTestResult] = useState<DeliveryLogEntry | null>(null);
   const [testing, setTesting] = useState(false);
@@ -788,6 +781,8 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
     } finally {
       setTesting(false);
     }
+    // A test that works clears the mark of a failing automation.
+    onChanged();
   }
 
   return (
@@ -799,19 +794,21 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
           </span>
           <span className="listrow__desc">
             {t.rowSummary(
-              lowerFirst(t.trigger(automation.trigger_event)),
-              actionSummary(t, automation.action),
+              t.rowTrigger(automation.trigger_event),
+              actionSummary(t, automation.action, locale),
               automation.condition.length > 0,
             )}
           </span>
         </div>
         <div className="automations-row__actions">
+          {automation.failure ? <StatusPill tone="error">{t.failing}</StatusPill> : null}
           <span className="t-sm t-muted" aria-hidden="true">
             {automation.enabled ? t.on : t.off}
           </span>
           <Switch checked={automation.enabled} onChange={(on) => void toggle(on)} labelledBy={labelId} />
         </div>
       </div>
+      {automation.failure ? <p className="t-sm automations-reason">{automation.failure}</p> : null}
       <div className="automations-row__tools">
         <Button size="sm" onClick={() => void testFire()} loading={testing}>
           {t.testIt}

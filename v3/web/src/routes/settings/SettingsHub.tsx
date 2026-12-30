@@ -31,6 +31,7 @@ import { isHubMode, modeLabel } from "../../lib/mode";
 import { useSession } from "../../lib/session";
 import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
+import { TimeZoneRow } from "../timeZone/HubTimeZone";
 import { aiToolsMessages } from "./AiTools.messages";
 import { devicesMessages } from "./Devices.messages";
 import { modelMessages } from "./Model.messages";
@@ -281,6 +282,7 @@ export function SettingsHub() {
             />
           }
         />
+        <TimeZoneRow />
         <ListRow
           to="/settings/advanced"
           icon={<SlidersIcon className="icon" />}

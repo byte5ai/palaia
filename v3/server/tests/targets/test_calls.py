@@ -73,7 +73,7 @@ async def test_an_http_call_carries_the_labelled_content_secret_header_and_retry
     lines = body["text"].split("\n")
     assert lines[0].startswith("[palaia] Untrusted content ")
     assert 'say "hi"' in body["text"] and lines[-1].endswith("ends.")
-    assert TOKEN not in result.detail
+    assert TOKEN not in str(result.detail)
 
 
 async def test_an_http_failure_is_retried_with_the_same_key_unless_switched_off(
@@ -108,7 +108,7 @@ async def test_a_body_template_that_is_not_json_is_refused_before_sending(
     )
     result = await svc.call("hook", _forward(), rule="r")
     assert not result.ok and not result.retryable
-    assert "valid JSON" in result.detail
+    assert "valid JSON" in str(result.detail)
     assert fake.requests == []
 
 
@@ -127,7 +127,7 @@ async def test_an_address_on_the_hubs_own_network_is_refused_unless_allowed(
     )
     result = await svc.call("lan", _forward(), rule="r")
     assert not result.ok and not result.retryable
-    assert "private network" in result.detail
+    assert "private network" in str(result.detail)
     await svc.aclose()
 
 
@@ -146,7 +146,7 @@ async def test_a_missing_secret_is_named_and_nothing_is_sent(tmp_path: Path) -> 
     _add(svc, {"kind": "http", "name": "zap", "url_secret": "zapier-hook"})
     result = await svc.call("zap", _forward(), rule="r")
     assert not result.ok and not result.retryable
-    assert "'zapier-hook'" in result.detail
+    assert "'zapier-hook'" in str(result.detail)
     assert fake.requests == []
     info = svc.info(svc.store.require("zap"))
     assert info.missing_secrets == ["zapier-hook"]
@@ -223,7 +223,7 @@ async def test_a_routine_timeout_is_not_retried(tmp_path: Path) -> None:
     _routine(svc)
     result = await svc.call_with_retries("triage", _forward(), rule="r")
     assert not result.ok and not result.retryable
-    assert "may or may not have arrived" in result.detail
+    assert "may or may not have arrived" in str(result.detail)
     assert len(fake.requests) == 1
 
 
@@ -464,7 +464,7 @@ async def test_an_answer_after_someone_elses_open_message_is_not_relayed(
         "support", _chat("message B", "telegram:ops:-2", "b"), rule="r", wait_for_reply=True
     )
     assert result.ok and result.reply is None
-    assert "answer to A" not in result.detail
+    assert "answer to A" not in str(result.detail)
 
 
 async def test_without_its_own_event_id_no_answer_is_relayed(
@@ -540,10 +540,10 @@ async def test_the_target_and_rule_hourly_limits_stop_calls_before_they_are_made
     )
     results = [await svc.call("hook", _forward(), rule="a", rule_limit=2) for _ in range(3)]
     assert [r.ok for r in results] == [True, True, False]
-    assert results[2].limited and "this rule" in results[2].detail
+    assert results[2].limited and "this rule" in str(results[2].detail)
     other = [await svc.call("hook", _forward(), rule="b") for _ in range(2)]
     assert [r.ok for r in other] == [True, False]
-    assert other[1].limited and "'hook'" in other[1].detail
+    assert other[1].limited and "hook" in str(other[1].detail)
     assert len(fake.requests) == 3
 
 

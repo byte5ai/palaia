@@ -5446,6 +5446,7 @@
                 "oauth_enabled",
                 "oauth_issuer",
                 "public_url",
+                "timezone",
                 "tunnel",
                 "update_channel"
               ],
@@ -5517,6 +5518,7 @@
                 "oauth_enabled",
                 "oauth_issuer",
                 "public_url",
+                "timezone",
                 "tunnel",
                 "update_channel"
               ],

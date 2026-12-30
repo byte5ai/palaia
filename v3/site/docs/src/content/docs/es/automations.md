@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "74b28d29bf"
+  trying-a-rule-before-its-live: "9676467ed0"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -66,6 +66,11 @@ guarda la nota o pone el valor), así que comprueba qué hace la parte
 «Entonces» antes de probarla. Cada vez que se dispara una regla, de verdad o
 como prueba, queda registrada con el resultado, así puedes ver de un vistazo
 si una regla que configuraste hace tiempo sigue haciendo algo.
+
+Cuando una regla falla, la lista la marca con **Falla** e indica el motivo,
+y palaia te envía una notificación. No la repite con cada fallo posterior.
+La marca desaparece en cuanto la regla vuelve a funcionar. Los
+[webhooks](#webhooks) lo muestran igual.
 
 ## Destinos de agentes {#agent-targets}
 

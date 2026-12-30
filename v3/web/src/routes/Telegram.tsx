@@ -78,7 +78,10 @@ import {
 import { EditIcon, TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
+import { useList } from "../lib/useList";
+import { EVERY } from "./telegramChats";
 import { telegramSessionMessages } from "./TelegramSession.messages";
+import { recipientName } from "./MessengerRecipient.messages";
 import { type RouteDraft, TelegramRuleForm } from "./TelegramRuleForm";
 import { SessionDestinationLabel } from "./TelegramSession";
 import { sessionTarget } from "./telegramSessionNames";
@@ -88,8 +91,7 @@ import { telegramSendersMessages } from "./TelegramSenders.messages";
 const SETUP_GUIDE_URL =
   "https://github.com/byte5ai/palaia/blob/main/v3/docs/telegram.md";
 
-/** The routing wildcard: every chat the bot receives from. */
-const EVERY = "*";
+const agentNames = () => api.listAgents().then((list) => list.map((view) => view.agent.name));
 
 type T = (typeof telegramMessages)["byLocale"]["en"];
 
@@ -207,7 +209,7 @@ function destinationLabel(
     );
   }
   if (destination.startsWith("messenger:")) {
-    return t.destMessenger(destination.slice("messenger:".length));
+    return t.destMessenger(recipientName(destination.slice("messenger:".length), locale));
   }
   if (destination.startsWith("inbox:")) {
     return t.destInbox(destination.slice("inbox:".length));
@@ -577,8 +579,19 @@ interface RouteRow extends TelegramRoute {
   id: string;
 }
 
+/** What the chats that wrote are called now, by `bot/number`. */
+function chatNames(recent: TelegramRecentMessage[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const entry of recent) {
+    const key = `${entry.bot}/${entry.chat_id}`;
+    if (entry.chat_username && !names.has(key)) names.set(key, `@${entry.chat_username}`);
+  }
+  return names;
+}
+
 function RoutesTable({
   routes,
+  names,
   labels,
   sessions,
   editable,
@@ -586,6 +599,7 @@ function RoutesTable({
   onSaved,
 }: {
   routes: TelegramRoute[];
+  names: Map<string, string>;
   labels: Map<string, string>;
   sessions: TelegramChannelSession[];
   editable: boolean;
@@ -609,7 +623,12 @@ function RoutesTable({
         route.chat === EVERY ? (
           t.everyChat
         ) : (
-          <span className="t-mono">{route.chat}</span>
+          <span className="row row--wrap">
+            <span className="t-mono">{route.chat}</span>
+            {names.has(`${route.bot}/${route.chat}`) ? (
+              <span className="t-sm t-muted">{names.get(`${route.bot}/${route.chat}`)}</span>
+            ) : null}
+          </span>
         ),
     },
     {
@@ -961,7 +980,10 @@ function RecentRow({
             <Dot variant="warn" /> {t.noRuleMatched(editable)}
           </p>
           <div className="row row--wrap">
-            {(entry.candidates ?? []).map((key) =>
+            {(entry.candidates ?? [])
+              // A rule goes by the chat's number, not by a name that can move.
+              .filter((key) => !key.startsWith("@"))
+              .map((key) =>
               editable ? (
                 <Button
                   key={key}
@@ -1031,19 +1053,7 @@ export function Telegram() {
   }, [activity]);
 
   // Whom a rule can hand a chat to. Without the list the form says so.
-  const [agents, setAgents] = useState<string[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .listAgents()
-      .then((list) => {
-        if (!cancelled) setAgents(list.map((view) => view.agent.name));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [agents, loadAgents] = useList(agentNames);
 
   const bots = status?.bots ?? [];
   const labels = new Map(bots.map((bot) => [bot.key, bot.label]));
@@ -1054,8 +1064,8 @@ export function Telegram() {
       original: null,
       bot,
       chat,
-      destination: agents.length
-        ? { kind: "agent", agents: [agents[0]!] }
+      destination: agents.data?.length
+        ? { kind: "agent", agents: [agents.data[0]!] }
         : status?.vaults.length
           ? { kind: "inbox", vault: status.vaults[0] }
           : { kind: "event" },
@@ -1175,6 +1185,10 @@ export function Telegram() {
             agents={agents}
             grantedProfiles={status.grants.map((grant) => grant.profile)}
             explain={explain}
+            onReturn={() => {
+              loadAgents();
+              refresh();
+            }}
             onSaved={(next) => {
               setStatus(next);
               setRouteDraft(null);
@@ -1197,6 +1211,7 @@ export function Telegram() {
         ) : (
           <RoutesTable
             routes={status.routes}
+            names={chatNames(status.recent)}
             labels={labels}
             sessions={status.sessions}
             editable={editable}

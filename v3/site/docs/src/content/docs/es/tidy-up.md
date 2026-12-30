@@ -4,7 +4,7 @@ description: Cómo une palaia los duplicados, coloca las notas importadas y marc
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "5621e17972"
+  you-decide-per-memory: "64f98e216b"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "845504508a"
   the-journal-and-undo: "9e578bc1d5"
@@ -45,8 +45,8 @@ Tu IA también puede iniciar una ejecución cuando se lo pidas
 (`<memory>_memory_consolidate_run`), y en la línea de comandos
 `palaia consolidate <memory>` hace lo mismo.
 
-Las horas son la hora local de tu servidor de palaia y siguen el horario de
-verano. Una ejecución que toca mientras aún se está haciendo una importación
+Las horas valen en la zona horaria elegida en **Ajustes › Zona horaria** (si no
+has elegido ninguna, la de tu servidor de palaia) y siguen el horario de verano. Una ejecución que toca mientras aún se está haciendo una importación
 en la memoria la espera, y primero decide la respuesta que diste para esa
 importación: con «No ordenar» la ejecución que espera se detiene, con
 «Sugerir cambios, yo decido» solo sugiere. Si la importación sigue en marcha

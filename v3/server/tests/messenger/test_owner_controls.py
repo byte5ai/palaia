@@ -15,7 +15,12 @@ from typing import Any
 import pytest
 
 from palaia_hub.directory.service import DirectoryService
-from palaia_hub.messenger.models import OWNER_HANDLE, EnvelopeNotFoundError
+from palaia_hub.messenger.models import (
+    OWNER_HANDLE,
+    EnvelopeNotFoundError,
+    MessengerError,
+    UnknownRecipientError,
+)
 from palaia_hub.messenger.service import MessengerService
 
 from .conftest import Clock
@@ -59,6 +64,45 @@ async def test_send_as_owner_needs_no_session_secret(
     # one, this call would be a TypeError, not a runtime auth failure.
     result = await service.send_as_owner(message_type="inform", to=recipient, subject="hi")
     assert result.recipients == [recipient]
+
+
+async def test_a_rule_reaches_the_open_session_of_an_app_or_a_project(
+    service: MessengerService, directory: DirectoryService, clock: Clock
+) -> None:
+    """Issue #1390: a session's handle ends with it, so a rule names the app
+    or the project and the open session is found on delivery."""
+
+    async def send(to: str) -> list[str]:
+        result = await service.send_as_owner(message_type="inform", to=to, subject="hi")
+        return result.recipients
+
+    async def session(platform: str, scope: str) -> str:
+        clock.advance(1)
+        result = await directory.register(platform=platform, scope=scope, ttl_seconds=60)
+        return result.session.handle
+
+    first = await session("claude-code", "Billing service")
+    codex = await session("codex", "Website")
+    assert await send("app:Claude-Code") == [first]
+    assert await send("project:billing") == [first]
+    # Two match: the one heard from last gets it, and nobody else.
+    second = await session("claude-code", "billing tests")
+    assert await send("app:claude-code") == [second]
+    assert await send("project:Billing") == [second]
+    assert await send("app:codex") == [codex]
+    # A palaia agent is not an AI app, whatever its purpose says.
+    await session("palaia", "Sorts invoices for the billing team")
+    assert await send("project:billing") == [second]
+
+    clock.advance(3600)
+    with pytest.raises(UnknownRecipientError, match="No session of codex is open"):
+        await send("app:codex")
+    with pytest.raises(UnknownRecipientError, match="No AI app is working on “billing”"):
+        await send("project:billing")
+    with pytest.raises(MessengerError, match="is over"):
+        await send(first)
+    third = await session("claude-code", "")
+    assert await send("app:claude-code") == [third]
 
 
 async def test_send_as_owner_may_reply_to_a_thread_it_never_took_part_in(

@@ -22,6 +22,7 @@ from palaia_hub.automations.models import NotificationAction, StashSetAction
 from palaia_hub.automations.outbox import AutomationOutbox
 from palaia_hub.automations.store import AutomationError, AutomationStore
 from palaia_hub.events.schema import Envelope
+from palaia_hub.i18n import use_locale
 from palaia_hub.notifications.store import NotificationStore
 from palaia_hub.stash.models import StashError
 from palaia_hub.stash.service import StashService
@@ -149,7 +150,7 @@ async def test_a_disabled_automations_deliveries_wait_and_run_when_re_enabled(
     row = outbox.all_rows()[0]
     assert row.status == "pending"
     assert row.attempts == 0, "waiting is not an attempt"
-    assert "disabled" in row.last_error
+    assert "is off" in row.last_error
     assert not any(name == "automation.failed" for name, _ in emitted)
 
     store.set_enabled(created.id, True)
@@ -176,6 +177,53 @@ async def test_a_delivery_left_disabled_for_a_week_is_dead_lettered(
 
     row = outbox.all_rows()[0]
     assert row.status == "dead"
-    assert "disabled" in row.last_error
+    assert "stayed off" in row.last_error
     assert any(name == "automation.failed" for name, _ in emitted)
     notifications.close()
+
+
+# ----------------------------------------------------------------- issue #1389
+
+
+async def test_an_automation_that_starts_to_fail_is_marked_and_told_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = NotificationStore(tmp_path / "notes.sqlite3")
+    stash = _over_limit_stash(tmp_path, monkeypatch)
+    store, outbox, dispatcher, _ = _build(tmp_path, stash_service=stash, notification_store=notes)
+    created = store.create(
+        name="keep it",
+        trigger_event="hub.started",
+        action=StashSetAction(namespace="ns", key_template="k", value_template="v"),
+    )
+
+    async def fire() -> None:
+        dispatcher.on_event(Envelope(event="hub.started", data={}, origin="hub"))
+        await dispatcher.deliver_due()
+
+    await dispatcher.test_fire(created.id)
+    assert outbox.failure_of(created.id) is None, "a failed test marks nothing"
+    await fire()
+    await fire()
+    assert "over the 1 MB limit" in (outbox.failure_of(created.id) or "")
+    assert [n.title for n in notes.list()] == ["The automation keep it does not work any more"]
+
+    async def works(namespace: str, key: str, value: str, *, delivery: str) -> None:
+        return None
+
+    monkeypatch.setattr(stash, "set_once", works)
+    await dispatcher.test_fire(created.id)
+    assert outbox.failure_of(created.id) is None
+
+
+async def test_the_reason_is_read_in_the_readers_language(tmp_path: Path) -> None:
+    store, outbox, dispatcher, _ = _build(tmp_path)
+    created = store.create(
+        name="x",
+        trigger_event="hub.started",
+        action=StashSetAction(namespace="ns", key_template="k", value_template="v"),
+    )
+    await dispatcher.test_fire(created.id)
+    with use_locale("de"):
+        assert "Stash ist auf diesem Server aus" in outbox.all_rows()[0].last_error
+    assert "stash is off" in outbox.all_rows()[0].last_error

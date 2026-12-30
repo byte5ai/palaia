@@ -45,6 +45,10 @@ dependencies = [
     # implementation (MIT), so palaia writes and reads standard age files
     # without crypto of its own; the `age` command decrypts them too.
     "pyrage>=1.4",
+    # Issue #1365: a browser names its time zone the way it was first called
+    # (Asia/Calcutta, Europe/Kiev), and Debian leaves these names out of the
+    # system's zone data. zoneinfo looks here for what the system lacks.
+    "tzdata>=2025.2",
 ]
 
 [project.scripts]

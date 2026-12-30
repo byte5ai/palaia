@@ -11,9 +11,13 @@ import asyncio
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
+from fastapi import FastAPI
 
+from palaia_hub.agents.api import build_agents_router
 from palaia_hub.agents.runtime import AskingChat
 from palaia_hub.agents.service import MAX_WAITING_RUNS, AgentService
 from palaia_hub.agents.store import AgentError, AgentJournal, AgentStore
@@ -25,7 +29,7 @@ from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
 from palaia_hub.events.schema import Envelope
 from palaia_hub.supervisor.policy import JobResult
-from palaia_hub.telegram.models import InboundMessage, NotPermittedError
+from palaia_hub.telegram.models import InboundMessage, MessageRefusedError, NotPermittedError
 
 from .conftest import DIGEST, Harness, ScriptedRunner, spec, until
 
@@ -452,6 +456,46 @@ async def test_a_schedule_fires_once_and_missed_slots_only_once(harness: Harness
     )
 
 
+async def test_switching_on_or_a_new_time_makes_up_for_nothing(harness: Harness) -> None:
+    """Issue #1388: it ran at once although the next run was said to be
+    tomorrow."""
+    service, clock = harness.service, harness.clock
+    clock.now = datetime(2026, 3, 2, 1, 0, tzinfo=UTC)
+    daily = spec(triggers={"schedule": ["16 2 * * *"]}, timezone="UTC")
+    await service.create("watcher", daily)
+    await service.set_enabled("watcher", False)
+    clock.now = datetime(2026, 3, 2, 2, 17, tzinfo=UTC)
+    await service.set_enabled("watcher", True)
+    assert await service.tick() == []
+    clock.now = datetime(2026, 3, 2, 2, 19, tzinfo=UTC)
+    await service.update("watcher", spec(triggers={"schedule": ["18 2 * * *"]}, timezone="UTC"))
+    assert await service.tick() == []
+    # Another change of the agent does not swallow a run that is due.
+    clock.now = datetime(2026, 3, 3, 2, 18, 5, tzinfo=UTC)
+    changed = spec(purpose="Other", triggers={"schedule": ["18 2 * * *"]}, timezone="UTC")
+    await service.update("watcher", changed)
+    assert await service.tick() == ["watcher"]
+
+
+async def test_the_hubs_time_zone_is_read_unless_the_agent_has_its_own(harness: Harness) -> None:
+    """Issue #1365: 7:00 on a hub in a container was 7:00 UTC."""
+    service, clock = harness.service, harness.clock
+    clock.now = datetime(2026, 7, 1, 5, 30, tzinfo=UTC)
+    seven = {"schedule": ["0 7 * * *"]}
+    await service.create("watcher", spec(triggers=seven))
+    await service.create("own", spec(triggers=seven, timezone="UTC"))
+    service._hub_zone = lambda: ZoneInfo("Europe/Berlin")
+    service.zone_changed()
+    # 7:00 in Berlin passed half an hour ago: nothing runs at once for it.
+    assert await service.tick() == []
+    assert service.next_run(service.store.require("watcher")) == datetime(2026, 7, 2, 5, tzinfo=UTC)
+    assert service.next_run(service.store.require("own")) == datetime(2026, 7, 1, 7, tzinfo=UTC)
+    clock.now = datetime(2026, 7, 1, 7, 0, 5, tzinfo=UTC)
+    assert await service.tick() == ["own"]
+    clock.now = datetime(2026, 7, 2, 5, 0, 5, tzinfo=UTC)
+    assert await service.tick() == ["watcher"]
+
+
 async def test_a_disabled_agent_does_not_run_on_its_own(harness: Harness) -> None:
     service = harness.service
     await service.create("watcher", spec(triggers={"schedule": ["* * * * *"]}, enabled=False))
@@ -612,12 +656,48 @@ async def test_several_agents_in_one_chat_are_addressed_by_name(harness: Harness
     service = harness.service
     await service.create("watcher", spec(**TELEGRAM))
     await service.create("digest", spec(**TELEGRAM))
-    answer = await service.on_telegram_message(["watcher", "digest"], _message("hello all"))
-    assert "@watcher" in answer and "@digest" in answer
+    with pytest.raises(MessageRefusedError, match="@watcher, @digest"):
+        await service.on_telegram_message(["watcher", "digest"], _message("hello all"))
     assert harness.runner.requests == []
     await service.on_telegram_message(["watcher", "digest"], _message("@Digest what's new?"))
     await until(lambda: len(harness.runner.requests) == 1)
     assert harness.runner.agents == ["digest"]
+
+
+async def test_a_message_no_run_will_answer_is_refused_with_its_reason(harness: Harness) -> None:
+    """Issue #1387: off, deleted or out of runs used to look delivered."""
+    service = harness.service
+    with pytest.raises(MessageRefusedError, match="does not exist any more"):
+        await service.on_telegram_message(["watcher"], _message("hi"))
+    await service.create("watcher", spec(**TELEGRAM, limits={"max_runs_per_day": 1}))
+    await service.on_telegram_message(["watcher"], _message("hi"))
+    await until(lambda: len(harness.runner.requests) == 1)
+    for _ in range(2):
+        with pytest.raises(MessageRefusedError, match="limit of 1 runs") as refused:
+            await service.on_telegram_message(["watcher"], _message("hi again"))
+        assert "tomorrow" in str(refused.value.answer)
+    # Told once a day, not at every message.
+    assert [str(title) for title, _ in harness.notes] == ["Agent watcher skipped a run"]
+    await service.set_enabled("watcher", False)
+    with pytest.raises(MessageRefusedError, match="is off"):
+        await service.on_telegram_message(["watcher"], _message("hi"))
+
+
+async def test_an_agent_something_still_uses_is_not_deleted(harness: Harness) -> None:
+    """Issue #1392: a deleted agent left rules behind that lead nowhere."""
+    users = ["Telegram rule ops/-100"]
+    app = FastAPI()
+    app.include_router(build_agents_router(harness.service, users_of=lambda name: users))
+    await harness.service.create("watcher", spec())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://hub"
+    ) as client:
+        refused = await client.delete("/api/agents/watcher")
+        assert refused.status_code == 409 and users[0] in refused.json()["detail"]
+        assert harness.service.exists("watcher")
+        users.clear()
+        assert (await client.delete("/api/agents/watcher")).status_code == 204
+    assert not harness.service.exists("watcher")
 
 
 async def test_a_dry_run_keeps_its_messages_for_the_caller(harness: Harness) -> None:

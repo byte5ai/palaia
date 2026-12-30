@@ -438,6 +438,23 @@ async def test_a_script_only_agent_runs_its_steps_and_no_model(harness: Harness)
     assert harness.runner.requests == []
 
 
+async def test_without_a_chosen_model_starting_an_agent_says_so(harness: Harness) -> None:
+    """Issue #1377: "running" was the answer, and the summary named a choice
+    nobody had made."""
+    service = harness.service
+    harness.hub_model[0] = ModelSettings()
+    agent = await service.create("watcher", spec())
+    assert "none is chosen yet" in service.summary(agent)
+    with pytest.raises(AgentError, match="no model is chosen"):
+        await service.run_now("watcher")
+    with pytest.raises(AgentError, match="no model is chosen"):
+        await service.test("watcher")
+    assert service.journal.runs("watcher") == []
+    harness.hub_model[0] = ModelSettings.model_validate({"choice": "tool", "tool": "claude"})
+    assert await service.run_now("watcher") == "started"
+    await _settled(harness, 1)
+
+
 def test_a_script_only_agent_needs_steps_and_takes_no_model() -> None:
     with pytest.raises(ValueError, match="at least one script step"):
         spec(mode="script_only")

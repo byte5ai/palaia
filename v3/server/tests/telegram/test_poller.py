@@ -91,7 +91,7 @@ async def test_the_offset_moves_past_a_message_that_failed_to_deliver(
     assert poller.offset == 31
     assert outcomes[0].routed is True and outcomes[0].delivered is False
     # The kind of failure, not its words — those go to the hub log only.
-    assert "inbox:work" in outcomes[0].detail and "RuntimeError" in outcomes[0].detail
+    assert outcomes[0].destination == "inbox:work" and "RuntimeError" in outcomes[0].detail
 
 
 @pytest.mark.anyio

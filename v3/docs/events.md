@@ -266,7 +266,7 @@ with, and a human's words are more sensitive there than an agent's, not less.
 | `telegram.message.dropped` | `telegram` | the same, plus `candidates`: the three chat keys a rule could have used | No route claimed the message. A normal outcome; the `candidates` list is what an operator copies into `config.yaml` to fix it |
 | `telegram.message.sent` | `telegram` | `bot`, `chat_id`, `message_id`, `reply_to_message_id`, `text_chars`, `profile` | An agent sends through `telegram_send`/`telegram_reply`. `profile` is the MCP profile that sent it |
 | `telegram.routed` | `telegram` | the received shape, plus `label` **and `text`** | A route configured with `kind: event` delivered a message |
-| `telegram.message.handled` | `telegram` | the received shape, plus `routed`, `destination` and `delivered` — never the text, never an exception's words | A message's outcome was recorded for the dashboard's recent list (issue #439) — **after** delivery, however slow, so the Telegram panel refetching on it sees the new entry |
+| `telegram.message.handled` | `telegram` | the received shape, plus `routed`, `destination` and `delivered` — never the text, never an exception's words | A message's outcome was recorded for the dashboard's recent list (issue #439) — **after** delivery, however slow, so the Telegram panel refetching on it sees the new entry. It fires a second time with `delivered: false` when the external agent or the palaia agent turns the message down later |
 | `telegram.bot.state` | `telegram` | `bot`, `state` (`ok` or `failing`), `detail` (the error line, token scrubbed; empty when `ok`) | A polling bot's state becomes known — its first answered poll, or its first failure — and each time it later starts failing or recovers: once per transition, never once per poll (issue #439). It is what lets the dashboard's Telegram panel show a bot as connected or failing without polling the hub |
 | `telegram.config.updated` | `telegram` | `subject` (`bot`, `route` or `grant`), `action` (`created`, `updated` or `deleted`), `key` (the bot key, the `bot/chat` pair, or the profile path) | The dashboard's Telegram editor saved a change and the running connector now follows it (issue #463). Never a token, never a secret's name |
 
@@ -520,6 +520,12 @@ crashing the worker.
 Every delivery outcome fires `automation.fired` (delivered) or
 `automation.failed` (dead-lettered), `origin: "automations"` — additive to
 the v1 vocabulary, same as the curator's own events.
+
+The first failure after a success also posts one notification to the
+notification center, and `GET /api/automations` carries the reason as
+`failure` until a delivery (or a test) works again. Webhooks do the same
+under `GET /api/hooks`. The dashboard shows both on the row, with the reason
+of every failed run in the history.
 
 **Fixed rule, enforced twice:** an automation never triggers on its own
 kind of event. A create/update call is refused outright if the trigger

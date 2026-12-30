@@ -133,6 +133,7 @@ export const exposureMessages = defineMessages("exposure", {
       "The access keys you created stop working. AI apps can then only connect by signing in to palaia.",
     keysOffBody:
       "Anyone on your network could read and change your memories. The access keys you created stop being checked.",
+    ownerIsSetUp: "Set up",
   },
   de: {
     title: "Zugang & Anmeldung",
@@ -256,6 +257,7 @@ export const exposureMessages = defineMessages("exposure", {
       "Die Zugangsschlüssel, die du erstellt hast, funktionieren nicht mehr. KI-Apps können sich dann nur noch über die Anmeldung bei palaia verbinden.",
     keysOffBody:
       "Jeder in deinem Netzwerk könnte deine Gedächtnisse lesen und ändern. Die Zugangsschlüssel, die du erstellt hast, werden nicht mehr geprüft.",
+    ownerIsSetUp: "Eingerichtet",
   },
   es: {
     title: "Acceso e inicio de sesión",
@@ -376,6 +378,7 @@ export const exposureMessages = defineMessages("exposure", {
       "Las claves de acceso que creaste dejan de funcionar. Las apps de IA solo podrán conectarse iniciando sesión en palaia.",
     keysOffBody:
       "Cualquiera de tu red podría leer y cambiar tus memorias. Las claves de acceso que creaste dejan de comprobarse.",
+    ownerIsSetUp: "Configurada",
   },
   fr: {
     title: "Accès et connexion",
@@ -497,6 +500,7 @@ export const exposureMessages = defineMessages("exposure", {
       "Les clés d'accès que tu as créées cessent de fonctionner. Les apps d'IA ne peuvent alors se connecter qu'en se connectant à palaia.",
     keysOffBody:
       "Quiconque sur ton réseau pourrait lire et modifier tes mémoires. Les clés d'accès que tu as créées ne sont plus vérifiées.",
+    ownerIsSetUp: "Configuré",
   },
   it: {
     title: "Accesso e login",
@@ -617,5 +621,6 @@ export const exposureMessages = defineMessages("exposure", {
       "Le chiavi di accesso che hai creato smettono di funzionare. Le app di AI potranno collegarsi solo accedendo a palaia.",
     keysOffBody:
       "Chiunque sulla tua rete potrebbe leggere e modificare le tue memorie. Le chiavi di accesso che hai creato non vengono più controllate.",
+    ownerIsSetUp: "Configurato",
   },
 });

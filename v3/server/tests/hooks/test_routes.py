@@ -95,6 +95,7 @@ def test_dead_letters_are_visible_via_rest(tmp_path: Path) -> None:
     assert len(payload) == 1
     assert payload[0]["event_id"] == "ev-1"
     assert payload[0]["last_error"] == "HTTP 500"
+    assert client.get("/api/hooks").json()[0]["failure"] == "HTTP 500"
 
 
 def test_the_hub_no_hook_store_leaves_hooks_endpoint_absent(tmp_path: Path) -> None:
