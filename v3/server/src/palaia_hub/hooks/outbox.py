@@ -43,7 +43,7 @@ MAX_PAGE = 500
 #: sent. That is no failure of the address (issue #1436).
 DeliveryStatus = str  # "pending" | "delivered" | "dead" | "not_run"
 
-#: What such an ending said while it was still stored as ``dead``: up to
+#: What such an ending said before the column ``not_run`` was there: up to
 #: 3.0.1, and in the 3.1.0 candidates up to rc9.
 _WAS_NOT_RUN = (
     "hook was removed or disabled",
@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     next_attempt_at REAL NOT NULL,
     last_error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
+    not_run INTEGER NOT NULL DEFAULT 0,
     UNIQUE(hook_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_due
@@ -73,6 +74,9 @@ CREATE INDEX IF NOT EXISTS idx_deliveries_hook
 
 _ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("deliveries", "error_text", "TEXT NOT NULL DEFAULT ''"),  # before 3.1.0
+    # Beside ``dead``, not a status of its own on disk: 3.0.1 lists only
+    # ``dead`` ones, and going back to it must lose none.
+    ("deliveries", "not_run", "INTEGER NOT NULL DEFAULT 0"),  # before 3.1.0
 )
 
 
@@ -93,6 +97,9 @@ class OutboxRow:
 
 
 def _row_to_outbox_row(row: sqlite3.Row) -> OutboxRow:
+    status = str(row["status"])
+    if status == "dead" and row["not_run"]:
+        status = "not_run"
     return OutboxRow(
         id=int(row["id"]),
         hook_id=str(row["hook_id"]),
@@ -101,7 +108,7 @@ def _row_to_outbox_row(row: sqlite3.Row) -> OutboxRow:
         payload=bytes(row["payload"]),
         signature=str(row["signature"]),
         attempts=int(row["attempts"]),
-        status=str(row["status"]),
+        status=status,
         last_error=said_text(str(row["last_error"]), row["error_text"]),
         created_at=str(row["created_at"]),
     )
@@ -122,8 +129,8 @@ class HookOutbox:
         self._conn.executescript(_SCHEMA_SQL)
         add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.execute(
-            "UPDATE deliveries SET status = 'not_run' "
-            "WHERE status = 'dead' AND last_error IN (?, ?)",
+            "UPDATE deliveries SET not_run = 1 "
+            "WHERE status = 'dead' AND not_run = 0 AND last_error IN (?, ?)",
             _WAS_NOT_RUN,
         )
         self._conn.commit()
@@ -193,7 +200,7 @@ class HookOutbox:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "status = 'dead', last_error = ?, error_text = ? WHERE id = ?",
+                "status = 'dead', not_run = 0, last_error = ?, error_text = ? WHERE id = ?",
                 (*_kept(error), row_id),
             )
             self._conn.commit()
@@ -202,8 +209,8 @@ class HookOutbox:
         """End a row nothing was tried for: the address is off or gone."""
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET status = 'not_run', last_error = ?, error_text = ? "
-                "WHERE id = ?",
+                "UPDATE deliveries SET status = 'dead', not_run = 1, last_error = ?, "
+                "error_text = ? WHERE id = ?",
                 (*_kept(reason), row_id),
             )
             self._conn.commit()
@@ -259,13 +266,12 @@ class HookOutbox:
         with self._lock:
             if hook_id is None:
                 rows = self._conn.execute(
-                    "SELECT * FROM deliveries WHERE status IN ('dead', 'not_run') "
-                    "ORDER BY id DESC LIMIT ?",
+                    "SELECT * FROM deliveries WHERE status = 'dead' ORDER BY id DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT * FROM deliveries WHERE status IN ('dead', 'not_run') AND hook_id = ? "
+                    "SELECT * FROM deliveries WHERE status = 'dead' AND hook_id = ? "
                     "ORDER BY id DESC LIMIT ?",
                     (hook_id, limit),
                 ).fetchall()
@@ -277,6 +283,7 @@ class HookOutbox:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM deliveries WHERE hook_id = ? AND status IN ('delivered', 'dead') "
+                "AND NOT (status = 'dead' AND not_run = 1) "
                 "ORDER BY id DESC LIMIT 1",
                 (hook_id,),
             ).fetchone()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -200,6 +201,9 @@ async def test_an_address_switched_off_while_an_event_waits_does_not_fail(
     assert outbox.failure_of(hook.id) is None
     [dropped] = outbox.list_dead_letters(hook.id)
     assert dropped.status == "not_run" and "switched off" in dropped.last_error
+    # What 3.0.1 lists as dropped, after going back to it.
+    with sqlite3.connect(path) as raw:
+        assert raw.execute("SELECT status FROM deliveries").fetchall() == [("dead",)]
 
     # As 3.1.0-rc9 stored the same ending.
     outbox.mark_dead(dropped.id, error=dropped.last_error)
