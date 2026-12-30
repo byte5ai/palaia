@@ -10,6 +10,7 @@ import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { ListRow } from "../../components/ListRow";
 import { useMessages } from "../../lib/i18n";
+import { ClockIcon } from "../../shell/icons";
 import { hubTimeZoneMessages } from "./HubTimeZone.messages";
 import { browserZone, type HubTime, runsElsewhere, useHubTime, zoneNames } from "./useHubTime";
 
@@ -159,6 +160,7 @@ export function TimeZoneRow() {
   return (
     <ListRow
       setting
+      icon={<ClockIcon className="icon" />}
       title={t.title}
       labelId="time-zone-label"
       description={
