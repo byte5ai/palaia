@@ -82,7 +82,11 @@ carry the double-submit token the sign-in flow set, in the
   sign-in pages of a browser share it and it lasts a year, so a page left open
   after an automatic sign-out still works;
 - the session cookie next to it stays `HttpOnly`, `SameSite=Lax`,
-  `Secure` whenever the issuer is https;
+  `Secure` whenever the request came over https;
+- over http these cookies are called `palaia_http_*` in the browser
+  (`palaia_hub.security.cookie_names`). A browser keeps one cookie jar per host
+  name and lets no http page replace a `Secure` cookie, so a palaia opened both
+  ways needs one set for each;
 - the header and the cookie must match (constant-time compare), and both
   must be present — a session with no token cannot be waved through;
 - `GET`/`HEAD`/`OPTIONS` need no token: they change nothing, and

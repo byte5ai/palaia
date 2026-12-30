@@ -13,11 +13,13 @@ capability a user would notice.
 ## 3.1.0-rc10 — 2026-12-30
 
 - **Signing in works at the first try** after palaia signed you out on its own, also
-  when the sign-in page was open for days or in several tabs.
+  when the sign-in page was open for days or in several tabs. Signing in over http and
+  over https at the same name no longer get in each other's way.
 - **palaia is better protected.** Without sign-in, the dashboard answers only at an IP
-  address, a name in your own network, a Tailscale name or an https address. If you
-  open it over plain http at a domain of your own, turn on sign-in, or list the name
-  under `dashboard.trusted_hosts` in `config.yaml`. The sign-in pages, Public mode
+  address, a name in your own network, a Tailscale name or, in current browsers, an
+  https address. If you open it over plain http at a domain of your own, or with a
+  script or an old browser, turn on sign-in, or list the name under
+  `dashboard.trusted_hosts` in `config.yaml`. The sign-in pages, Public mode
   behind a tunnel and the add-ons' networks got stricter checks too.
 - **Import loses no notes:** two notes with the same title and text but other dates or
   tags both come in, and a possible duplicate is listed by name. ZIPs with the same

@@ -191,9 +191,15 @@ _LEFT_OUT = "values left out"
 
 def _exception_chain(error: BaseException | None) -> list[BaseException]:
     chain: list[BaseException] = []
-    while error is not None and error not in chain:
-        chain.append(error)
-        error = error.__cause__ or error.__context__
+    waiting = [error]
+    while waiting:
+        found = waiting.pop(0)
+        if found is None or any(found is seen for seen in chain):
+            continue
+        chain.append(found)
+        waiting.append(found.__cause__ or found.__context__)
+        if isinstance(found, BaseExceptionGroup):
+            waiting.extend(found.exceptions)
     return chain
 
 
@@ -236,7 +242,13 @@ class ArgumentValueFilter(logging.Filter):
         if record.exc_info:
             chain = _exception_chain(record.exc_info[1])
             if any(isinstance(error, ValidationError) for error in chain):
-                record.msg = f"{record.getMessage()}\n{_traceback_without_texts(chain)}"
+                try:
+                    text = record.getMessage()
+                except (TypeError, ValueError):
+                    # Arguments that do not fit the message: logging itself
+                    # would only print a complaint, so this does not raise.
+                    text = str(record.msg)
+                record.msg = f"{text}\n{_traceback_without_texts(chain)}"
                 record.args = ()
                 record.exc_info = None
                 record.exc_text = None
@@ -246,10 +258,13 @@ class ArgumentValueFilter(logging.Filter):
     def _problems(detail: object) -> str:
         if not isinstance(detail, list):
             return _LEFT_OUT
-        problems = [
-            f"{problem['loc'][0] if problem['loc'] else 'arguments'}: {problem['type']}"
-            for problem in detail
-        ]
+        try:
+            problems = [
+                f"{problem['loc'][0] if problem['loc'] else 'arguments'}: {problem['type']}"
+                for problem in detail
+            ]
+        except (KeyError, IndexError, TypeError):
+            return _LEFT_OUT
         return f"{', '.join(problems)} ({_LEFT_OUT})"
 
 

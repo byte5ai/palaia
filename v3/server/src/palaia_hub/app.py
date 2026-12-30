@@ -123,6 +123,7 @@ from .security import (
     NETWORKS_NAME,
     AddonNetworks,
     AddonOriginMiddleware,
+    CookieNamesMiddleware,
     CrossSiteRequestGuard,
     SecurityHeadersMiddleware,
     WebSocketTickets,
@@ -1120,6 +1121,8 @@ def create_app(
     # Issue 718: every request is served in the language it asks for, so
     # the texts the middlewares above write follow it too. Outermost.
     app.add_middleware(LocaleMiddleware)
+    # Outermost: every middleware and route knows one name per cookie.
+    app.add_middleware(CookieNamesMiddleware)
     # Every MCP surface is an `McpMount` (issue #705): `/mcp/<name>` answers
     # exactly like `/mcp/<name>/`, with no redirect a client might not follow.
     if gateway is not None:

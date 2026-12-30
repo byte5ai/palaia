@@ -41,11 +41,15 @@ PRIVATE_SUFFIXES = (
     "home",
     "internal",
     "intranet",
+    "intern",
+    "localnet",
     "corp",
     "private",
     "test",
     "home.arpa",
     "fritz.box",
+    "speedport.ip",
+    "attlocal.net",
     "ts.net",
 )
 

@@ -142,7 +142,7 @@ def _sign_in(base_url: str) -> httpx.Client:
         },
     )
     assert signed_in.status_code == 303, signed_in.text
-    assert "palaia_oauth_session" in client.cookies
+    assert "palaia_http_session" in client.cookies
     return client
 
 
@@ -151,7 +151,7 @@ def _mint_token(client: httpx.Client, *, name: str) -> str:
     ``POST /api/auth/tokens`` route the dashboard's "Connect a client"
     panel calls — the plaintext this returns is what a real MCP client
     would be handed once, never logged or stored anywhere else."""
-    csrf = client.cookies.get("palaia_oauth_csrf", "")
+    csrf = client.cookies.get("palaia_http_csrf", "")
     response = client.post(
         "/api/auth/tokens",
         json={

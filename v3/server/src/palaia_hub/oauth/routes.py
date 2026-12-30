@@ -42,6 +42,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from ..i18n import current_locale, define_messages
+from ..security.cookie_names import is_https
 from ..security.headers import OAUTH_PAGE_CSP, oauth_page_csp
 from .errors import OAuthError
 from .login import (
@@ -494,8 +495,7 @@ def request_is_https(request: Request) -> bool:
     sign-in into a loop. Behind the packaged nginx (and any TLS-terminating
     tunnel or proxy) the scheme arrives as ``X-Forwarded-Proto``.
     """
-    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
-    return forwarded == "https" or request.url.scheme == "https"
+    return is_https(request.scope)
 
 
 def _set_cookie(

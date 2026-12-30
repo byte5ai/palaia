@@ -28,8 +28,6 @@ from palaia_hub.oauth import AuthorizationServer, OAuthStore
 from palaia_hub.oauth import login as login_module
 from palaia_hub.oauth.errors import OAuthError
 from palaia_hub.oauth.login import (
-    CSRF_COOKIE,
-    SESSION_COOKIE,
     LoginThrottle,
     set_owner_password,
     verify_owner_password,
@@ -75,8 +73,8 @@ def test_a_fresh_hub_reports_no_owner_and_the_wizard_creates_one(tmp_path: Path)
             assert server.sign_in("ada", PASSWORD)[0], "the password the wizard set signs in"
             # The creating browser is signed in on the spot — both cookies of
             # the pair /oauth/login would have set.
-            assert SESSION_COOKIE in client.cookies
-            assert CSRF_COOKIE in client.cookies
+            assert "palaia_oauth_session" in client.cookies
+            assert "palaia_oauth_csrf" in client.cookies
             assert client.get("/api/auth/owner").json() == {"configured": True}
     finally:
         server.store.close()
@@ -363,7 +361,7 @@ def test_the_first_run_account_closes_the_dashboard_after_the_restart_but_not_fo
             saved = browser.put(
                 "/api/setup",
                 json={"skipped": ["cloud"]},
-                headers={"X-Palaia-CSRF": cookies[CSRF_COOKIE]},
+                headers={"X-Palaia-CSRF": cookies["palaia_http_csrf"]},
             )
             assert saved.status_code == 200, saved.text
     finally:

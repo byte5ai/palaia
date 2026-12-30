@@ -59,7 +59,8 @@ def _sign_in(client: TestClient) -> object:
         data={
             "username": OWNER,
             "password": PASSWORD,
-            "csrf_token": client.cookies[LOGIN_CSRF_COOKIE],
+            "csrf_token": client.cookies.get(LOGIN_CSRF_COOKIE)
+            or client.cookies["palaia_http_login_csrf"],
             "next": "",
         },
         follow_redirects=False,
@@ -123,7 +124,8 @@ def test_cookies_are_not_secure_on_a_plain_http_hub(tmp_path: Path) -> None:
     try:
         with _client(app, tls=False) as client:
             response = _sign_in(client)
-        assert not _set_cookies(response)[SESSION_COOKIE][SESSION_COOKIE]["secure"]
+        name = "palaia_http_session"
+        assert not _set_cookies(response)[name][name]["secure"]
     finally:
         server.store.close()
 

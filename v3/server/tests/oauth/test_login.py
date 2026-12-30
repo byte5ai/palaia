@@ -227,7 +227,7 @@ async def test_the_cookie_is_not_marked_secure_on_a_plain_http_issuer(
                     data={
                         "username": OWNER_USERNAME,
                         "password": OWNER_PASSWORD,
-                        "csrf_token": http.cookies["palaia_oauth_login_csrf"],
+                        "csrf_token": http.cookies["palaia_http_login_csrf"],
                         "next": "",
                     },
                 )
@@ -262,7 +262,7 @@ async def test_cloud_mode_sign_in_on_the_private_dashboard_gets_a_cookie_it_can_
                 data={
                     "username": OWNER_USERNAME,
                     "password": OWNER_PASSWORD,
-                    "csrf_token": http.cookies["palaia_oauth_login_csrf"],
+                    "csrf_token": http.cookies["palaia_http_login_csrf"],
                     "next": "",
                 },
             )
@@ -278,7 +278,7 @@ async def test_cloud_mode_sign_in_on_the_private_dashboard_gets_a_cookie_it_can_
 
     assert ISSUER.startswith("https://")
     assert private.status_code == 303
-    assert "palaia_oauth_session=" in private.headers["set-cookie"]
+    assert "palaia_http_session=" in private.headers["set-cookie"]
     assert "Secure" not in private.headers["set-cookie"]
     assert "palaia_oauth_login_csrf=" in public.headers["set-cookie"]
     assert "Secure" in public.headers["set-cookie"]

@@ -275,8 +275,9 @@ oauth:
 # dashboard:
 #   require_sign_in: true
 #   # Without sign-in, the dashboard answers only at an IP address, a name in
-#   # your own network or an https address. If you open it over plain http at
-#   # a domain of your own, list the name here.
+#   # your own network or, in current browsers, an https address. If you open
+#   # it over plain http, with a script or with an old browser at a domain of
+#   # your own, list the name here. Remove the line before you go back to 3.0.
 #   trusted_hosts: [palaia.example.com]
 
 # Public exposure (SPEC-205): how this hub is reached from outside the

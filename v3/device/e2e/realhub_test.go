@@ -37,7 +37,7 @@ type realHub struct {
 const (
 	ownerName     = "owner"
 	ownerPassword = "e2e owner password, long enough 7!"
-	csrfCookie    = "palaia_oauth_csrf"
+	csrfCookie    = "palaia_http_csrf"
 	csrfHeader    = "X-Palaia-CSRF"
 )
 
