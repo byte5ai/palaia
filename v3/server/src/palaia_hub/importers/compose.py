@@ -80,14 +80,16 @@ def permalink_identity(permalink: str) -> str | None:
     return match.group("identity") if match else None
 
 
-def content_digest(text: str) -> str:
+def content_digest(text: str, *, linked: bool = True) -> str:
     """A digest of what an item says, to tell an item imported again from one
     that changed in the source since (issue #769).
 
     Line ends and trailing spaces do not count, and a link to another
     imported item counts by that item's identity only: renaming or moving
     the linked item in the source changes its permalink and the link's text,
-    not what this item says.
+    not what this item says. Without ``linked`` it does not count at all
+    which item is meant: an item without an id of its own gets another
+    identity when it is moved (issue #1339).
     """
     lines = [line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n")]
     normalized = "\n".join(lines)
@@ -98,7 +100,8 @@ def content_digest(text: str) -> str:
         if identity is None:
             continue
         anchor = f"#{link.anchor}" if link.anchor else ""
-        parts.extend((normalized[cursor : link.start], f"[[{identity}{anchor}]]"))
+        named = identity if linked else ""
+        parts.extend((normalized[cursor : link.start], f"[[{named}{anchor}]]"))
         cursor = link.end
     parts.append(normalized[cursor:])
     return hashlib.sha256("".join(parts).encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]

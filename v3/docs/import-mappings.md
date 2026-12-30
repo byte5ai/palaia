@@ -72,7 +72,13 @@ All importers:
   when either differs on a re-run (edited in the source, or another
   file sent under a known path) the item is reported as not written,
   naming the note to update by hand, never imported a second time (import
-  is not a sync). A capture the curator filed and deleted is found the same
+  is not a sync). An item whose stable key is its path or file name (a
+  Markdown note, an Evernote notebook) gets another key when it is moved or
+  exported again under another name. It is then recognised by its title and
+  `import.content_digest`: a note of the same source with both, which no other
+  item of the run is recognised as, is the note it was imported as (issue
+  #1339). Two notes that say the same and are both in the source both come in.
+  A capture the curator filed and deleted is found the same
   way, in the vault's history, but its content is not compared: an edit in
   the source since is reported as `already-imported` too. Nor is an item
   imported before `content_digest` existed (rc15 and older). In both cases
