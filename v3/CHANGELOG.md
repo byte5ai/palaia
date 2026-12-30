@@ -43,6 +43,8 @@ capability a user would notice.
   `PALAIA_HUB_PORT`, and the guides for a tunnel name the port palaia really uses.
 - **Creating the owner account always signs you in**, and works with cloud mode set by
   hand in `config.yaml`.
+- **Agent rules are clearer:** the first tab shows only the rules. The preview and the
+  settings are on the tab "How each app gets the rules".
 - **The server log no longer holds the values of badly formed tool calls.**
 
 ## 3.1.0-rc9 — 2026-12-30
