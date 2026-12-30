@@ -12,6 +12,8 @@ import { type ReactNode, useState } from "react";
 import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Field, Input } from "../../components/Field";
+import { isWebAddress } from "../../components/inputRules";
+import { AddressInput, AmountInput } from "../../components/RestrictedInput";
 import { StatusPill } from "../../components/StatusPill";
 import type {
   AiToolName,
@@ -125,12 +127,11 @@ export function ModelChooser({
   const limitValue = parseAmount(limit);
   const priceInValue = parseAmount(priceIn);
   const priceOutValue = parseAmount(priceOut);
-  const limitError = limitValue === null || Number.isNaN(limitValue) ? t.numberError : undefined;
-  const priceInError = Number.isNaN(priceInValue) ? t.numberError : undefined;
-  const priceOutError = Number.isNaN(priceOutValue) ? t.numberError : undefined;
-  const baseUrlError =
-    provider?.needs_base_url && !/^https?:\/\/\S+$/.test(baseUrl.trim()) ? t.baseUrlError : undefined;
-  const apiInvalid = Boolean(limitError || priceInError || priceOutError || baseUrlError || !provider);
+  const apiInvalid =
+    limitValue === null ||
+    [limitValue, priceInValue, priceOutValue].some(Number.isNaN) ||
+    !provider ||
+    (provider.needs_base_url && !isWebAddress(baseUrl));
   const canSave = pick !== null && !(pick.kind === "api" && apiInvalid);
 
   async function save() {
@@ -331,15 +332,13 @@ export function ModelChooser({
             </select>
           </Field>
           {provider?.needs_base_url ? (
-            <Field label={t.baseUrlLabel} hint={t.baseUrlHint} error={baseUrl ? baseUrlError : undefined}>
-              <Input
-                value={baseUrl}
-                onChange={(event) => setBaseUrl(event.target.value)}
-                placeholder="http://localhost:11434/v1"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
+            <AddressInput
+              label={t.baseUrlLabel}
+              hint={t.baseUrlHint}
+              value={baseUrl}
+              onValue={setBaseUrl}
+              placeholder="http://localhost:11434/v1"
+            />
           ) : null}
           <Field
             label={t.modelLabel}
@@ -361,14 +360,13 @@ export function ModelChooser({
               spellCheck={false}
             />
           </Field>
-          <Field label={t.limitLabel} hint={t.limitHint} error={limitError}>
-            <Input
-              inputMode="decimal"
-              className="input--short"
-              value={limit}
-              onChange={(event) => setLimit(event.target.value)}
-            />
-          </Field>
+          <AmountInput
+            className="input--short"
+            label={t.limitLabel}
+            hint={t.limitHint}
+            value={limit}
+            onValue={setLimit}
+          />
           <p className="t-sm t-muted">
             {provider &&
             provider.default_price_input_per_mtok !== null &&
@@ -380,22 +378,22 @@ export function ModelChooser({
               : t.noDefaultPrices}
           </p>
           <div className="model-prices">
-            <Field label={t.priceInLabel} hint={t.priceHint} error={priceInError}>
-              <Input
-                inputMode="decimal"
-                value={priceIn}
-                placeholder={amountText(provider?.default_price_input_per_mtok)}
-                onChange={(event) => setPriceIn(event.target.value)}
-              />
-            </Field>
-            <Field label={t.priceOutLabel} hint={t.priceHint} error={priceOutError}>
-              <Input
-                inputMode="decimal"
-                value={priceOut}
-                placeholder={amountText(provider?.default_price_output_per_mtok)}
-                onChange={(event) => setPriceOut(event.target.value)}
-              />
-            </Field>
+            <AmountInput
+              optional
+              label={t.priceInLabel}
+              hint={t.priceHint}
+              value={priceIn}
+              placeholder={amountText(provider?.default_price_input_per_mtok)}
+              onValue={setPriceIn}
+            />
+            <AmountInput
+              optional
+              label={t.priceOutLabel}
+              hint={t.priceHint}
+              value={priceOut}
+              placeholder={amountText(provider?.default_price_output_per_mtok)}
+              onValue={setPriceOut}
+            />
           </div>
           {usage === null ? (
             <Callout tone="warn" title={t.usageUnreadableTitle}>

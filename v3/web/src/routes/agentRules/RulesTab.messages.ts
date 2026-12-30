@@ -95,7 +95,6 @@ export const rulesTabMessages = defineMessages("agentRulesRules", {
     limitLabel: "Longest briefing, in characters",
     limitHint: (min: number, max: number) =>
       `Between ${min} and ${max}. A change that would make any briefing longer is refused.`,
-    limitInvalid: (min: number, max: number) => `Enter a number between ${min} and ${max}.`,
     limitSave: "Save limit",
     limitSaved: "Limit saved.",
     longest: (chars: number, app: string, project: string | null) =>
@@ -195,7 +194,6 @@ export const rulesTabMessages = defineMessages("agentRulesRules", {
     limitLabel: "Längstes Briefing, in Zeichen",
     limitHint: (min: number, max: number) =>
       `Zwischen ${min} und ${max}. Eine Änderung, die ein Briefing länger machen würde, wird abgelehnt.`,
-    limitInvalid: (min: number, max: number) => `Gib eine Zahl zwischen ${min} und ${max} ein.`,
     limitSave: "Limit speichern",
     limitSaved: "Limit gespeichert.",
     longest: (chars: number, app: string, project: string | null) =>
@@ -292,7 +290,6 @@ export const rulesTabMessages = defineMessages("agentRulesRules", {
     limitLabel: "Resumen más largo, en caracteres",
     limitHint: (min: number, max: number) =>
       `Entre ${min} y ${max}. Se rechaza un cambio que alargue cualquier resumen por encima.`,
-    limitInvalid: (min: number, max: number) => `Escribe un número entre ${min} y ${max}.`,
     limitSave: "Guardar límite",
     limitSaved: "Límite guardado.",
     longest: (chars: number, app: string, project: string | null) =>
@@ -391,7 +388,6 @@ export const rulesTabMessages = defineMessages("agentRulesRules", {
     limitLabel: "Briefing le plus long, en caractères",
     limitHint: (min: number, max: number) =>
       `Entre ${min} et ${max}. Un changement qui rendrait un briefing plus long est refusé.`,
-    limitInvalid: (min: number, max: number) => `Saisis un nombre entre ${min} et ${max}.`,
     limitSave: "Enregistrer la limite",
     limitSaved: "Limite enregistrée.",
     longest: (chars: number, app: string, project: string | null) =>
@@ -490,7 +486,6 @@ export const rulesTabMessages = defineMessages("agentRulesRules", {
     limitLabel: "Briefing più lungo, in caratteri",
     limitHint: (min: number, max: number) =>
       `Tra ${min} e ${max}. Una modifica che renderebbe un briefing più lungo viene rifiutata.`,
-    limitInvalid: (min: number, max: number) => `Inserisci un numero tra ${min} e ${max}.`,
     limitSave: "Salva il limite",
     limitSaved: "Limite salvato.",
     longest: (chars: number, app: string, project: string | null) =>

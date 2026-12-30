@@ -6,6 +6,7 @@ import {
   type InputHTMLAttributes,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 
 import { useMessages } from "../lib/i18n";
@@ -95,11 +96,13 @@ export function Field({
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   readOnly?: boolean;
   invalid?: boolean;
+  ref?: Ref<HTMLInputElement>;
 }
 
-export function Input({ className, readOnly, invalid, ...rest }: InputProps) {
+export function Input({ className, readOnly, invalid, ref, ...rest }: InputProps) {
   return (
     <input
+      ref={ref}
       className={[
         "input",
         readOnly ? "input--readonly" : "",
@@ -128,7 +131,7 @@ export function LabeledInput({
   const id = useId();
   return (
     <Field label={label} hint={hint} error={error} optional={optional} controlId={id}>
-      <Input id={id} {...inputProps} />
+      <Input id={id} invalid={Boolean(error)} {...inputProps} />
     </Field>
   );
 }

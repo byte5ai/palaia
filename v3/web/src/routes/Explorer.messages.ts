@@ -37,7 +37,6 @@ export const explorerMessages = defineMessages("explorer", {
     nameLabel: "Name",
     namePlaceholder: "work",
     nameHint: "Lowercase letters, numbers and dashes, e.g. work.",
-    nameError: "Use lowercase letters, numbers and dashes, starting with a letter or number.",
     purposeLabel: "What it's for",
     purposePlaceholder: "Projects, decisions and notes for my team",
     purposeHint: "AI apps use this to choose the right memory.",
@@ -126,8 +125,6 @@ export const explorerMessages = defineMessages("explorer", {
     nameLabel: "Name",
     namePlaceholder: "work",
     nameHint: "Kleinbuchstaben, Ziffern und Bindestriche, z. B. work.",
-    nameError:
-      "Nimm Kleinbuchstaben, Ziffern und Bindestriche und beginne mit einem Buchstaben oder einer Ziffer.",
     purposeLabel: "Wofür es da ist",
     purposePlaceholder: "Projekte, Entscheidungen und Notizen für mein Team",
     purposeHint: "KI-Apps wählen damit das passende Gedächtnis aus.",
@@ -218,8 +215,6 @@ export const explorerMessages = defineMessages("explorer", {
     nameLabel: "Nombre",
     namePlaceholder: "work",
     nameHint: "Letras minúsculas, números y guiones, p. ej. work.",
-    nameError:
-      "Usa letras minúsculas, números y guiones, y empieza por una letra o un número.",
     purposeLabel: "Para qué sirve",
     purposePlaceholder: "Proyectos, decisiones y notas de mi equipo",
     purposeHint: "Las apps de IA lo usan para elegir la memoria adecuada.",
@@ -310,8 +305,6 @@ export const explorerMessages = defineMessages("explorer", {
     nameLabel: "Nom",
     namePlaceholder: "work",
     nameHint: "Lettres minuscules, chiffres et tirets, par ex. work.",
-    nameError:
-      "Utilise des lettres minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre.",
     purposeLabel: "À quoi elle sert",
     purposePlaceholder: "Projets, décisions et notes de mon équipe",
     purposeHint: "Les apps d'IA s'en servent pour choisir la bonne mémoire.",
@@ -402,8 +395,6 @@ export const explorerMessages = defineMessages("explorer", {
     nameLabel: "Nome",
     namePlaceholder: "work",
     nameHint: "Lettere minuscole, numeri e trattini, ad es. work.",
-    nameError:
-      "Usa lettere minuscole, numeri e trattini, iniziando con una lettera o un numero.",
     purposeLabel: "A cosa serve",
     purposePlaceholder: "Progetti, decisioni e note per il mio team",
     purposeHint: "Le app di AI lo usano per scegliere la memoria giusta.",

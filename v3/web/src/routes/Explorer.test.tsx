@@ -176,10 +176,10 @@ describe("Memories › Browse: loading, error and empty are different states (re
     const dialog = screen.getByRole("dialog", { name: "New memory" });
     expect(dialog).toHaveTextContent("Optional");
     const submit = within(dialog).getByRole("button", { name: "Create memory" });
+    expect(submit).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Work Notes" } });
-    expect(screen.getByText(/use lowercase letters, numbers and dashes/i)).toBeInTheDocument();
-    expect(submit).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("work-notes");
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "work" } });
     fireEvent.change(screen.getByLabelText(/what it's for/i), {

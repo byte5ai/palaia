@@ -15,6 +15,7 @@ import {
   Field,
   IconButton,
   LabeledInput,
+  NameInput,
   useToast,
 } from "../../components";
 import type { AgentProject } from "../../lib/api/client";
@@ -26,7 +27,6 @@ import { type Failure, useAgentRules, useFailure } from "./context";
 import { projectsTabMessages } from "./ProjectsTab.messages";
 import { AgentTextEditor, FailureNote } from "./shared";
 
-const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 function lines(text: string): string[] {
   return text
@@ -172,7 +172,7 @@ export function ProjectDialog({
   async function save() {
     const body = { name: name.trim(), remotes: lines(remotes), paths: lines(paths) };
     const found: typeof errors = {};
-    if (!project && !PROJECT_ID.test(id.trim())) found.id = t.idInvalid;
+    if (!project && !id) found.id = t.idInvalid;
     if (!body.name) found.name = t.nameRequired;
     if (body.remotes.length === 0 && body.paths.length === 0) found.match = t.needMatch;
     setErrors(found);
@@ -181,7 +181,7 @@ export function ProjectDialog({
     setSaving(true);
     try {
       if (project) await api.updateAgentProject(project.id, body);
-      else await api.createAgentProject({ id: id.trim(), ...body });
+      else await api.createAgentProject({ id, ...body });
       toast.show(shared.saved);
       await refresh();
       onClose();
@@ -211,16 +211,17 @@ export function ProjectDialog({
       }
     >
       {project ? null : (
-        <LabeledInput
+        <NameInput
+          max={48}
           label={t.id}
           hint={t.idHint}
           error={errors.id}
-          invalid={Boolean(errors.id)}
           className="input--mono"
-          autoComplete="off"
-          spellCheck={false}
           value={id}
-          onChange={(event) => setId(event.target.value)}
+          onValue={(next) => {
+            setId(next);
+            setErrors((prev) => ({ ...prev, id: undefined }));
+          }}
         />
       )}
       <LabeledInput
@@ -228,7 +229,10 @@ export function ProjectDialog({
         error={errors.name}
         invalid={Boolean(errors.name)}
         value={name}
-        onChange={(event) => setName(event.target.value)}
+        onChange={(event) => {
+          setName(event.target.value);
+          setErrors((prev) => ({ ...prev, name: undefined }));
+        }}
       />
       <Field label={t.remotes} hint={t.remotesHint} error={errors.match} controlId={remotesId}>
         <textarea

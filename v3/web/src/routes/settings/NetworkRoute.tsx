@@ -24,6 +24,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
+  AddressInput,
   Button,
   Callout,
   Card,
@@ -541,16 +542,16 @@ export function NetworkRoute() {
           <Card>
             <CardHeader title={t.proxyTitle} description={t.proxyDescription} />
             <div className="settings-body">
-              <Field label={t.proxyUrlLabel} hint={t.proxyUrlHint}>
-                <Input
-                  value={draft.proxyUrl}
-                  onChange={(event) => set(proxyChange({ proxyUrl: event.target.value }))}
-                  placeholder="socks5://proxy.example.net:1080"
-                  autoComplete="off"
-                  spellCheck={false}
-                  inputMode="url"
-                />
-              </Field>
+              <AddressInput
+                label={t.proxyUrlLabel}
+                hint={t.proxyUrlHint}
+                value={draft.proxyUrl}
+                onValue={(proxyUrl) => set(proxyChange({ proxyUrl }))}
+                placeholder="socks5://proxy.example.net:1080"
+                problem={(value) =>
+                  /^(http|socks5h?):\/\/[^\s/@?#]+:[1-9]\d{0,4}\/?$/i.test(value) ? undefined : t.proxyUrlHint
+                }
+              />
               <Field label={t.proxyUsernameLabel} optional>
                 <Input
                   value={draft.proxyUsername}

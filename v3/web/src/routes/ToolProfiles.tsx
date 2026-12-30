@@ -23,6 +23,7 @@ import {
   LabeledInput,
   ListRow,
   LoadingState,
+  NameInput,
   PageHeader,
   StatusPill,
   Switch,
@@ -80,11 +81,6 @@ function previewSanitize(raw: string): string {
   let value = raw.replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
   if (/^[0-9]/.test(value)) value = `t_${value}`;
   return value || "tool";
-}
-
-function sanitizeProfilePath(raw: string): string {
-  const lowered = raw.toLowerCase().replace(/[^a-z0-9-_]+/g, "-");
-  return lowered.replace(/^-+|-+$/g, "") || "";
 }
 
 function toggled(set: Set<string>, key: string, on: boolean): Set<string> {
@@ -500,7 +496,7 @@ function CreateProfileDialog({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cleanPath = sanitizeProfilePath(path);
+  const cleanPath = path;
   const pathTaken = existingPaths.has(cleanPath);
 
   function reset() {
@@ -560,14 +556,14 @@ function CreateProfileDialog({
         </>
       }
     >
-      <LabeledInput
+      <NameInput
+        underscore max={64}
         label={t.addressName}
         placeholder="codex"
         hint={pathTaken ? undefined : t.addressNameHint(cleanPath || t.addressNameFallback)}
         error={pathTaken ? t.addressTaken : undefined}
         value={path}
-        onChange={(event) => setPath(event.target.value)}
-        invalid={pathTaken}
+        onValue={setPath}
       />
       <LabeledInput
         label={t.displayName}

@@ -20,9 +20,11 @@ import {
   IconButton,
   LabeledInput,
   ListRow,
+  NumberInput,
   StatusPill,
   Switch,
   useToast,
+  wholeNumber,
 } from "../components";
 import type {
   AutomationAction,
@@ -269,16 +271,13 @@ function ActionFields({
           />
         </Field>
         {action.kind === "target" ? (
-          <LabeledInput
-            label={t.targetMaxCalls}
-            hint={t.targetMaxCallsHint}
-            type="number"
+          <NumberInput
             min={1}
             max={1000}
-            value={action.max_calls_per_hour}
-            onChange={(e) =>
-              onChange({ ...action, max_calls_per_hour: Number(e.target.value) || 1 })
-            }
+            label={t.targetMaxCalls}
+            hint={t.targetMaxCallsHint}
+            value={action.max_calls_per_hour ? String(action.max_calls_per_hour) : ""}
+            onValue={(next) => onChange({ ...action, max_calls_per_hour: Number(next) })}
           />
         ) : null}
         <Placeholders />
@@ -606,6 +605,8 @@ export function AutomationDialog({
       setError(t.nameRequired);
       return;
     }
+    // The field says what is wrong with the number.
+    if (action.kind === "target" && wholeNumber(String(action.max_calls_per_hour), 1, 1000) === null) return;
     setSaving(true);
     try {
       const created = await api.createAutomation({

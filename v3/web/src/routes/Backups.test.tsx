@@ -427,11 +427,13 @@ describe("Backups: the backup password (SPEC-705)", () => {
 
     typeInto(form, "Backup password", "too short");
     typeInto(form, "Type it again", "too short");
+    fireEvent.blur(within(form).getByLabelText("Backup password"));
     expect(form).toHaveTextContent("Use at least 12 characters.");
     expect(submit).toBeDisabled();
 
     typeInto(form, "Backup password", PASSWORD);
     typeInto(form, "Type it again", `${PASSWORD}!`);
+    fireEvent.blur(within(form).getByLabelText("Type it again"));
     expect(form).toHaveTextContent("The two passwords are not the same.");
     expect(submit).toBeDisabled();
 

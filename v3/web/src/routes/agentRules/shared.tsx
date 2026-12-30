@@ -6,7 +6,16 @@
  */
 import { useEffect, useId, useState, type ReactNode } from "react";
 
-import { Button, Dialog, Field, InlineEmpty, LoadingState, SignInRequired, useToast } from "../../components";
+import {
+  Button,
+  Dialog,
+  Field,
+  InlineEmpty,
+  LimitedText,
+  LoadingState,
+  SignInRequired,
+  useToast,
+} from "../../components";
 import type { AgentRulesApp, AgentRulesVersion, AgentText } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
@@ -280,7 +289,6 @@ export function AgentTextEditor({
   const toast = useToast();
   const toFailure = useFailure();
   const { refresh } = useAgentRules();
-  const id = useId();
   const [body, setBody] = useState(text.body);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -303,21 +311,21 @@ export function AgentTextEditor({
 
   return (
     <div className="stack stack--3">
-      <Field label={label} hint={t.agentTextHint} controlId={id}>
-        <textarea
-          id={id}
-          className="input input--mono agentrules-textarea"
-          rows={8}
-          value={body}
-          // Until the save and the refresh after it are done: the new version
-          // starts this editor afresh, so anything typed now would be lost.
-          readOnly={saving}
-          aria-busy={saving}
-          onChange={(event) => {
-            if (!saving) setBody(event.target.value);
-          }}
-        />
-      </Field>
+      <LimitedText
+        max={8000}
+        rows={8}
+        className="input--mono agentrules-textarea"
+        label={label}
+        hint={t.agentTextHint}
+        value={body}
+        // Until the save and the refresh after it are done: the new version
+        // starts this editor afresh, so anything typed now would be lost.
+        readOnly={saving}
+        aria-busy={saving}
+        onValue={(next) => {
+          if (!saving) setBody(next);
+        }}
+      />
       <p className="t-meta">
         {dirty
           ? t.agentTextUnsaved
@@ -327,7 +335,7 @@ export function AgentTextEditor({
       </p>
       <FailureNote failure={failure} />
       <div className="row row--wrap">
-        <Button onClick={() => void submit()} loading={saving} disabled={!dirty}>
+        <Button onClick={() => void submit()} loading={saving} disabled={!dirty || body.trim().length > 8000}>
           {saving ? t.saving : t.agentTextSave}
         </Button>
         {text.version > 0 ? <Button onClick={() => setHistory(true)}>{t.history}</Button> : null}

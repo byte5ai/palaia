@@ -28,6 +28,7 @@ import {
   Field,
   IconButton,
   InlineEmpty,
+  LimitedText,
   ListRow,
   LoadingState,
   Skeleton,
@@ -386,6 +387,8 @@ function ComposeDialog({
 
   async function send() {
     setError(null);
+    // The field says that the text is too long.
+    if (subject.trim().length > 200) return;
     if (!to.trim() || !subject.trim()) {
       setError(t.fillIn);
       return;
@@ -479,14 +482,7 @@ function ComposeDialog({
           </select>
         </Field>
       </div>
-      <Field label={t.subjectLabel}>
-        <input
-          className="input"
-          maxLength={200}
-          value={subject}
-          onChange={(event) => setSubject(event.target.value)}
-        />
-      </Field>
+      <LimitedText max={200} label={t.subjectLabel} value={subject} onValue={setSubject} />
       <Field
         label={t.messageLabel}
         hint={overBody ? undefined : t.bytesOf(bodyBytes, MAX_BODY_BYTES)}

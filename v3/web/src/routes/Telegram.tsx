@@ -47,12 +47,16 @@ import {
   LabeledInput,
   ListRow,
   LoadingState,
+  NameInput,
+  NumberInput,
   PageHeader,
+  RestrictedInput,
   Segmented,
   StatusPill,
   SwitchRow,
   Table,
   useToast,
+  wholeNumber,
 } from "../components";
 import type {
   GatewayProfile,
@@ -321,7 +325,7 @@ function BotEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cleanKey = key.trim().toLowerCase();
+  const cleanKey = key;
   const keyTaken = bot === null && existingKeys.has(cleanKey);
 
   async function save() {
@@ -373,13 +377,13 @@ function BotEditor({
   return (
     <div className="settings-form">
       {bot === null ? (
-        <LabeledInput
+        <NameInput
+          underscore max={64}
           label={t.botNameLabel}
           placeholder={t.botNamePlaceholder}
           hint={t.botNameHint}
           value={key}
-          onChange={(event) => setKey(event.target.value)}
-          invalid={keyTaken}
+          onValue={setKey}
           error={keyTaken ? t.botNameTaken : undefined}
         />
       ) : null}
@@ -756,7 +760,7 @@ function RouteEditor({
     (kind === "inbox" && !vault) ||
     (kind === "agent" && !agentNames.trim()) ||
     (kind === "session" && (!channel.trim() || !channelProfile)) ||
-    (kind === "target" && (!targetName || !/^\d+$/.test(targetCalls.trim())));
+    (kind === "target" && (!targetName || wholeNumber(targetCalls, 1, 1000) === null));
   const pickedTarget = targets?.find((info) => info.target.name === targetName) ?? null;
 
   return (
@@ -909,12 +913,12 @@ function RouteEditor({
                 {pickedTarget.capabilities.can_reply ? t.targetReplies : t.targetNoReply}
               </p>
             ) : null}
-            <LabeledInput
+            <NumberInput
+              min={1} max={1000}
               label={t.targetCallsField}
               hint={t.targetCallsHint}
-              inputMode="numeric"
               value={targetCalls}
-              onChange={(event) => setTargetCalls(event.target.value)}
+              onValue={setTargetCalls}
             />
           </>
         ) : null}
@@ -926,7 +930,10 @@ function RouteEditor({
             onChange={(event) => setAgentNames(event.target.value)}
           />
         ) : null}
-        <LabeledInput
+        <RestrictedInput
+          // Not put right while typing: a name that vanished would leave the
+          // rule open to everyone.
+          problem={(text) => (parseSenders(text) === null ? sendersText.invalid : undefined)}
           label={sendersText.label}
           optional
           hint={
@@ -934,9 +941,8 @@ function RouteEditor({
               ? `${sendersText.hint} ${sendersText.sessionHint}`
               : sendersText.hint
           }
-          error={senderIds === null ? sendersText.invalid : undefined}
           value={senders}
-          onChange={(event) => setSenders(event.target.value)}
+          onValue={setSenders}
         />
         {error ? <p className="field__error">{error}</p> : null}
         <div className="settings-form__actions">

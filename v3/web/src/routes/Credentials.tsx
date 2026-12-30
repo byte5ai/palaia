@@ -37,6 +37,8 @@ import {
   LabeledInput,
   ListRow,
   LoadingState,
+  NameInput,
+  NumberInput,
   PageHeader,
   Segmented,
   SignInRequired,
@@ -169,12 +171,13 @@ function CreateCredential({
           />
         </Field>
         {preset ? <p className="t-sm t-muted">{preset.description}</p> : null}
-        <LabeledInput
+        <NameInput
+          max={63}
           label={t.name}
           placeholder={EXAMPLE_NAME}
           hint={t.nameHint}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onValue={setName}
         />
         <LabeledInput
           label={t.purpose}
@@ -510,12 +513,11 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
         onChange={setAction}
       />
       {action === "limit" ? (
-        <LabeledInput
+        <NumberInput
+          min={1} max={1_000_000}
           label={t.requestsPerDay}
-          type="number"
-          min={1}
           value={perDay}
-          onChange={(e) => setPerDay(e.target.value)}
+          onValue={setPerDay}
         />
       ) : null}
       {error ? <p className="field__error">{error}</p> : null}

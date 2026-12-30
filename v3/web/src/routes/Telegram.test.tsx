@@ -663,6 +663,7 @@ describe("editing (issue 463)", () => {
       screen.getByText(/can also allow or deny the Claude Code session's tool use/),
     ).toBeInTheDocument();
     fireEvent.change(senders, { target: { value: "@ada" } });
+    fireEvent.blur(senders);
     expect(screen.getByText(/numbers, separated by commas/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
     fireEvent.change(senders, { target: { value: "7, 42" } });

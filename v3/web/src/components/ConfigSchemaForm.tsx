@@ -20,7 +20,7 @@
  * leaves out what is not required: before an install the rest keeps its
  * defaults, and the owner changes it afterwards under Settings.
  */
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { MarketConfigOption, MarketConfigSchema } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
@@ -33,6 +33,8 @@ import {
   orderedValues,
 } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
+import { toAmount } from "./inputRules";
+import { RestrictedInput } from "./RestrictedInput";
 import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
 
@@ -288,19 +290,13 @@ export function ConfigSchemaForm({
 
     if (prop.type === "number") {
       return (
-        <LabeledInput
+        <SchemaNumber
           key={key}
           label={label}
           optional={optional}
-          type="number"
           hint={description}
-          value={value === undefined ? "" : String(value)}
-          onChange={(event) =>
-            setValue(
-              key,
-              event.target.value === "" ? "" : Number(event.target.value),
-            )
-          }
+          value={value}
+          onValue={(next) => setValue(key, next)}
         />
       );
     }
@@ -331,5 +327,41 @@ export function ConfigSchemaForm({
   const needed = shown.filter((key) => asked.has(key) || alsoShown.includes(key));
   return (
     <div className="stack stack--3">{(requiredOnly ? needed : shown).map(renderField)}</div>
+  );
+}
+
+/** A number of any kind: an add-on's schema names no range. */
+function SchemaNumber({
+  value,
+  onValue,
+  ...rest
+}: {
+  label: string;
+  optional: boolean;
+  hint?: ReactNode;
+  value: ConfigFormValue | undefined;
+  onValue: (value: number | "") => void;
+}) {
+  const t = useMessages(fieldMessages);
+  const read = (typed: string): number | "" => {
+    const number = Number(typed.replace(",", "."));
+    return typed.trim() === "" || Number.isNaN(number) ? "" : number;
+  };
+  // What is typed, so "2." does not turn into "2" on the way to "2.5".
+  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const shown = read(text) === (value ?? "") ? text : String(value ?? "");
+  return (
+    <RestrictedInput
+      inputMode="decimal"
+      {...rest}
+      needed={!rest.optional}
+      convert={(raw) => (/^\s*-/.test(raw) ? "-" : "") + toAmount(raw)}
+      problem={(typed) => (read(typed) === "" ? t.number : undefined)}
+      value={shown}
+      onValue={(next) => {
+        setText(next);
+        onValue(read(next));
+      }}
+    />
   );
 }

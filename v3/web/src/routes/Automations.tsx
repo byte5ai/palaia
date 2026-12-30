@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
+  AddressInput,
   Button,
   Callout,
   ConfirmDialog,
@@ -174,12 +175,12 @@ function NewHookDialog({
         </>
       }
     >
-      <LabeledInput
+      <AddressInput
         label={t.addressLabel}
         placeholder={EVENTS_ADDRESS_EXAMPLE}
         title={t.addressTitle}
         value={url}
-        onChange={(event) => setUrl(event.target.value)}
+        onValue={setUrl}
       />
       <LabeledInput
         label={t.eventsLabel}

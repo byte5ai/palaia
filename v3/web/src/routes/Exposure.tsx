@@ -23,7 +23,8 @@ import { Callout } from "../components/Callout";
 import { ConfirmDialog } from "../components/Dialog";
 import { Disclosure } from "../components/Disclosure";
 import { ErrorState, LoadingState } from "../components/EmptyState";
-import { Field, Input, Segmented, Switch } from "../components/Field";
+import { Segmented, Switch } from "../components/Field";
+import { AddressInput } from "../components/RestrictedInput";
 import { ListRow } from "../components/ListRow";
 import { PageHeader } from "../components/PageHeader";
 import { RestartCallout } from "../components/RestartHub";
@@ -432,24 +433,18 @@ function PublicAddressSetup({
         </p>
       </div>
 
-      <Field
+      <AddressInput
         label={t.addressLabel}
         hint={
           setup?.cloud_url_hint && trimmed === setup.cloud_url_hint.replace(/\/+$/, "")
             ? t.addressHintInstall
             : t.addressHint
         }
-        error={addressError}
-      >
-        <Input
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
-          placeholder="https://palaia.your-tailnet.ts.net"
-          inputMode="url"
-          autoComplete="off"
-          invalid={Boolean(addressError)}
-        />
-      </Field>
+        problem={() => addressError}
+        value={address}
+        onValue={setAddress}
+        placeholder="https://palaia.your-tailnet.ts.net"
+      />
 
       <Disclosure summary={t.noAddressYet}>
         <TunnelGuide mode={mode} kind={kind} onKind={setKind} hostname={hostname} />

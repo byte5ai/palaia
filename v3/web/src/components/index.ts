@@ -8,6 +8,8 @@ export * from "./Dialog";
 export * from "./Disclosure";
 export * from "./EmptyState";
 export * from "./Field";
+export * from "./inputRules";
+export * from "./RestrictedInput";
 export * from "./ListRow";
 export * from "./PageHeader";
 export * from "./ProgressBar";

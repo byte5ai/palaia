@@ -388,6 +388,32 @@ not style its own buttons, pills, rows or fields.
 | `TabLinks` | Tabs that are addresses (Memories › Needs review), so a tab can be bookmarked. |
 | `RestartButton`, `RestartCallout` | "Restart palaia to apply your changes": the button where palaia can restart itself, the server command where it can't. |
 
+### 2.1 Fields that accept only certain input
+
+Every field with a restriction uses a component from
+`components/RestrictedInput.tsx`, and all of them behave the same way:
+
+1. **What can be put right without a guess is put right while typing.** "My Bot"
+   becomes `my-bot`, and a letter does not appear in a number. The field always
+   shows what will be saved. Nothing is changed silently on saving.
+2. **Everything else is said at the field when the person leaves it,** not while
+   they are still typing. The message says what to enter and goes away as soon
+   as the value is right.
+3. **A text is never cut.** One that is too long says how long it is and how long
+   it may be.
+
+| Input | Component |
+|---|---|
+| A technical name (bot, agent, memory, credential, target, project, tool set) | `NameInput` with the hub's greatest length, `underscore` where the hub accepts `_` |
+| A whole number | `NumberInput` with the hub's `min` and `max` |
+| An amount | `AmountInput` (point or comma) |
+| A web address | `AddressInput`, `httpsOnly` where the hub asks for it |
+| A text with a greatest length | `LimitedText` |
+| Any other rule | `RestrictedInput` with `convert` and `problem` |
+
+A choice from things palaia already knows is a select, not a text field. ESLint
+refuses `type="number"`, `type="url"` and `inputMode` outside these components.
+
 ## 3. Words and voice
 
 palaia speaks like a competent colleague: plain, concrete, honest about
